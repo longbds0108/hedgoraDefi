@@ -908,3 +908,15 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .asset-tabs button .small { font-family: var(--font-data); }
 .coin-stack { position: relative; display: inline-flex; align-items: flex-end; }
 .coin-stack > :last-child { margin-left: -22px; margin-bottom: -6px; box-shadow: 0 0 0 3px #000; border-radius: 50%; }
+
+/* ---------- Arc facts under the protection flow ---------- */
+.arc-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 48px 0 0; border-top: 1px solid var(--border); }
+.arc-facts > div { padding: 24px 24px 0 0; display: grid; gap: 8px; }
+.arc-facts > div + div { padding-left: 24px; border-left: 1px solid var(--border); }
+.arc-facts dt { font: 300 clamp(28px, 3vw, 40px)/1 var(--font-ui); letter-spacing: -0.03em; color: var(--accent); }
+.arc-facts dd { margin: 0; font-size: 14px; line-height: 1.5; color: var(--secondary); max-width: 30ch; }
+@media (max-width: 720px) {
+  .arc-facts { grid-template-columns: 1fr; }
+  .arc-facts > div, .arc-facts > div + div { padding: 18px 0 0; border-left: 0; }
+  .arc-facts > div + div { border-top: 1px solid var(--border); margin-top: 18px; }
+}

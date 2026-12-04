@@ -32,15 +32,15 @@ const IconRepay = () => (
 
 const STEPS: { n: string; title: string; text: string; icon: ReactNode; chip: ReactNode }[] = [
   {
-    n: '01', title: 'Monitor', text: 'Your position’s health factor is read every block.', icon: <IconMonitor />,
+    n: '01', title: 'Monitor', text: 'A keeper re-checks your health factor on each Arc block, about every half second.', icon: <IconMonitor />,
     chip: <><span className="pair-icons"><TokenIcon symbol="cirBTC" size={22} /><TokenIcon symbol="USDC" size={22} /></span><span>HF <b>1.42</b></span></>,
   },
   {
-    n: '02', title: 'Trigger', text: 'When it falls to your trigger, the policy becomes executable.', icon: <IconTrigger />,
+    n: '02', title: 'Trigger', text: 'At or below your trigger, the contract re-checks every limit before it acts.', icon: <IconTrigger />,
     chip: <><span className="chip-dot warn" /><span>HF <b className="t-warning">≤ 1.30</b></span></>,
   },
   {
-    n: '03', title: 'Repay', text: 'Your USDC or EURC reserve repays debt in the same currency, within your limits.', icon: <IconRepay />,
+    n: '03', title: 'Repay', text: 'Your USDC or EURC reserve repays the debt in the same currency. Final in under a second, with no reorg.', icon: <IconRepay />,
     chip: <><TokenIcon symbol="USDC" size={22} /><span><b>−1,000</b> USDC · HF <b className="t-success">1.60</b></span></>,
   },
 ];

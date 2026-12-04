@@ -186,7 +186,7 @@ export function SiteFooter() {
         <div className="footer-grid">
           <div className="stack">
             <BrandMark />
-            <p style={{ maxWidth: 320 }}>Autonomous loan protection, powered by programmable risk policies and USDC or EURC reserves.</p>
+            <p style={{ maxWidth: 320 }}>Autonomous loan protection, powered by programmable risk policies and USDC or EURC reserves on Arc.</p>
           </div>
           <div><h4>System</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/docs#architecture">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
           <div><h4>Application</h4><ul><li><Link href="/dashboard">Dashboard</Link></li><li><Link href="/protection">Protection</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>

@@ -98,7 +98,9 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
             <h2>Arc Testnet.</h2>
             <dl className="kv">
               <div><dt>Chain ID</dt><dd>{ARC_TESTNET_ID}</dd></div>
-              <div><dt>Gas token</dt><dd>USDC, native, 18 decimals</dd></div>
+              <div><dt>Gas token</dt><dd>USDC, native, 18 decimals · min base fee 20 Gwei</dd></div>
+              <div><dt>Blocks · finality</dt><dd>~0.5 s blocks · deterministic, sub-second, no reorgs (Malachite BFT)</dd></div>
+              <div><dt>Oracles</dt><dd>none native · third-party providers (Chainlink, Chronicle, Pyth, RedStone, Stork)</dd></div>
               <div><dt>USDC ERC-20</dt><dd style={{ wordBreak: 'break-all' }}>{USDC_ERC20.address} · {USDC_ERC20.decimals} decimals</dd></div>
               <div><dt>EURC ERC-20</dt><dd style={{ wordBreak: 'break-all' }}>{EURC_ERC20.address} · {EURC_ERC20.decimals} decimals</dd></div>
               <div><dt>cirBTC</dt><dd style={{ wordBreak: 'break-all' }}>{CIRBTC_ERC20.address} · {CIRBTC_ERC20.decimals} decimals</dd></div>

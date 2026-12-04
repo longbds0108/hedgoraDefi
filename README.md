@@ -32,9 +32,11 @@ npm run typecheck
 apps/web/
   app/                 routes (landing + (app) group with shared shell)
   components/          shell, charts (SVG), simulator, wizard, gates, UI primitives
-  lib/chain.ts         Arc Testnet config (verified 2026-12-04) + empty deployment registry
+  lib/chain.ts         Arc Testnet config (verified 2026-12-04): native USDC gas 18 dp, ERC-20 USDC 6 dp + empty deployment registry
   lib/risk.ts          Risk engine: BigInt fixed-point (1e18), Blueprint §4 formulas
   lib/demo.ts          labelled demo dataset (no addresses, no tx hashes)
   lib/app-state.tsx    wallet (EIP-1193 + viem), theme, demo mode, live reads
 docs/                  implementation status
 ```
+
+Arc-specific implementation notes (USDC dual interface, fee handling, deterministic finality, and event indexing) are documented in [ArcShield_Master_Blueprint.md](ArcShield_Master_Blueprint.md#23-quy-tắc-triển-khai-riêng-của-arc-đối-chiếu-docsarcio-2026-12-04). Arc docs list a Borrow App Kit for cirBTC-backed USDC loans, but Hedgora has not integrated it.

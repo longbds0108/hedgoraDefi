@@ -39,7 +39,7 @@ export default function Landing() {
                   <h1 id="hero-title" className="editorial-heading" style={{ marginTop: 28 }}>
                     Intelligent Protection.<br /><span className="dim">Resilient Capital.</span>
                   </h1>
-                  <p className="hero-sub">Autonomous loan protection, powered by programmable risk policies and USDC or EURC reserves.</p>
+                  <p className="hero-sub">Autonomous loan protection on Arc, powered by programmable risk policies and USDC or EURC reserves.</p>
                   <div className="hero-actions">
                     <a href="#product" className="luminous-button">Explore protection</a>
                   </div>
@@ -65,6 +65,12 @@ export default function Landing() {
           <div className="landing-container">
             <Index n="02" label="How it works" title="Monitor. Trigger. Repay." />
             <ProtectionFlow />
+            <dl className="arc-facts" aria-label="Why Arc">
+              <div><dt>~0.5 s</dt><dd>Block time. A keeper can re-check the health factor every block, as fast as the oracle updates.</dd></div>
+              <div><dt>&lt; 1 s</dt><dd>Deterministic finality. A committed repayment cannot be reorganised away.</dd></div>
+              <div><dt>USDC</dt><dd>Native gas. Fees are paid in dollars, not a volatile token.</dd></div>
+            </dl>
+            <p className="tiny muted" style={{ marginTop: 14 }}>Network figures from <a className="link" href="https://docs.arc.io" target="_blank" rel="noreferrer">docs.arc.io</a>. Hedgora’s keeper is not running yet.</p>
             <Link href="/docs#architecture" className="text-link" style={{ marginTop: 40, display: 'inline-block' }}>Full architecture →</Link>
           </div>
         </section>
@@ -102,7 +108,7 @@ export default function Landing() {
         {/* ---------- 06 THE EVIDENCE ---------- */}
         <section className="ed-section" id="evidence">
           <div className="landing-container">
-            <Index n="05" label="The evidence" title="Every execution leaves a receipt." />
+            <Index n="05" label="The evidence" title="Every execution leaves a receipt." lead="Arc finality is deterministic: once the block commits, the receipt is final." />
             <div className="evidence">
               <div className="state">
                 <div className="between"><span className="label">Before</span><span className="pair-icons"><TokenIcon symbol="cirBTC" size={30} /><TokenIcon symbol="USDC" size={30} /></span></div>

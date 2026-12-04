@@ -1,0 +1,235 @@
+# Hedgora: tài liệu bàn giao
+
+Tài liệu này dành cho người hoặc AI agent làm tiếp dự án. Đọc hết trước khi sửa code.
+
+Trạng thái lúc bàn giao (2026-12-04):
+- Repo: https://github.com/longbds0108/hedgoraDefi, nhánh `main`, commit `9f192c4`.
+- Dev server: `npm run dev` trong `apps/web`, chạy ở http://localhost:3000.
+- Đặc tả gốc: [ArcShield_Master_Blueprint.md](ArcShield_Master_Blueprint.md), viết dưới tên cũ ArcShield; tên sản phẩm hiện tại là **Hedgora**.
+
+---
+
+## 1. Hedgora là gì
+
+Hedgora bảo vệ khoản vay trên **Arc Testnet** (chain 5042002). Người dùng làm ba việc:
+1. Nạp stablecoin (USDC hoặc EURC) vào một reserve của riêng họ.
+2. Ký một policy: trigger HF, target HF, giới hạn mỗi lần, giới hạn mỗi ngày, cooldown, expiry, allocation.
+3. Khi health factor rơi xuống trigger, keeper gọi executor. Executor trả nợ từ reserve, trong đúng các giới hạn đã ký.
+
+Phần đã có:
+- Frontend Next.js đầy đủ: landing, docs và 9 trang app.
+- Risk engine viết bằng TypeScript.
+- Đọc số dư thật từ Arc qua RPC.
+- Demo mode có nhãn rõ ràng.
+
+Phần chưa có:
+- Smart contract (chưa viết, chưa deploy).
+- Keeper và indexer.
+- Backend cho AI assistant.
+
+---
+
+## 2. Quy tắc làm việc với chủ dự án (bắt buộc)
+
+1. **Trả lời bằng tiếng Việt.** Text trong UI viết bằng tiếng Anh.
+2. **Chỉ commit và push khi được yêu cầu.** Câu thường gặp là "push github". Commit lên `main` trực tiếp. Không commit secret hay `.env.local`.
+3. **Không bịa dữ liệu.** Không có số dư giả, tx hash giả, audit giả, integration giả hay APY giả. Dữ liệu demo hoặc mô phỏng luôn có nhãn ("Demo", "Simulated", "example record, not on-chain", "Planned", "Unverified").
+4. **Xác minh trước khi ghi địa chỉ contract.** Gọi `eth_call` (symbol, decimals) hoặc `eth_getCode` trên `https://rpc.testnet.arc.io`, rồi ghi ngày xác minh vào comment.
+5. **Không dùng lại style hay tool của dự án cũ.** Không dùng skill `plinths-ui`, `defi-dapp-builder` hay CSS của dự án khác. Chủ dự án chỉ định nguồn nào thì dùng nguồn đó.
+6. **CSS running-light-border do chủ dự án cung cấp phải giữ nguyên văn.** Nó nằm trong `globals.css`, mục "Running light border (user spec, verbatim)". Hiện chỉ dùng trên **policy console đang active** ở `/protection`. Không thêm vào chỗ khác nếu không được yêu cầu.
+7. **Khi được hỏi ý kiến thiết kế, góp ý thẳng như một designer Web3 chuyên nghiệp**, kèm đề xuất cụ thể.
+8. **Kiểm tra trước khi báo xong:** typecheck, build, chụp màn hình desktop và mobile, xem console có lỗi không (xem mục 8). Báo kết quả trung thực, bước nào chưa chạy thì nói rõ.
+
+---
+
+## 3. Chạy dự án
+
+```bash
+cd apps/web
+npm install
+npm run dev                                  # http://localhost:3000
+npx tsc --noEmit --incremental false -p .    # typecheck (xem bẫy #1)
+npm run build                                # production build, hiện có 14 route
+```
+
+`.env.example` chỉ chứa giá trị public. `NEXT_PUBLIC_PROTECTION_MANAGER` và `NEXT_PUBLIC_RESERVE_VAULT` để trống cho tới khi có deployment đã xác minh. Khi hai biến này trống, `CONTRACTS_DEPLOYED` là false và mọi nút ký giao dịch bị chặn, có ghi lý do.
+
+Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, three 0.187. Next 16 có thay đổi phá vỡ, nên đọc `apps/web/AGENTS.md` và `node_modules/next/dist/docs/` trước khi dùng API lạ.
+
+---
+
+## 4. Bản đồ code (`apps/web`)
+
+| File | Vai trò |
+|---|---|
+| `app/page.tsx` | Landing. Hero gồm `HeroArt` (WebGL core + annotation) và `HeroStrip` (5 hệ sinh thái). Sau đó là 7 mục: 01 Risk, 02 How it works (`ProtectionFlow`), 03 Policy, 04 Reserve, 05 Evidence, 06 Security, 07 Access. Cuối cùng là disclosure |
+| `app/docs/page.tsx` | Docs có 10 mục; sơ đồ 13 node `ArchitectureDiagram` nằm ở mục 09. FAQ nằm ở đây |
+| `app/(app)/*` | dashboard, markets, positions, protection, reserve, simulator, assistant, activity, settings |
+| `components/landing-parts.tsx` | `SiteNav`, `BrandMark`, `NetworkStatus`, `HeroArt` + `ANNOTATIONS`, `HeroStrip`, `SiteFooter` |
+| `components/landing-sections.tsx` | `RiskStudy`, `PolicyLab`, `ReserveFlow` (SVG) |
+| `components/protection-flow.tsx` | Luồng 3 bước Monitor → Trigger → Repay, có icon và tự chuyển bước active |
+| `components/luminous-core.tsx`, `lib/core-scene.ts` | Artwork WebGL (three.js) có fallback SVG. Không tự chạy khi người dùng bật reduced-motion, màn hình nhỏ hoặc máy yếu |
+| `components/app-shell.tsx` | Sidebar, topbar, `PageHeader` |
+| `components/source-gate.tsx` | `SourceGate` quyết định hiển thị gì theo nguồn dữ liệu (demo / disconnected / wrong-network / live). Còn có `LiveWalletCard`, `NotDeployed`, `TxFlowModal` |
+| `components/protection-wizard.tsx` | Wizard tạo hoặc sửa policy, 5 bước |
+| `components/ui.tsx` | Các component UI cơ bản, `TokenIcon` (ảnh trong `public/tokens`) |
+| `components/charts.tsx` | Chart SVG tự viết (`RiskCurve` có prop `sign` để hiển thị $ hoặc €), `AllocationBar` có prop `unit` |
+| `lib/chain.ts` | Cấu hình Arc, `USDC_ERC20`, `EURC_ERC20`, `CIRBTC_ERC20`, `STABLE`, `ARC_INFRA`, `CCTP_DOMAIN_ARC`, `ECOSYSTEM`, `DEPLOYMENT` |
+| `lib/risk.ts` | Risk engine BigInt WAD (1e18): `compute`, `validatePolicy`, `hfAtPrice`, `fmtMoney`, … |
+| `lib/demo.ts` | Dữ liệu demo: 3 vị thế, `demoReserves` theo từng stablecoin, `DEMO_EURUSD` |
+| `lib/derive.ts` | `viewPosition`, `policiesIn(asset, …)`, `reserveSummary` |
+| `lib/app-state.tsx` | Kết nối ví (EIP-1193), demo mode, đọc dữ liệu live (gas, USDC, EURC tại một block cố định), state `reserves` |
+| `lib/network.ts` | Hook dùng chung, poll số block của Arc mỗi 15 giây |
+| `public/eco`, `public/tokens` | Logo lấy từ CoinGecko API, resize về 128px và lưu ngay trong repo. Riêng logo Arc được cắt từ ảnh chủ dự án gửi |
+
+---
+
+## 5. Logic nghiệp vụ cần giữ
+
+- **Công thức:** `HF = qty × price × LT / debt`. Số tiền trả nợ thực tế là `actual = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`. Kết quả là `full`, `partial` hoặc `insufficient`. Mọi phép tính dùng BigInt WAD, không dùng float, trừ phần vẽ chart.
+- **Nhiều stablecoin, trả nợ cùng loại tiền:**
+  - Mỗi stablecoin có một sổ reserve riêng.
+  - Policy chỉ dùng reserve của **loại tiền mà vị thế đang nợ**: nợ USDC trả bằng USDC, nợ EURC trả bằng EURC.
+  - **Không có bước đổi tiền (FX)** trong luồng trả nợ.
+  - Không bao giờ cộng chung USDC và EURC vào một con số.
+- **Giá theo đơn vị nợ:** `Position.collateral.price` tính theo loại tiền nợ (USD với nợ USDC, EUR với nợ EURC). Khi hiển thị dùng `fmtMoney(x, debtSymbol)`; không dùng `fmtUsd` cho số liệu của vị thế.
+- **Tỷ giá giả:** `DEMO_EURUSD = 1.08` là tỷ giá giả, chỉ để quy giá cirBTC sang EUR trong demo và cộng tổng giá trị tài sản thế chấp ra $. Không phải oracle, và trên UI có ghi rõ.
+- **Thập phân:** gas native USDC dùng 18 decimals. USDC và EURC qua ERC-20 dùng 6 decimals, cirBTC dùng 8. Không trộn `msg.value` với `balanceOf` (Arc docs có cảnh báo điều này).
+- **Bốn nguồn dữ liệu:** `demo`, `disconnected`, `wrong-network`, `live`. Khi không ở demo, không bao giờ thay số liệu demo vào chỗ số liệu thật.
+
+---
+
+## 6. Dữ liệu Arc Testnet đã xác minh (2026-12-04)
+
+| Mục | Giá trị | Cách xác minh |
+|---|---|---|
+| Chain ID | 5042002 (`0x4cef52`) | docs.arc.io |
+| RPC / Explorer | `https://rpc.testnet.arc.io` / `https://explorer.testnet.arc.io` | docs.arc.io |
+| USDC native gas/value | native balance dùng 18 dp; cùng số dư với ERC-20 interface | Arc docs EVM differences |
+| USDC ERC-20 | `0x3600000000000000000000000000000000000000`, 6 dp | gọi eth_call / Arc docs; không cộng với native balance |
+| EURC | `0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a`, 6 dp | gọi eth_call |
+| cirBTC | `0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF`, 8 dp | gọi eth_call |
+| CCTP domain | 26 (chỉ có Standard transfer, không có Fast) | Circle docs |
+| TokenMessengerV2 / MessageTransmitterV2 | `0x8FE6…2DAA` / `0xE737…E275` | eth_getCode |
+| Gateway Wallet / Minter | `0x0077…19B9` / `0x0022…475B` | eth_getCode |
+| StableFX FxEscrow | `0xd682…2E10` (cần API key do Circle cấp) | eth_getCode |
+| Permit2 / Multicall3 | `0x0000…8BA3` / `0xcA11…CA11` | eth_getCode |
+| Faucet | https://faucet.circle.com (USDC testnet) | Arc docs |
+
+Địa chỉ đầy đủ có trong `lib/chain.ts`.
+
+Không dùng được hoặc chưa xác minh:
+- Arc docs hiện mô tả cách triển khai paymaster ERC-4337 dùng native USDC ở EntryPoint; tính năng này chưa được Hedgora tích hợp. Không nhầm với Circle Paymaster.
+- Aave V4, Morpho, Chainlink trên Arc: chưa xác minh, UI hiển thị là Planned hoặc Unverified.
+- `portal.arc.io` chặn truy cập tự động (lỗi 403).
+
+---
+
+## 7. Design system "Luminous"
+
+- **Màu và chữ:**
+  - Nền đen `#000`, màu nhấn ice-blue `#B4DFFF` (`--accent`).
+  - Font Geist (`--font-ui`) và Geist Mono (`--font-data`), nạp qua `next/font`.
+  - Token màu nằm trong `:root, [data-theme='dark']` ở đầu `globals.css`.
+  - Landing và docs luôn ở dark theme (wrapper `.landing-root[data-theme=dark]`).
+- **Hình khối:** góc vuông (radius 2–6px), lưới kỹ thuật (`.technical-canvas`), nút `.luminous-button`, tiêu đề `.editorial-heading`.
+- **Nhãn:**
+  - Mặc định dùng nhãn sans, viết hoa đầu câu, bằng `.label`.
+  - Hạn chế nhãn dạng `[ BRACKET ]` và chữ mono. Mono chỉ còn ở:
+    - số thứ tự mục ("01 / The risk");
+    - annotation quanh core trên hero (`POLICY_LAYER`…);
+    - hai nhãn trong SVG reserve (`STABLE_RESERVE`, `REPAY_EXECUTOR`);
+    - con số và địa chỉ.
+- **Running light:** chỉ dùng ở trạng thái active (xem mục 2.6).
+- **Trang chủ phải gọn:** chủ dự án từng phàn nàn "nhiều chữ, rối". Mỗi mục chỉ có một tiêu đề, một hình minh họa và ít chữ. Thêm điểm nhấn bằng icon token hoặc hình minh họa, không thêm đoạn văn.
+- **Hệ sinh thái** (Arc, Aave V4, Chainlink, Circle USDC, Morpho) nằm trong `HeroStrip` ngay dưới hero. Chủ dự án muốn nó **gắn vào trang chủ hiện có**, không tách thành một section mới.
+- **Chuyển động:** luôn tôn trọng `prefers-reduced-motion`.
+
+---
+
+## 8. Quy trình kiểm tra (QA)
+
+Sau mỗi thay đổi:
+1. `npx tsc --noEmit --incremental false -p .`
+2. `npm run build`
+3. Chụp Playwright ở 1440×900 và 390×844, bật và tắt demo mode (set `localStorage['hedgora:demo']` bằng `'1'` hoặc `'0'` qua `addInitScript`).
+4. Kiểm tra mỗi route:
+   - `document.documentElement.scrollWidth - innerWidth === 0` (không tràn ngang);
+   - không có `console.error` hay `pageerror`.
+5. Với landing, chụp **từng section** theo id (`product`, `system`, `policy`, `reserve`, `evidence`, `security`, `access`). Ảnh chụp full-page bị vỡ ô khi có WebGL. Chờ khoảng 5 giây để core chuyển sang `data-mode="animated"`.
+
+Ví dụ smoke test (Playwright cài riêng ngoài repo, dùng `channel: 'chrome'`):
+
+```js
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch({ channel: 'chrome' });
+  for (const [w, h] of [[1440, 900], [390, 844]]) for (const demo of [true, false]) {
+    const ctx = await b.newContext({ viewport: { width: w, height: h } });
+    await ctx.addInitScript((d) => localStorage.setItem('hedgora:demo', d ? '1' : '0'), demo);
+    const p = await ctx.newPage(); const errs = [];
+    p.on('console', (m) => m.type() === 'error' && errs.push(m.text())); p.on('pageerror', (e) => errs.push(String(e)));
+    for (const r of ['/', '/docs', '/dashboard', '/markets', '/positions', '/protection', '/reserve', '/simulator', '/assistant', '/activity', '/settings']) {
+      await p.goto('http://localhost:3000' + r, { waitUntil: 'networkidle' }); await p.waitForTimeout(1500);
+      const ov = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      console.log(w, demo ? 'demo' : 'off', r, 'overflow', ov, errs.splice(0).join(' | '));
+    }
+    await ctx.close();
+  }
+  await b.close();
+})();
+```
+
+Đã kiểm thử end-to-end trong demo mode:
+1. Mở `/protection?new=mock-3`.
+2. Đi qua wizard, phân bổ 600 EURC.
+3. Chạy demo flow.
+4. Kết quả: policy #2 cirBTC/EURC ở trạng thái ACTIVE; reserve EURC có 600 allocated, 0 free; reserve USDC không bị ảnh hưởng.
+
+---
+
+## 9. Bẫy đã gặp
+
+1. **Cache của `tsc` che lỗi.** `tsconfig` bật `incremental` nên `tsc --noEmit` có thể báo OK dù đang có lỗi. Luôn thêm `--incremental false`, hoặc chạy `npm run build`.
+2. **Không cắt `globals.css` theo comment.** Từng có lần thay một khối CSS bằng cách cắt từ comment này đến comment kia, và xóa mất CSS của app-shell, wizard và chart. Chỉ sửa đúng đoạn cần sửa (Edit/replace có kiểm tra số lần xuất hiện), rồi build và xem lại các trang app.
+3. **Specificity:** `.policy-console .grid-control` thắng các rule responsive của `.grid-control`, nên nó có media rule riêng.
+4. **zsh và dấu `?`:** truyền route có `?` cho script thì phải đặt trong nháy đơn, ví dụ `'/reserve?asset=EURC'`.
+5. **Core trên hero:** sau khi HMR recompile ở dev, core có thể mất khoảng 6 giây mới sang trạng thái "animated". Production không bị.
+6. **Logo ETH trên nền đen:** logo ETH chìm vào nền đen. `.token-img` có nền `#f0f8ff`, đừng bỏ.
+7. **`apps/web/AGENTS.md`** do `next dev` tự tạo lại. Cứ để nguyên.
+8. **README.md và `docs/IMPLEMENTATION_STATUS.md` đã lỗi thời:** vẫn ghi font Space Grotesk/Inter, landing cũ, 12 route, chưa có EURC. Cần cập nhật theo tài liệu này.
+
+---
+
+## 10. Lịch sử quyết định chính
+
+1. Dựng UI từ blueprint (tên ArcShield), sau đó đổi tên thành **Hedgora**.
+2. Redesign "Luminous Financial Infrastructure": nền đen, ice-blue, Geist, core WebGL có annotation, các section kiểu editorial.
+3. Giảm chữ ở trang chủ. Bỏ mục Simulation khỏi landing (simulator vẫn có trong app).
+4. Đưa 5 hệ sinh thái vào hero strip; logo lấy từ CoinGecko.
+5. Thêm icon token và hình minh họa làm điểm nhấn (BTC→USDC, reserve SVG, before/after).
+6. Thay sơ đồ 13 node ở landing bằng luồng 3 bước Monitor → Trigger → Repay; sơ đồ chuyển sang `/docs#architecture`. Bớt nhãn `[ ]` và chữ mono. Running light chỉ còn ở policy active.
+7. Thêm EURC: reserve theo từng stablecoin, trả nợ cùng loại tiền, đọc số dư EURC thật, thêm vị thế và market cirBTC/EURC, thêm danh sách hạ tầng Arc vào docs và settings. Rà lại toàn bộ nội dung cho khớp (không còn câu "chỉ USDC").
+
+---
+
+## 11. Việc tiếp theo (theo thứ tự ưu tiên)
+
+**A. Lõi sản phẩm (theo blueprint §5)**
+1. Contract Foundry: `ProtectionManager`, `ReserveVault` (sổ riêng cho từng token: USDC, EURC), `RepayExecutor`, `MockLendingAdapter`. Có test unit, fuzz và invariant: reserve luôn đủ tiền chi trả, cách ly giữa các owner, các giới hạn chi tiêu.
+2. Deploy lên Arc Testnet, điền biến env, thay các cổng "not deployed" bằng luồng simulate → sign → receipt thật.
+3. Keeper có giới hạn quyền, và indexer sự kiện cho trang Activity.
+
+**B. Tính năng Arc/Circle chưa làm (chủ dự án đã được báo, chưa chọn mục nào)**
+1. Arc App Kit "Borrow" đã được docs liệt kê để vay USDC thế chấp cirBTC; đánh giá làm market thật thay mock. Chưa tích hợp: cần xác minh SDK, loan model, health source, fee path và liệu executor có thể repay an toàn.
+2. Đọc số dư cirBTC thật của ví (địa chỉ đã xác minh).
+3. Permit2: approve chính xác bằng chữ ký, giảm một giao dịch khi nạp.
+4. CCTP V2 (domain 26): nạp USDC từ chain khác vào reserve.
+5. Gateway (số dư USDC/EURC hợp nhất), Circle Wallets (passkey).
+6. StableFX USDC↔EURC: hiện cố ý không đưa vào luồng trả nợ. Cần Circle cấp API key.
+
+**C. Góp ý thiết kế còn tồn (chưa được yêu cầu làm)**
+1. Viết lại subhead của hero cho cụ thể hơn; thêm CTA phụ "Try the demo".
+2. Trình bày trạng thái hệ sinh thái theo kiểu roadmap; đổi nhãn sang "Planned integrations".
+3. Giảm chuyển động hoặc hiệu ứng ở các section phía dưới; PolicyLab có thể rút còn 2 slider.
+4. Cập nhật README.md và `docs/IMPLEMENTATION_STATUS.md` (xem bẫy #8).

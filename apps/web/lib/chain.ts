@@ -71,9 +71,9 @@ export const NOT_DEPLOYED_REASON =
 
 export type IntegrationStatus = 'live' | 'testnet' | 'planned' | 'unknown';
 export const ECOSYSTEM: { name: string; role: string; status: IntegrationStatus; note: string; logo: string; desc: string }[] = [
-  { name: 'Arc Network', role: 'Settlement network', status: 'testnet', note: 'Chain 5042002 config verified', logo: '/eco/arc.png', desc: 'Executes transactions, uses USDC as gas, fast finality.' },
+  { name: 'Arc Network', role: 'Settlement network', status: 'testnet', note: 'Chain 5042002 config verified', logo: '/eco/arc.png', desc: 'USDC as gas, ~0.5 s blocks, sub-second deterministic finality.' },
   { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: 'ABI & markets not yet verified', logo: '/eco/aave.png', desc: 'Loan, collateral and health factor data; debt repayment.' },
-  { name: 'Chainlink', role: 'Oracle / automation', status: 'unknown', note: 'Arc write support unverified', logo: '/eco/chainlink.png', desc: 'Price data and automation infrastructure.' },
+  { name: 'Chainlink', role: 'Oracle', status: 'unknown', note: 'Listed by Arc docs; feeds unverified', logo: '/eco/chainlink.png', desc: 'Price data. Listed oracle provider on Arc; feeds not yet verified.' },
   { name: 'Circle USDC', role: 'Reserve & gas asset', status: 'testnet', note: 'ERC-20 interface, 6 decimals', logo: '/eco/usdc.png', desc: 'USDC and EURC: borrowed asset, reserve liquidity and repayment.' },
   { name: 'Morpho', role: 'Lending adapter', status: 'planned', note: 'Separate risk model', logo: '/eco/morpho.png', desc: 'Extends protection to more lending markets.' },
 ];

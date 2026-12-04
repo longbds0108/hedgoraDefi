@@ -6,7 +6,7 @@
 
 **Định vị:** Lớp bảo vệ khoản vay phi tập trung, sử dụng USDC dự phòng để tự động giảm dư nợ theo chính sách do người dùng đặt ra.
 
-**Trạng thái tài liệu:** Đây là bản thiết kế, không phải báo cáo tính năng đã triển khai, audit hay xác nhận tích hợp. Mọi địa chỉ contract, ABI, chain ID, oracle, khả năng CRE và thị trường Aave V4/Morpho phải được kiểm chứng trước khi sử dụng. Không mặc định BUIDL/USYC được phép làm collateral. Các số liệu bên dưới là giả định minh họa.
+**Trạng thái tài liệu:** Đây là bản thiết kế, không phải báo cáo tính năng đã triển khai, audit hay xác nhận tích hợp. Tham chiếu Arc được đối chiếu với tài liệu chính thức ngày 2026-12-04; thông số mạng và contract có thể đổi, cần xác minh lại trước mỗi deployment. Arc docs hiện liệt kê Borrow App Kit cho khoản vay USDC thế chấp cirBTC trên Arc, nhưng điều đó không tự xác nhận adapter Hedgora, quyền repay on behalf hay khả năng tự động thực thi policy. Không mặc định BUIDL/USYC được phép làm collateral. Các số liệu minh họa được gắn nhãn.
 
 ## Mục lục
 
@@ -40,6 +40,7 @@ Borrower có tài sản thế chấp biến động và khoản nợ USDC. Khi c
 |---|---|---|
 | Wallet, network, reserve USDC | Có, sau khi xác minh token | Mainnet sau audit |
 | Lending adapter | Mock rõ nhãn | Aave V4 sau khi xác minh ABI, position model và market |
+| Arc Borrow Kit | Docs liệt kê luồng vay USDC thế chấp cirBTC | Chưa tích hợp Hedgora; xác minh SDK, loan model, health data và repay authorization trước khi làm adapter |
 | Risk Engine, policy, auto-repay | Có | Kiểm thử fork và triển khai giới hạn |
 | Automation | Keeper testnet | CRE nếu hỗ trợ ghi trên Arc, hoặc keeper riêng |
 | Proof of Protection | Event và receipt thật | Indexer, historical analytics |
@@ -76,12 +77,23 @@ flowchart TD
 - Frontend: Next.js/TypeScript (giữ framework hiện tại nếu đã có), Tailwind, shadcn/ui, wagmi/viem, TanStack Query, charts.
 - Contracts: Solidity, OpenZeppelin, Foundry. Policy và giới hạn là nguồn sự thật on-chain.
 - Automation: đọc position và phát hiện candidate; gửi giao dịch; không có quyền tùy ý rút reserve. Smart contract phải tự kiểm tra lại toàn bộ điều kiện.
-- Indexer: đọc logs theo chain/block/tx/log index, chống trùng và xử lý reorg; UI dùng dữ liệu RPC để đối chiếu khi cần.
+- Indexer: đọc logs theo chain/block/tx/log index, chống trùng; Arc có deterministic finality nên pipeline mới không cần xử lý reorg. UI dùng dữ liệu RPC để đối chiếu khi cần.
 - AI: chỉ nhận dữ liệu công khai và dữ liệu người dùng đồng ý cung cấp; trả structured draft; không giữ private key, không ký giao dịch.
 
 ### 2.2 Trust boundaries
 
 Wallet ký hành động của chủ sở hữu. Keeper chỉ kích hoạt logic có ràng buộc, không quyết định người nhận hoặc số tiền tùy ý. Adapter là thành phần có rủi ro cao, phải allowlist, cố định phạm vi quyền và xác minh repayment thật. Admin không được rút tiền người dùng. Nếu upgradeable thì công khai quyền nâng cấp, timelock/multisig và giới hạn rủi ro; ưu tiên đơn giản trong MVP.
+
+### 2.3 Quy tắc triển khai riêng của Arc (đối chiếu docs.arc.io, 2026-12-04)
+
+- **Mạng:** Testnet chain ID `5042002`, RPC `https://rpc.testnet.arc.io`, explorer `https://explorer.testnet.arc.io`; Mainnet chain ID `5042`, RPC `https://rpc.mainnet.arc.io`, explorer `https://explorer.arc.io`. Deployment phải gắn rõ network; không dùng nhầm địa chỉ giữa hai mạng.
+- **USDC hai giao diện, một số dư:** native gas/value dùng 18 decimals; ERC-20 USDC tại `0x3600000000000000000000000000000000000000` dùng 6 decimals. `balanceOf` ERC-20 có thể bằng 0 khi native balance còn fractional USDC dưới 1e-6. Không cộng hai giao diện thành hai khoản tiền. `msg.value`/native gas dùng 18 decimals; reserve và repayment ERC-20 dùng decimals của token interface.
+- **Phí:** USDC là native gas token, không phải ETH. Hiển thị phí bằng USDC và áp dụng fee market hiện hành (docs nêu mempool `maxFeePerGas` floor 20 Gwei tại thời điểm tham chiếu); không giả định một mức phí cố định. Ước lượng lại khi submit và hiển thị unavailable nếu RPC không trả dữ liệu phí.
+- **Finality và lifecycle:** Arc mô tả finality dưới một giây, trạng thái giao dịch pending hoặc final. Không chờ N confirmations. Chỉ cập nhật sau receipt thành công; timeout vẫn chưa rõ cho tới khi tra receipt.
+- **Event/indexer:** native USDC system emitter `0xffffFFFfFFffffffffffffffFfFFFfffFFFfFFfE` phát Transfer 18 decimals; ERC-20 emitter USDC phát Transfer 6 decimals. Một ERC-20 transfer có thể tạo log từ cả hai emitter cho cùng movement: lọc emitter hoặc deduplicate, không đếm hai lần. EURC index riêng từ token contract (6 decimals). Sắp thứ tự bằng `(blockNumber, logIndex)`, không theo timestamp vì nhiều block có thể cùng timestamp. Deterministic finality loại bỏ confirmation buffer và reorg rollback cho pipeline mới; backfill testnet cũ có thể cần xử lý event trước Zero5.
+- **Contract development:** ưu tiên Arc Foundry (`arc-forge`, `arc-cast`, `arc-anvil --network arc`) để mô phỏng khác biệt runtime. Ethereum `anvil` thường không tái hiện các khác biệt của Arc. Arc tương thích EVM phần lớn, nhưng không mặc định mọi hành vi giống Ethereum.
+- **Native value:** chuyển native value đến `address(0)` revert; không dùng zero address làm recipient/burn path.
+- **Borrow:** Arc docs liệt kê Borrow Kit để tạo/quản lý khoản vay USDC thế chấp cirBTC và có hướng dẫn health, repay, monitor. Đây là ứng viên market/adapter thật; phải xác minh SDK và khả năng repay an toàn từ executor trước khi thay mock. App Kit capability không đồng nghĩa Hedgora đã tích hợp hoặc được cấp quyền repay.
 
 ## 3. Luồng hoạt động chi tiết
 
@@ -109,7 +121,7 @@ Wallet ký hành động của chủ sở hữu. Keeper chỉ kích hoạt logic
 3. Nếu ERC-20 allowance thiếu: yêu cầu approve đúng số lượng cần thiết, chờ receipt thành công.
 4. Simulate deposit → ký transaction → broadcast → pending → confirmed/failed.
 5. Contract ghi nhận tiền thực nhận vào ledger riêng owner; emit `ReserveDeposited`.
-6. UI đọc lại balance và allowance từ chain. Không dùng số dư native gas thay thế ERC-20 token balance; kiểm tra cách Arc biểu diễn USDC native/ERC-20 tại deployment thực tế.
+6. UI đọc lại balance và allowance từ chain. Hiển thị riêng native USDC dùng trả gas (18 dp) và ERC-20 interface balance/allowance (6 dp), đồng thời giải thích đây là hai giao diện của cùng số dư; không cộng chúng. Reserve ledger và repayment theo ERC-20 ghi amount ở 6 dp. Không dùng `balanceOf` làm nguồn duy nhất để kết luận người dùng không còn native USDC.
 
 ### 3.4 Tạo Protection Policy
 
@@ -130,8 +142,8 @@ Policy chứa owner, adapter, position ID, debt token, triggerHF, targetHF, maxP
 1. Keeper định kỳ đọc active policies và protocol state; có thể kết hợp oracle events nếu hỗ trợ.
 2. Tìm policy có HF <= trigger; bỏ qua expired/paused, cooldown, dữ liệu stale hoặc reserve thấp.
 3. Tính estimate theo snapshot. Candidate chỉ là gợi ý, không phải quyết định cuối cùng.
-4. Simulate `executeProtection(policyId, expectedVersion, deadline)` tại RPC; nếu revert thì log lý do, không retry vô hạn.
-5. Submit bằng keeper account có gas; không ký thay user. Theo dõi receipt và backoff khi lỗi.
+4. Simulate `executeProtection(policyId, expectedVersion, deadline)` bằng Arc-aware tooling/RPC; nếu revert thì log lý do, không retry vô hạn. Thiết lập fee bằng native USDC theo fee market hiện hành.
+5. Submit bằng keeper account có native USDC cho gas; không ký thay user. Theo dõi receipt, xử lý pending/timeout và backoff khi lỗi; không đợi confirmations tùy ý.
 6. Contract đọc lại state mới nhất, xác minh adapter, owner, policy version, deadline, oracle freshness và điều kiện trigger.
 7. Contract tính số tiền trả nợ từ debt hiện tại, target và giới hạn còn lại. Nếu bằng 0 thì revert/skip theo quy ước có tài liệu.
 8. Dùng reserve owner đúng policy, gọi adapter trong cùng transaction. Adapter chỉ được trả nợ vị thế được chỉ định, không được gửi tiền ra arbitrary address.
@@ -171,6 +183,8 @@ Nếu repayment thất bại, toàn bộ thay đổi on-chain phải rollback. F
 ### 3.7 Proof of Protection
 
 Activity hiển thị policy ID, protocol, position, timestamp/block, tx hash thật, debt trước/sau, HF trước/sau, amount spent, oracle reference nếu có, status. Phân biệt transaction confirmed, failed receipt, keeper skipped và simulation. Có explorer link từ chain configuration đã xác minh.
+
+Trên Arc, thứ tự chuẩn của event là `blockNumber` rồi `logIndex`; timestamp chỉ dùng trình bày. Không chờ confirmations sau khi receipt final. Với USDC, index một emitter nhất quán (khuyến nghị ERC-20 emitter cho reserve ERC-20) hoặc deduplicate giữa native system emitter và ERC-20 emitter. Không biến hai log 18 dp và 6 dp thành hai giao dịch.
 
 ### 3.8 AI Assistant
 
@@ -243,7 +257,7 @@ Event dự kiến: ReserveDeposited, ReserveWithdrawn, PolicyCreated, PolicyUpda
 - Reserve ledger: free + allocated = balance được ghi nhận của owner (trừ spend thành công); tổng liabilities không vượt token balance thực.
 - Không double allocate, không cross-user spending, không vượt limit/day; định nghĩa daily window UTC rõ ràng (MVP: calendar day UTC, có thể phát sinh hai limit sát ranh ngày, phải công bố).
 - Policy version tăng khi edit/revoke; execution nonce chỉ tăng khi thành công.
-- Indexer keys: chainId + transactionHash + logIndex; lưu blockHash và confirmation status.
+- Indexer keys: chainId + blockNumber + transactionHash + logIndex; lưu receipt/finality status. Arc deterministic finality không cần confirmation-depth hoặc reorg rollback cho dữ liệu mới. Với USDC chọn emitter nhất quán hoặc deduplicate native/ERC-20 logs.
 - UI query keys: chainId, owner, adapter, positionId, policyId; invalidate sau receipt.
 - Off-chain endpoints đề xuất: GET /positions, /policies, /activity, /health; POST /simulate, /assistant/draft. Không dùng API làm nguồn cấp quyền.
 
@@ -262,7 +276,7 @@ arcshield/
     test/                   # unit, fuzz, invariant, fork
     script/                 # deployment
   services/keeper/          # candidate scanner, executor, retry
-  services/indexer/         # events, confirmations
+  services/indexer/         # events, receipt status, block/log ordering
   packages/shared/          # schemas, math, types
   docs/                     # architecture, security, deployment
   .env.example
@@ -507,7 +521,7 @@ Act as a senior Solidity engineer, Web3 frontend architect, institutional financ
 
 Implement the workflow and contracts described in sections 2–6. Use Solidity and Foundry if starting from scratch; keep existing equivalent tooling if present. Implement owner-scoped reserve accounting, policy ownership, versioned policy updates, spending caps, daily spending window, cooldown, expiration, allowlisted adapters, fresh oracle checks, atomic repayment and postconditions. Ensure a keeper cannot redirect funds or choose unrestricted calldata. Avoid unlimited approvals. Prevent reentrancy and cross-user spending. Use integer arithmetic and protocol-specific risk logic. Do not implement speculative functionality as if it were live.
 
-Implement keeper candidate scanning, simulation, bounded execution, receipt monitoring, idempotency, retry/backoff, safe logging, and a clear offline state. Add event indexing with deduplication and reorg awareness. Keep secrets server-side. Separate RPC reads, wallet writes, business logic and presentation. Update frontend data after actual transaction confirmation.
+Implement keeper candidate scanning, simulation, bounded execution, receipt monitoring, idempotency, retry/backoff, safe logging, and a clear offline state. Add event indexing with block/log ordering and USDC emitter deduplication. Arc deterministic finality does not require reorg rollback for new events. Keep secrets server-side. Separate RPC reads, wallet writes, business logic and presentation. Update frontend data after an actual successful receipt.
 
 #### C. UX/UI and visual direction
 
@@ -523,7 +537,7 @@ Implement a consistent token-based styling system, reusable variants, accessible
 
 #### E. Financial correctness and transaction UX
 
-Use accurate token decimal conversions, validated protocol data and fixed-point calculations. Treat simulator values as estimates. Handle zero debt, invalid thresholds, insufficient reserve, stale oracle, partial recovery, wrong network, wallet rejection, transaction timeout and liquidation race. Show separate approval and deposit actions; preview actual contract calls and fees, simulate, request signature, show pending receipt, then refresh data. Never display success before confirmation. Never use mock transaction hashes or substitute mock balances when live RPC fails. Distinguish testnet, live, simulation, planned and unsupported integrations.
+Use accurate token decimal conversions, validated protocol data and fixed-point calculations. On Arc, distinguish native USDC gas/value (18 decimals) from the ERC-20 interface (6 decimals) without double-counting their shared balance. Treat simulator values as estimates. Handle zero debt, invalid thresholds, insufficient reserve, stale oracle, partial recovery, wrong network, wallet rejection, transaction timeout and liquidation race. Show separate approval and deposit actions; preview actual contract calls and USDC-denominated fees, simulate with Arc-aware tooling, request signature, show pending receipt, then refresh data after success. Arc finality is deterministic; do not require arbitrary confirmation counts. Never display success before a successful receipt. Never use mock transaction hashes or substitute mock balances when live RPC fails. Distinguish testnet, live, simulation, planned and unsupported integrations.
 
 #### F. AI isolation and security
 
@@ -616,6 +630,17 @@ Foundry: unit, fuzz, invariant (reserve solvency, owner isolation, caps), integr
 USDC protection execution fee, subscription for advanced monitoring, institutional plan, API/SDK access. No token required. Fees must be disclosed before authorization and bounded separately; do not silently deduct from reserve. MVP can remain fee-free aside from network fees.
 
 ### 10.5 Reference URLs for further verification
+
+Arc-specific sources checked on 2026-12-04:
+
+- [Connect to Arc](https://docs.arc.io/arc/references/connect-to-arc.md) — chain IDs, RPC, explorer and wallet setup.
+- [EVM differences](https://docs.arc.io/arc/references/evm-differences.md) — native USDC 18 dp / ERC-20 6 dp, native transfers and runtime differences.
+- [Gas and fees](https://docs.arc.io/arc/references/gas-and-fees.md) — fee market and USDC-denominated gas.
+- [USDC system events](https://docs.arc.io/arc/references/usdc-system-events.md) — system/ERC-20 emitters, decimals and duplicate event handling.
+- [Index Arc events](https://docs.arc.io/integrate/infrastructure/indexing-events.md) — block/log ordering, deterministic finality and token events.
+- [Arc Foundry](https://docs.arc.io/arc/tutorials/install-arc-foundry.md) — Arc-aware build, deploy and simulation tooling.
+- [App Kit Borrow](https://docs.arc.io/app-kit/borrow.md), [loan health](https://docs.arc.io/app-kit/concepts/borrow-loan-health.md), [pay down a loan](https://docs.arc.io/app-kit/howtos/borrow/pay-down-a-loan.md) — documented Borrow capability; not evidence of Hedgora integration.
+- [Contract addresses](https://docs.arc.io/arc/references/contract-addresses.md) — recheck addresses before use; testnet and mainnet deployments differ.
 
 - XLMFlow: https://www.xlmflow.xyz/
 - Arc: https://www.arc.network/

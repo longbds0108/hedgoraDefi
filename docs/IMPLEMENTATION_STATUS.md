@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated 2026-12-04. Nothing in this table has been audited.
+Last updated 2026-12-04. Nothing in this table has been audited. Arc protocol details below are based on the official Arc docs checked on this date; they do not imply a Hedgora integration.
 
 | Area | Status | Notes |
 |---|---|---|
@@ -11,9 +11,11 @@ Last updated 2026-12-04. Nothing in this table has been audited.
 | Risk engine (§4) | Implemented (TS) | BigInt WAD maths. Matches the §4 example: HF 1.20 → repay 1,000 → 1.60; partial case 1.37; zero debt handled |
 | Protection wizard (§3.4) | Implemented (UI) | 5 steps, validation (target > trigger > 1, daily ≥ per-exec, no over-allocation, future expiry), live preview |
 | Transaction lifecycle (§6) | UI only | validate → simulate → sign → submit → confirm. Blocked at simulate while contracts are undeployed |
-| Wallet / Arc Testnet | Implemented | Chain 5042002, RPC `https://rpc.testnet.arc.io`, explorer `https://explorer.testnet.arc.io`, USDC ERC-20 `0x3600…0000` (6 dp), per docs.arc.io |
-| Contracts (§5) | **Not started** | ProtectionManager, ReserveVault, RepayExecutor, MockLendingAdapter, Foundry tests T01–T22 |
-| Keeper / indexer | **Not started** | |
+| Wallet / Arc Testnet | Implemented | Chain 5042002, RPC `https://rpc.testnet.arc.io`, explorer `https://explorer.testnet.arc.io`. Native gas USDC is 18 dp; ERC-20 USDC `0x3600…0000` is 6 dp and shares the native balance. |
+| Arc Borrow Kit | Available in Arc docs; not integrated | Docs describe cirBTC collateral / USDC borrowing, loan health, paydown and monitoring. Hedgora has no Borrow Kit adapter and has not verified automated repay authorization. |
+| Arc transaction/indexer semantics | Partly reflected in design | Arc docs describe sub-second deterministic finality, USDC native and ERC-20 event streams, and block-number ordering. Hedgora indexer is not built. |
+| Contracts (§5) | **Not started** | ProtectionManager, ReserveVault, RepayExecutor, MockLendingAdapter, Arc Foundry tests T01–T22 |
+| Keeper / indexer | **Not started** | Index by block number/log index; avoid double-counting Arc native 18 dp and ERC-20 6 dp USDC logs. Deterministic finality means no reorg rollback for new data. |
 | AI assistant | Unavailable state | No backend. The UI does not fake answers |
 | Aave V4 / Morpho / Chainlink on Arc | Unverified | Shown as Planned / Unverified everywhere |
 
@@ -29,6 +31,7 @@ Not run: WCAG contrast audit with tooling, viewports 1920/1280/1024/768/360, tes
 ## Next
 
 1. Foundry contracts plus unit, fuzz and invariant tests (reserve solvency, owner isolation, caps).
-2. Deploy to Arc Testnet and fill `NEXT_PUBLIC_PROTECTION_MANAGER` / `NEXT_PUBLIC_RESERVE_VAULT`.
+2. Develop and test with Arc Foundry (`arc-anvil --network arc`), then deploy to Arc Testnet and fill `NEXT_PUBLIC_PROTECTION_MANAGER` / `NEXT_PUBLIC_RESERVE_VAULT` only after verifying addresses and bytecode.
 3. Wire reads and writes (simulate → sign → receipt) in place of the not-deployed gates.
 4. Constrained keeper, then an event indexer for Activity.
+5. Evaluate Arc Borrow Kit as a real cirBTC/USDC market adapter; first confirm its loan state model and whether repayment can be safely authorized through Hedgora's bounded executor.
