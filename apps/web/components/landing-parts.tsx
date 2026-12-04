@@ -3,8 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '@/lib/app-state';
-import { ECOSYSTEM, EXPLORER, FAUCET_URL } from '@/lib/chain';
-import { fmtBlock, useNetworkStatus } from '@/lib/network';
+import { ECOSYSTEM, NETWORKS, NETWORK_IDS, type NetworkId } from '@/lib/chain';
+import { fmtBlock, setSelectedNetwork, useNetworkStatus, useSelectedNetwork } from '@/lib/network';
 import { LuminousCore } from './luminous-core';
 import { IClose, IMenu, IMoon, ISun } from './icons';
 
@@ -26,17 +26,58 @@ export function BrandMark({ compact = false }: { compact?: boolean }) {
   );
 }
 
-/** Live readout of the public Arc Testnet RPC. Shows "offline" rather than a stale or invented value. */
+/** Live readout of the selected Arc network's public RPC. Shows "offline" rather than a stale or invented value. */
 export function NetworkStatus({ variant = 'pill' }: { variant?: 'pill' | 'inline' }) {
-  const net = useNetworkStatus();
+  const id = useSelectedNetwork();
+  const n = NETWORKS[id];
+  const net = useNetworkStatus(id);
   const tone = net.state === 'online' ? '' : net.state === 'offline' ? 'is-danger' : 'is-idle';
   const text = net.state === 'online' ? `#${fmtBlock(net.block)}` : net.state === 'offline' ? 'RPC unreachable' : 'checking…';
   return (
-    <span className={variant === 'pill' ? 'net-status' : 'net-inline'} title={net.latency !== null ? `Arc Testnet RPC · ${net.latency} ms` : 'Arc Testnet RPC'}>
+    <span className={variant === 'pill' ? 'net-status' : 'net-inline'} title={net.latency !== null ? `${n.label} RPC · ${net.latency} ms` : `${n.label} RPC`}>
       <span className={`status-dot ${tone} ${net.state === 'online' ? 'is-monitoring' : ''}`} />
-      <span className="muted">Arc Testnet</span>
+      <span className="muted">{n.label}</span>
       <span aria-live="polite">{text}</span>
     </span>
+  );
+}
+
+function NetworkOption({ id, active, onPick }: { id: NetworkId; active: boolean; onPick: () => void }) {
+  const n = NETWORKS[id];
+  const st = useNetworkStatus(id);
+  return (
+    <button role="menuitemradio" aria-checked={active} className="net-option" onClick={onPick}>
+      <span className={`status-dot ${st.state === 'online' ? 'is-monitoring' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />
+      <span className="net-option-name">{n.label}<span className="muted">Chain {n.chainId}{n.realFunds ? ' · real funds' : ' · test funds'}</span></span>
+      <span className="net-option-block">{st.state === 'online' ? `#${fmtBlock(st.block)}` : st.state === 'offline' ? 'offline' : '…'}</span>
+    </button>
+  );
+}
+
+/** Network selector: the status pill opens both networks side by side, each with its own live heartbeat. */
+export function NetworkSwitch() {
+  const id = useSelectedNetwork();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', off); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', off); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <div className="net-switch" ref={ref} data-network={id}>
+      <button className="net-switch-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Network: ${NETWORKS[id].label}. Change network`} onClick={() => setOpen((o) => !o)}>
+        <NetworkStatus /><span className="net-caret" aria-hidden>▾</span>
+      </button>
+      {open && (
+        <div className="net-menu" role="menu" aria-label="Choose network">
+          {NETWORK_IDS.map((n) => <NetworkOption key={n} id={n} active={n === id} onPick={() => { setSelectedNetwork(n); setOpen(false); }} />)}
+          <p className="net-menu-note">Hedgora contracts are not deployed on either network. Mainnet reads use real balances.</p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -66,7 +107,7 @@ export function SiteNav() {
           {NAV.map(([n, l, h]) => <Link key={h} href={h}><span className="n">{n}</span>{l}</Link>)}
         </nav>
         <div className="end">
-          <span className="desktop-net"><NetworkStatus /></span>
+          <span className="desktop-net"><NetworkSwitch /></span>
           <Link href="/dashboard" className="luminous-button">Launch app</Link>
           <button className="icon-btn mobile-only" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="mnav" onClick={() => setOpen((o) => !o)}>
             {open ? <IClose size={18} /> : <IMenu size={18} />}
@@ -76,7 +117,7 @@ export function SiteNav() {
       {open && (
         <nav id="mnav" className="mobile-nav" aria-label="Mobile">
           {NAV.map(([n, l, h]) => <Link key={h} href={h} onClick={() => setOpen(false)}><span className="n">{n}</span>{l}</Link>)}
-          <div className="mobile-nav-foot"><NetworkStatus /></div>
+          <div className="mobile-nav-foot"><NetworkSwitch /></div>
         </nav>
       )}
     </header>
@@ -162,7 +203,8 @@ export function AnnotationList() {
 const STATUS = { testnet: 'Testnet', planned: 'Planned', unknown: 'Unverified', live: 'Live' } as const;
 
 export function HeroStrip() {
-  const net = useNetworkStatus();
+  const sel = useSelectedNetwork();
+  const net = useNetworkStatus(sel);
   return (
     <ul className="hero-strip" aria-label="Ecosystem and integration status">
       {ECOSYSTEM.map((e, i) => (
@@ -171,7 +213,7 @@ export function HeroStrip() {
           <div className="eco-copy">
             <span className="eco-head"><b>{e.name}</b><span className={`state-${e.status}`}>{STATUS[e.status]}</span></span>
             <p>{e.desc}</p>
-            {i === 0 && <span className="eco-live">Block {net.state === 'online' ? fmtBlock(net.block) : net.state === 'offline' ? 'unreachable' : '…'}</span>}
+            {i === 0 && <span className="eco-live">{NETWORKS[sel].short} block {net.state === 'online' ? fmtBlock(net.block) : net.state === 'offline' ? 'unreachable' : '…'}</span>}
           </div>
         </li>
       ))}
@@ -190,7 +232,7 @@ export function SiteFooter() {
           </div>
           <div><h4>System</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/docs#architecture">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
           <div><h4>Application</h4><ul><li><Link href="/dashboard">Dashboard</Link></li><li><Link href="/protection">Protection</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>
-          <div><h4>Network</h4><ul><li><a href="https://docs.arc.io" target="_blank" rel="noreferrer">Arc docs ↗</a></li><li><a href={EXPLORER} target="_blank" rel="noreferrer">Arc Testnet explorer ↗</a></li><li><a href={FAUCET_URL} target="_blank" rel="noreferrer">Circle faucet ↗</a></li></ul></div>
+          <div><h4>Network</h4><ul><li><a href="https://docs.arc.io" target="_blank" rel="noreferrer">Arc docs ↗</a></li><li><a href={NETWORKS.mainnet.explorer} target="_blank" rel="noreferrer">Mainnet explorer ↗</a></li><li><a href={NETWORKS.testnet.explorer} target="_blank" rel="noreferrer">Testnet explorer ↗</a></li><li><a href={NETWORKS.testnet.funding.url} target="_blank" rel="noreferrer">Testnet faucet ↗</a></li></ul></div>
         </div>
         <div className="footer-base">
           <span>Hedgora · testnet design · not audited</span>

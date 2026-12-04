@@ -14,11 +14,11 @@ import { policiesIn, reserveSummary, viewPosition } from '@/lib/derive';
 import { fmtAmt, fmtHf, mulW, toNum, w } from '@/lib/risk';
 
 export default function Dashboard() {
-  const { source } = useApp();
+  const { source, net } = useApp();
   return (
     <div className="page-container">
       <PageHeader title="Portfolio overview"
-        sub={source === 'demo' ? 'Demo snapshot · illustrative values from the blueprint example' : source === 'live' ? 'Arc Testnet · live reads' : 'Connect a wallet to load your portfolio'}
+        sub={source === 'demo' ? 'Demo snapshot · illustrative values from the blueprint example' : source === 'live' ? `${net.label} · live reads` : 'Connect a wallet to load your portfolio'}
         actions={<>
           <Link className="btn btn-secondary" href="/reserve?deposit=1"><IWallet size={16} />Deposit</Link>
           <Link className="btn btn-primary" href="/protection?new=1"><IPlus size={16} />Create protection</Link>

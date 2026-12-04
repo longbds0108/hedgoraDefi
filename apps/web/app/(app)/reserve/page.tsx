@@ -8,7 +8,7 @@ import { SourceGate, TxFlowModal } from '@/components/source-gate';
 import { AnimatedNumber, DemoTag, Kv, Modal, Notice, PolicyBadge, TokenIcon } from '@/components/ui';
 import { IArrowDown, IArrowUp } from '@/components/icons';
 import { useApp } from '@/lib/app-state';
-import { STABLE, STABLES, type Stable } from '@/lib/chain';
+import { STABLES, type Stable } from '@/lib/chain';
 import { policiesIn, reserveSummary } from '@/lib/derive';
 import { fmtAmt, toNum, toWad } from '@/lib/risk';
 
@@ -22,7 +22,7 @@ export default function ReservePage() {
 }
 
 function DemoReserve() {
-  const { reserves, setReserve, policies, positions, activity, pushActivity } = useApp();
+  const { reserves, setReserve, policies, positions, activity, pushActivity, net } = useApp();
   const params = useSearchParams();
   const [asset, setAsset] = useState<Stable>(params.get('asset') === 'EURC' ? 'EURC' : 'USDC');
   const reserve = reserves[asset];
@@ -140,7 +140,7 @@ function DemoReserve() {
           {error && <span className="field-error" id="amt-err" role="alert">{error}</span>}
         </div>
         <Kv items={[
-          ['Token', `${asset} · ${STABLE[asset].address.slice(0, 6)}…${STABLE[asset].address.slice(-4)} · ${STABLE[asset].decimals} decimals`],
+          ['Token', `${asset} on ${net.label} · ${net.tokens[asset].address.slice(0, 6)}…${net.tokens[asset].address.slice(-4)} · ${net.tokens[asset].decimals} decimals`],
           ['Contract', 'ReserveVault (not deployed)'],
           ...(mode === 'deposit' ? [['Allowance needed', amt ? `${fmtAmt(amt, 2)} ${asset} (exact)` : '—'] as [string, string]] : []),
           ['Network fee', 'Paid in native USDC, estimated at simulation'],

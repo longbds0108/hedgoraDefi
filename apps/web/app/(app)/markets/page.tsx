@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { PageHeader } from '@/components/app-shell';
 import { Drawer, Kv, Notice, Pair } from '@/components/ui';
 import { ICards, IRows, ISearch } from '@/components/icons';
-import { CONTRACTS_DEPLOYED } from '@/lib/chain';
+import { useApp } from '@/lib/app-state';
 
 type Compat = 'mock' | 'planned' | 'unsupported';
 interface Market { id: string; protocol: string; collateral: { symbol: string; color: string }; borrow: { symbol: string; color: string }; network: string; lt: string; compat: Compat; oracle: string; note: string }
@@ -24,6 +24,7 @@ const COMPAT: Record<Compat, { label: string; cls: string }> = {
 };
 
 export default function MarketsPage() {
+  const { net } = useApp();
   const [q, setQ] = useState('');
   const [protocol, setProtocol] = useState('all');
   const [compat, setCompat] = useState<'all' | Compat>('all');
@@ -88,7 +89,7 @@ export default function MarketsPage() {
             ['Liquidation threshold', sel.lt], ['Borrow asset', sel.borrow.symbol], ['Oracle', sel.oracle], ['Network', sel.network],
             ['Adapter', sel.compat === 'mock' ? 'MockLendingAdapter' : '—'], ['Adapter address', 'Not deployed'], ['Explorer', 'No verified address to link'],
           ]} />
-          <p id="mk-why" className="tiny muted">{sel.compat === 'mock' && !CONTRACTS_DEPLOYED ? 'Actions are disabled until the mock adapter is deployed and verified on Arc Testnet.' : sel.compat === 'planned' ? 'Planned markets never accept transactions.' : 'This asset is not supported as collateral.'}</p>
+          <p id="mk-why" className="tiny muted">{sel.compat === 'mock' && !net.deployed ? 'Actions are disabled until the mock adapter is deployed and verified on Arc Testnet. Mock markets never run on mainnet.' : sel.compat === 'planned' ? 'Planned markets never accept transactions.' : 'This asset is not supported as collateral.'}</p>
         </>}
       </Drawer>
     </div>

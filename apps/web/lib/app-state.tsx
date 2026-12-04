@@ -1,8 +1,9 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPublicClient, erc20Abi, http, type Address } from 'viem';
-import { ARC_TESTNET_HEX, ARC_TESTNET_ID, arcTestnet, EURC_ERC20, EXPLORER, USDC_ERC20, type Stable } from './chain';
+import { erc20Abi, type Address } from 'viem';
+import { NETWORKS, networkByChainId, type ArcNetwork, type NetworkId, type Stable } from './chain';
+import { publicClient, setSelectedNetwork, useSelectedNetwork } from './network';
 import { demoActivity, demoPolicies, demoPositions, demoReserves, type ActivityEvent, type Policy, type Position, type ReserveLedger } from './demo';
 
 type Eip1193 = {
@@ -17,9 +18,9 @@ export type ReadStatus = 'idle' | 'loading' | 'ok' | 'error';
 
 interface LiveReads {
   status: ReadStatus;
-  usdc: bigint | null;     // WAD-normalised from 6-decimal ERC-20 interface
+  usdc: bigint | null;     // WAD-normalised from 6-decimal ERC-20 interface — SAME balance as `gas`, never add them
   eurc: bigint | null;     // WAD-normalised from 6-decimal EURC ERC-20
-  gas: bigint | null;      // native USDC, 18 decimals (already WAD)
+  gas: bigint | null;      // native USDC, 18 decimals (already WAD); the precise view of the one USDC balance
   block: bigint | null;
   at: number | null;
   error?: string;
@@ -31,6 +32,12 @@ interface AppState {
   demo: boolean;
   setDemo: (v: boolean) => void;
   source: DataSource;
+  /** Network selected in Hedgora (Mainnet or Testnet). */
+  network: NetworkId;
+  net: ArcNetwork;
+  setNetwork: (id: NetworkId) => void;
+  /** The Arc network the wallet is on, if it is one (may differ from `net`). */
+  walletNetwork: ArcNetwork | null;
   hasProvider: boolean;
   address: Address | null;
   chainId: number | null;
@@ -59,11 +66,12 @@ export const useApp = () => {
   return c;
 };
 
-const client = createPublicClient({ chain: arcTestnet, transport: http(undefined, { timeout: 12_000, retryCount: 2 }) });
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [demo, setDemoState] = useState(false);
+  const network = useSelectedNetwork();
+  const net = NETWORKS[network];
   const [hasProvider, setHasProvider] = useState(false);
   const [address, setAddress] = useState<Address | null>(null);
   const [chainId, setChainId] = useState<number | null>(null);
@@ -132,42 +140,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!eth) return;
     setWalletError(null);
     try {
-      await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: ARC_TESTNET_HEX }] });
+      await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: net.hex }] });
     } catch (e: any) {
       if (e?.code === 4902) {
         try {
           await eth.request({ method: 'wallet_addEthereumChain', params: [{
-            chainId: ARC_TESTNET_HEX, chainName: 'Arc Testnet',
+            chainId: net.hex, chainName: net.label,
             nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 },
-            rpcUrls: arcTestnet.rpcUrls.default.http, blockExplorerUrls: [EXPLORER],
+            rpcUrls: [net.rpc], blockExplorerUrls: [net.explorer],
           }] });
-        } catch (e2: any) { setWalletError(e2?.message || 'Could not add Arc Testnet.'); }
+        } catch (e2: any) { setWalletError(e2?.message || `Could not add ${net.label}.`); }
       } else setWalletError(e?.code === 4001 ? 'Network switch was rejected.' : e?.message || 'Network switch failed.');
     }
-  }, []);
+  }, [net]);
 
-  const source: DataSource = demo ? 'demo' : !address ? 'disconnected' : chainId !== ARC_TESTNET_ID ? 'wrong-network' : 'live';
+  const source: DataSource = demo ? 'demo' : !address ? 'disconnected' : chainId !== net.chainId ? 'wrong-network' : 'live';
+  const walletNetwork = networkByChainId(chainId);
+  const setNetwork = useCallback((id: NetworkId) => setSelectedNetwork(id), []);
+
+  // Switching network invalidates every live read: never show one network's balance under the other's name.
+  useEffect(() => { reqId.current++; setLive({ status: 'idle', usdc: null, eurc: null, gas: null, block: null, at: null }); }, [network]);
 
   const refresh = useCallback(async () => {
-    if (!address || chainId !== ARC_TESTNET_ID) return;
+    if (!address || chainId !== net.chainId) return;
+    const client = publicClient(net.id);
+    const { USDC, EURC } = net.tokens;
     const id = ++reqId.current;
     setLive((l) => ({ ...l, status: 'loading', error: undefined }));
     try {
       const block = await client.getBlockNumber();
       const [gas, usdc6, eurc6] = await Promise.all([
         client.getBalance({ address, blockNumber: block }),
-        client.readContract({ address: USDC_ERC20.address, abi: erc20Abi, functionName: 'balanceOf', args: [address], blockNumber: block }),
-        client.readContract({ address: EURC_ERC20.address, abi: erc20Abi, functionName: 'balanceOf', args: [address], blockNumber: block }),
+        client.readContract({ address: USDC.address, abi: erc20Abi, functionName: 'balanceOf', args: [address], blockNumber: block }),
+        client.readContract({ address: EURC.address, abi: erc20Abi, functionName: 'balanceOf', args: [address], blockNumber: block }),
       ]);
       if (id !== reqId.current) return;
       setLive({ status: 'ok', gas, block, at: Date.now(),
-        usdc: usdc6 * 10n ** BigInt(18 - USDC_ERC20.decimals), eurc: eurc6 * 10n ** BigInt(18 - EURC_ERC20.decimals) });
+        usdc: usdc6 * 10n ** BigInt(18 - USDC.decimals), eurc: eurc6 * 10n ** BigInt(18 - EURC.decimals) });
     } catch (e: any) {
       if (id !== reqId.current) return;
       // keep the last good values but mark them stale — never substitute fake balances
       setLive((l) => ({ ...l, status: 'error', error: e?.shortMessage || e?.message || 'RPC request failed' }));
     }
-  }, [address, chainId]);
+  }, [address, chainId, net]);
 
   useEffect(() => {
     if (source !== 'live') return;
@@ -177,13 +192,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [source, refresh]);
 
   const value = useMemo<AppState>(() => ({
-    theme, toggleTheme, demo, setDemo, source, hasProvider, address, chainId, connecting, walletError,
+    theme, toggleTheme, demo, setDemo, source, network, net, setNetwork, walletNetwork, hasProvider, address, chainId, connecting, walletError,
     connect, disconnect, switchNetwork, live, refresh,
     positions: demoPositions, policies, setPolicies: (fn) => setPoliciesState(fn),
     reserves, setReserve: (asset, fn) => setReservesState((r) => ({ ...r, [asset]: fn(r[asset]) })),
     activity, pushActivity: (e) => setActivity((a) => [e, ...a]),
-    explorer: EXPLORER,
-  }), [theme, toggleTheme, demo, setDemo, source, hasProvider, address, chainId, connecting, walletError, connect, disconnect, switchNetwork, live, refresh, policies, reserves, activity]);
+    explorer: net.explorer,
+  }), [theme, toggleTheme, demo, setDemo, source, network, net, setNetwork, walletNetwork, hasProvider, address, chainId, connecting, walletError, connect, disconnect, switchNetwork, live, refresh, policies, reserves, activity]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

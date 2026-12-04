@@ -27,7 +27,7 @@ export default function ProtectionPage() {
 function ProtectionInner() {
   const params = useSearchParams();
   const router = useRouter();
-  const { source } = useApp();
+  const { source, net } = useApp();
   const [wizard, setWizard] = useState<{ positionId?: string; editing?: Policy } | null>(null);
   useEffect(() => {
     const n = params.get('new');
@@ -40,7 +40,7 @@ function ProtectionInner() {
       <PageHeader title="Protection" sub="Create and manage bounded auto-repay policies. Every limit is enforced on-chain."
         actions={!wizard && <button className="btn btn-primary" onClick={() => source === 'demo' ? setWizard({}) : router.push('/protection')} disabled={source !== 'demo'}
           title={source !== 'demo' ? 'Requires a deployed Protection Manager' : undefined}><IPlus size={16} />Create policy</button>} />
-      {source !== 'demo' && <p className="tiny muted" style={{ marginTop: -12 }}>Create policy is unavailable: no verified Hedgora deployment on Arc Testnet.</p>}
+      {source !== 'demo' && <p className="tiny muted" style={{ marginTop: -12 }}>Create policy is unavailable: no verified Hedgora deployment on {net.label}.</p>}
       <SourceGate what="your protection policies">
         {wizard ? <ProtectionWizard initialPositionId={wizard.positionId} editing={wizard.editing} onClose={close} />
           : <PolicyList onCreate={() => setWizard({})} onEdit={(p) => setWizard({ editing: p })} />}

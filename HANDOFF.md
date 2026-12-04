@@ -3,7 +3,7 @@
 Tài liệu này dành cho người hoặc AI agent làm tiếp dự án. Đọc hết trước khi sửa code.
 
 Trạng thái lúc bàn giao (2026-12-04):
-- Repo: https://github.com/longbds0108/hedgoraDefi, nhánh `main`, commit `9f192c4`.
+- Repo: https://github.com/longbds0108/hedgoraDefi, nhánh `main` (xem `git log` để biết commit mới nhất).
 - Dev server: `npm run dev` trong `apps/web`, chạy ở http://localhost:3000.
 - Đặc tả gốc: [ArcShield_Master_Blueprint.md](ArcShield_Master_Blueprint.md), viết dưới tên cũ ArcShield; tên sản phẩm hiện tại là **Hedgora**.
 
@@ -11,7 +11,7 @@ Trạng thái lúc bàn giao (2026-12-04):
 
 ## 1. Hedgora là gì
 
-Hedgora bảo vệ khoản vay trên **Arc Testnet** (chain 5042002). Người dùng làm ba việc:
+Hedgora bảo vệ khoản vay trên **Arc**. App đọc được cả **Arc Testnet** (chain 5042002) và **Arc Mainnet** (chain 5042), người dùng chọn mạng trong menu mạng. Người dùng làm ba việc:
 1. Nạp stablecoin (USDC hoặc EURC) vào một reserve của riêng họ.
 2. Ký một policy: trigger HF, target HF, giới hạn mỗi lần, giới hạn mỗi ngày, cooldown, expiry, allocation.
 3. Khi health factor rơi xuống trigger, keeper gọi executor. Executor trả nợ từ reserve, trong đúng các giới hạn đã ký.
@@ -52,7 +52,7 @@ npx tsc --noEmit --incremental false -p .    # typecheck (xem bẫy #1)
 npm run build                                # production build, hiện có 14 route
 ```
 
-`.env.example` chỉ chứa giá trị public. `NEXT_PUBLIC_PROTECTION_MANAGER` và `NEXT_PUBLIC_RESERVE_VAULT` để trống cho tới khi có deployment đã xác minh. Khi hai biến này trống, `CONTRACTS_DEPLOYED` là false và mọi nút ký giao dịch bị chặn, có ghi lý do.
+`.env.example` chỉ chứa giá trị public. Mỗi mạng có biến deployment riêng: `NEXT_PUBLIC_PROTECTION_MANAGER` / `NEXT_PUBLIC_RESERVE_VAULT` (testnet) và `NEXT_PUBLIC_MAINNET_PROTECTION_MANAGER` / `NEXT_PUBLIC_MAINNET_RESERVE_VAULT` (mainnet). RPC đổi được bằng `NEXT_PUBLIC_ARC_RPC_URL` / `NEXT_PUBLIC_ARC_MAINNET_RPC_URL`. Khi biến deployment của mạng đang chọn còn trống, `net.deployed` là false và mọi nút ký giao dịch bị chặn, có ghi lý do.
 
 Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, three 0.187. Next 16 có thay đổi phá vỡ, nên đọc `apps/web/AGENTS.md` và `node_modules/next/dist/docs/` trước khi dùng API lạ.
 
@@ -74,12 +74,12 @@ Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, 
 | `components/protection-wizard.tsx` | Wizard tạo hoặc sửa policy, 5 bước |
 | `components/ui.tsx` | Các component UI cơ bản, `TokenIcon` (ảnh trong `public/tokens`) |
 | `components/charts.tsx` | Chart SVG tự viết (`RiskCurve` có prop `sign` để hiển thị $ hoặc €), `AllocationBar` có prop `unit` |
-| `lib/chain.ts` | Cấu hình Arc, `USDC_ERC20`, `EURC_ERC20`, `CIRBTC_ERC20`, `STABLE`, `ARC_INFRA`, `CCTP_DOMAIN_ARC`, `ECOSYSTEM`, `DEPLOYMENT` |
+| `lib/chain.ts` | `NETWORKS.testnet` / `NETWORKS.mainnet` (chain, RPC, explorer, tokens USDC/EURC/cirBTC, infra, deployment, `realFunds`), `networkByChainId`, `explorerAddress(net, a)`, `notDeployedReason(net)`, `CCTP_DOMAIN_ARC`, `ECOSYSTEM` |
 | `lib/risk.ts` | Risk engine BigInt WAD (1e18): `compute`, `validatePolicy`, `hfAtPrice`, `fmtMoney`, … |
 | `lib/demo.ts` | Dữ liệu demo: 3 vị thế, `demoReserves` theo từng stablecoin, `DEMO_EURUSD` |
 | `lib/derive.ts` | `viewPosition`, `policiesIn(asset, …)`, `reserveSummary` |
 | `lib/app-state.tsx` | Kết nối ví (EIP-1193), demo mode, đọc dữ liệu live (gas, USDC, EURC tại một block cố định), state `reserves` |
-| `lib/network.ts` | Hook dùng chung, poll số block của Arc mỗi 15 giây |
+| `lib/network.ts` | Mạng đang chọn (`useSelectedNetwork`, `setSelectedNetwork`, lưu ở localStorage `hedgora:network`, mặc định testnet). Mỗi mạng có poller block riêng chạy song song (`useNetworkStatus(id?)`), `publicClient(id)` |
 | `public/eco`, `public/tokens` | Logo lấy từ CoinGecko API, resize về 128px và lưu ngay trong repo. Riêng logo Arc được cắt từ ảnh chủ dự án gửi |
 
 ---
@@ -99,7 +99,11 @@ Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, 
 
 ---
 
-## 6. Dữ liệu Arc Testnet đã xác minh (2026-12-04)
+## 6. Dữ liệu Arc đã xác minh (2026-12-04)
+
+**Mainnet** (chain 5042, `0x13b2`, RPC `https://rpc.mainnet.arc.io`, explorer `https://explorer.arc.io`, tiền thật, không có faucet): USDC `0x3600…0000` (6 dp), EURC `0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1` (6 dp), cirBTC `0x171A4217b86A807A64eB94757Db6849fb4bDbAA0` (8 dp). CCTP, Gateway, StableFX có địa chỉ **khác testnet**; Permit2 và Multicall3 giống nhau. Tất cả đã đọc on-chain hoặc kiểm tra bytecode. Danh sách đầy đủ ở `NETWORKS.mainnet` trong `lib/chain.ts`.
+
+**Testnet:**
 
 | Mục | Giá trị | Cách xác minh |
 |---|---|---|
@@ -210,6 +214,8 @@ const { chromium } = require('playwright');
 5. Thêm icon token và hình minh họa làm điểm nhấn (BTC→USDC, reserve SVG, before/after).
 6. Thay sơ đồ 13 node ở landing bằng luồng 3 bước Monitor → Trigger → Repay; sơ đồ chuyển sang `/docs#architecture`. Bớt nhãn `[ ]` và chữ mono. Running light chỉ còn ở policy active.
 7. Thêm EURC: reserve theo từng stablecoin, trả nợ cùng loại tiền, đọc số dư EURC thật, thêm vị thế và market cirBTC/EURC, thêm danh sách hạ tầng Arc vào docs và settings. Rà lại toàn bộ nội dung cho khớp (không còn câu "chỉ USDC").
+8. Bổ sung thông tin Arc (block ~0,5 s đo on-chain, finality < 1 s không reorg, gas USDC) vào mục 02 trang chủ.
+9. Chạy song song Mainnet và Testnet: menu mạng ở pill trạng thái (landing, topbar, drawer mobile), Settings có bộ chọn và hai heartbeat song song, Docs liệt kê cả hai mạng. Ví lệch mạng thì có hai lựa chọn: chuyển ví hoặc chuyển Hedgora. Mainnet luôn có cảnh báo tiền thật, chỉ đọc. Ví hiển thị **một** số dư USDC (native 18 dp và ERC-20 6 dp là cùng một khoản tiền).
 
 ---
 

@@ -35,7 +35,7 @@ export default function Landing() {
             <div className="hero-stage">
               <div className="hero-copy-col">
                 <div>
-                  <span className="technical-label">Arc Testnet</span>
+                  <span className="technical-label">Arc Mainnet · Testnet</span>
                   <h1 id="hero-title" className="editorial-heading" style={{ marginTop: 28 }}>
                     Intelligent Protection.<br /><span className="dim">Resilient Capital.</span>
                   </h1>
@@ -160,7 +160,7 @@ export default function Landing() {
         <div className="landing-container" style={{ paddingBlock: 40 }}>
           <div className="disclosure" id="risk">
             <span className="technical-label">Risk disclosure</span>
-            <p>Testnet design. Contracts are not audited or deployed. Protection can fail and liquidation may still occur. Not financial advice. <Link className="link" href="/docs#faq">Details →</Link></p>
+            <p>Testnet-first design. Hedgora contracts are not audited and not deployed on Arc Mainnet or Testnet. Protection can fail and liquidation may still occur. Not financial advice. <Link className="link" href="/docs#faq">Details →</Link></p>
           </div>
         </div>
       </main>

@@ -42,7 +42,7 @@ function DemoActivity() {
 
   return (
     <>
-      <Notice tone="warning" title="No on-chain evidence yet">Every row below is simulated demo data and has no transaction hash. Confirmed executions will link to the Arc Testnet explorer once contracts are deployed.</Notice>
+      <Notice tone="warning" title="No on-chain evidence yet">Every row below is simulated demo data and has no transaction hash. Confirmed executions will link to the Arc explorer once contracts are deployed.</Notice>
       <div className="card stack">
         <div className="tabs" role="tablist" aria-label="Filter activity">
           {FILTERS.map(([l], i) => <button key={l} role="tab" aria-selected={f === i} onClick={() => { setF(i); setPage(0); }}>{l}</button>)}

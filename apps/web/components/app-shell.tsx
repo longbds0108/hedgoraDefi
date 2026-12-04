@@ -6,8 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { shortAddr, useApp } from '@/lib/app-state';
 import { explorerAddress } from '@/lib/chain';
 import { fmtAmt } from '@/lib/risk';
-import { BrandMark, NetworkStatus, ThemeToggle } from './landing-parts';
-import { CONTRACTS_DEPLOYED } from '@/lib/chain';
+import { BrandMark, NetworkStatus, NetworkSwitch, ThemeToggle } from './landing-parts';
 import { Drawer } from './ui';
 import { IChevron, IChevronDown, ICopy, IExternal, IMenu, IRefresh, IWallet } from './nav-icons';
 
@@ -49,7 +48,7 @@ function SourcePill() {
 }
 
 function WalletMenu() {
-  const { address, connect, connecting, disconnect, source, switchNetwork, live, refresh, demo, setDemo } = useApp();
+  const { address, connect, connecting, disconnect, source, switchNetwork, live, refresh, demo, setDemo, net } = useApp();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -83,20 +82,19 @@ function WalletMenu() {
             <span className="wallet-address small" style={{ wordBreak: 'break-all' }}>{address}</span>
             {source === 'live' || (demo && live.status !== 'idle') ? (
               <div className="kv tiny" style={{ marginTop: 4 }}>
-                <div><dt>USDC (ERC-20)</dt><dd>{live.usdc !== null ? fmtAmt(live.usdc, 2) : '—'}</dd></div>
-                <div><dt>EURC (ERC-20)</dt><dd>{live.eurc !== null ? fmtAmt(live.eurc, 2) : '—'}</dd></div>
-                <div><dt>Gas (native USDC)</dt><dd>{live.gas !== null ? fmtAmt(live.gas, 4) : '—'}</dd></div>
+                <div><dt>USDC · also pays gas</dt><dd>{live.gas !== null ? fmtAmt(live.gas, 4) : '—'}</dd></div>
+                <div><dt>EURC</dt><dd>{live.eurc !== null ? fmtAmt(live.eurc, 2) : '—'}</dd></div>
                 <div><dt>Block</dt><dd>{live.block?.toString() ?? '—'}{live.status === 'error' && <span className="t-warning"> · stale</span>}</dd></div>
               </div>
-            ) : <span className="tiny t-warning">Not on Arc Testnet. Balances are not read.</span>}
+            ) : <span className="tiny t-warning">Not on {net.label}. Balances are not read.</span>}
           </div>
           <hr className="divider" />
           <button role="menuitem" className="menu-item" onClick={() => { navigator.clipboard?.writeText(address); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
             <ICopy size={16} />{copied ? 'Copied' : 'Copy address'}
           </button>
-          <a role="menuitem" className="menu-item" href={explorerAddress(address)} target="_blank" rel="noreferrer"><IExternal size={16} />View on explorer</a>
+          <a role="menuitem" className="menu-item" href={explorerAddress(net, address)} target="_blank" rel="noreferrer"><IExternal size={16} />View on explorer</a>
           {source === 'live' && <button role="menuitem" className="menu-item" onClick={refresh}><IRefresh size={16} />Refresh balances</button>}
-          {source === 'wrong-network' && <button role="menuitem" className="menu-item" onClick={switchNetwork}><IChevron size={16} />Switch to Arc Testnet</button>}
+          {source === 'wrong-network' && <button role="menuitem" className="menu-item" onClick={switchNetwork}><IChevron size={16} />Switch wallet to {net.label}</button>}
           {demo && <button role="menuitem" className="menu-item" onClick={() => { setDemo(false); setOpen(false); }}><IChevron size={16} />Exit demo mode</button>}
           <hr className="divider" style={{ margin: '6px 0' }} />
           <button role="menuitem" className="menu-item t-danger" onClick={() => { disconnect(); setOpen(false); }}>Disconnect</button>
@@ -126,7 +124,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="sidebar-status">
             <div className="technical-label" style={{ marginBottom: 6 }}>System</div>
             <NetworkStatus variant="inline" />
-            <div>Contracts · <span className={CONTRACTS_DEPLOYED ? 't-success' : 't-warning'}>{CONTRACTS_DEPLOYED ? 'deployed' : 'not deployed'}</span></div>
+            <ContractsStatus />
             <div>Keeper · <span className="t-warning">not running</span></div>
           </div>
           <button className="nav-item" style={{ width: '100%' }} onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed}>
@@ -150,7 +148,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span aria-current="page">{crumb.label}</span>
           </nav>
           <div className="topbar-actions">
-            <span className="desktop-only"><NetworkStatus /></span>
+            <span className="desktop-only"><NetworkSwitch /></span>
             <span className="desktop-only"><SourcePill /></span>
             <ThemeToggle />
             <WalletMenu />
@@ -160,7 +158,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main id="main" style={{ flex: 1 }}>{children}</main>
       </div>
       <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} title="Hedgora" side="left">
-        <div style={{ margin: '-24px -12px' }}><NavList onNavigate={() => setMobileOpen(false)} /><div className="sidebar-status" style={{ padding: '8px 22px' }}><NetworkStatus variant="inline" /></div></div>
+        <div style={{ margin: '-24px -12px' }}><NavList onNavigate={() => setMobileOpen(false)} /><div className="sidebar-status" style={{ padding: '8px 22px' }}><NetworkSwitch /></div></div>
       </Drawer>
     </div>
   );
@@ -174,4 +172,9 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: React
       {actions && <div className="actions">{actions}</div>}
     </div>
   );
+}
+
+function ContractsStatus() {
+  const { net } = useApp();
+  return <div>Contracts · <span className={net.deployed ? 't-success' : 't-warning'}>{net.deployed ? 'deployed' : 'not deployed'}</span></div>;
 }

@@ -1,79 +1,108 @@
-import { defineChain, type Address } from 'viem';
+import { defineChain, type Address, type Chain } from 'viem';
 
 /**
- * Arc Testnet — values verified against https://docs.arc.io/integrate/connect-to-arc
- * and https://docs.arc.io/arc/references/contract-addresses on 2026-12-04.
- * Native gas USDC uses 18 decimals; the optional ERC-20 interface uses 6. Never mix them.
+ * Arc Mainnet and Testnet — values from docs.arc.io (connect-to-arc, rpc-endpoints, contract-addresses).
+ * Every token below was read on-chain (symbol + decimals) and every infra address checked for bytecode
+ * on both networks on 2026-12-04.
+ * Native USDC (gas, msg.value) uses 18 decimals; the ERC-20 interface at 0x3600… uses 6.
+ * They are ONE balance, never two amounts.
  */
-export const ARC_TESTNET_ID = 5042002;
-export const ARC_TESTNET_HEX = '0x4cef52';
-
-export const arcTestnet = defineChain({
-  id: ARC_TESTNET_ID,
-  name: 'Arc Testnet',
-  nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 },
-  rpcUrls: { default: { http: [process.env.NEXT_PUBLIC_ARC_RPC_URL || 'https://rpc.testnet.arc.io'] } },
-  blockExplorers: { default: { name: 'Arc Explorer', url: 'https://explorer.testnet.arc.io' } },
-  testnet: true,
-});
-
-export const USDC_ERC20: { address: Address; decimals: number } = {
-  address: '0x3600000000000000000000000000000000000000',
-  decimals: 6,
-};
-
-/** Arc's native Circle stablecoins. EURC verified on-chain (symbol/decimals via eth_call) on 2026-12-04. */
-export const EURC_ERC20: { address: Address; decimals: number } = {
-  address: '0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a',
-  decimals: 6,
-};
-export const CIRBTC_ERC20: { address: Address; decimals: number } = {
-  address: '0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF',
-  decimals: 8,
-};
-
+export type NetworkId = 'testnet' | 'mainnet';
+export const NETWORK_IDS: NetworkId[] = ['testnet', 'mainnet'];
 export type Stable = 'USDC' | 'EURC';
 export const STABLES: Stable[] = ['USDC', 'EURC'];
-export const STABLE: Record<Stable, { address: Address; decimals: number; name: string; sign: string }> = {
-  USDC: { ...USDC_ERC20, name: 'US dollar', sign: '$' },
-  EURC: { ...EURC_ERC20, name: 'Euro', sign: '€' },
-};
 export const isStable = (s: string): s is Stable => s === 'USDC' || s === 'EURC';
+export const STABLE_SIGN: Record<Stable, string> = { USDC: '$', EURC: '€' };
 
-/**
- * Circle infrastructure on Arc Testnet, from docs.arc.io contract references.
- * Each address was checked to hold bytecode on 2026-12-04. Hedgora does not integrate them yet.
- */
-export const CCTP_DOMAIN_ARC = 26;
-export const ARC_INFRA: { name: string; address: Address; use: string }[] = [
-  { name: 'CCTP TokenMessengerV2', address: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA', use: 'Cross-chain USDC deposit into the reserve' },
-  { name: 'CCTP MessageTransmitterV2', address: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275', use: 'Receives CCTP messages on Arc' },
-  { name: 'Gateway Wallet', address: '0x0077777d7EBA4688BDeF3E311b846F25870A19B9', use: 'Unified USDC / EURC balance' },
-  { name: 'Gateway Minter', address: '0x0022222ABE238Cc2C7Bb1f21003F0a260052475B', use: 'Mints Gateway balance on Arc' },
-  { name: 'StableFX FxEscrow', address: '0xd68256f4D69C6BbEcB873D8588AE0Dc6B8E22E10', use: 'USDC ↔ EURC settlement (permissioned API)' },
-  { name: 'Permit2', address: '0x000000000022D473030F116dDEE9F6B43aC78BA3', use: 'Signature-based exact allowances' },
-  { name: 'Multicall3', address: '0xcA11bde05977b3631167028862bE2a173976CA11', use: 'Batched reads at one block' },
+type Token = { address: Address; decimals: number };
+export interface ArcNetwork {
+  id: NetworkId;
+  label: string;              // "Arc Testnet"
+  short: string;              // "Testnet"
+  chain: Chain;
+  chainId: number;
+  hex: `0x${string}`;
+  rpc: string;
+  explorer: string;
+  /** Testnet faucet, or where to obtain real USDC on mainnet. */
+  funding: { label: string; url: string };
+  realFunds: boolean;
+  tokens: { USDC: Token; EURC: Token; cirBTC: Token };
+  infra: { name: string; address: Address; use: string }[];
+  deployment: { protectionManager: Address | ''; reserveVault: Address | '' };
+  deployed: boolean;
+}
+
+export const CCTP_DOMAIN_ARC = 26; // same domain on Mainnet and Testnet
+const USDC_IFACE: Token = { address: '0x3600000000000000000000000000000000000000', decimals: 6 };
+const PERMIT2: Address = '0x000000000022D473030F116dDEE9F6B43aC78BA3';
+const MULTICALL3: Address = '0xcA11bde05977b3631167028862bE2a173976CA11';
+
+const mkChain = (id: number, name: string, rpc: string, explorer: string, testnet: boolean) => defineChain({
+  id, name, testnet,
+  nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 },
+  rpcUrls: { default: { http: [rpc] } },
+  blockExplorers: { default: { name: 'Arc Explorer', url: explorer } },
+});
+
+const infra = (a: { tm: Address; mt: Address; gw: Address; gm: Address; fx: Address }) => [
+  { name: 'CCTP TokenMessengerV2', address: a.tm, use: 'Cross-chain USDC deposit into the reserve' },
+  { name: 'CCTP MessageTransmitterV2', address: a.mt, use: 'Receives CCTP messages on Arc' },
+  { name: 'Gateway Wallet', address: a.gw, use: 'Unified USDC / EURC balance' },
+  { name: 'Gateway Minter', address: a.gm, use: 'Mints Gateway balance on Arc' },
+  { name: 'StableFX FxEscrow', address: a.fx, use: 'USDC ↔ EURC settlement (permissioned API)' },
+  { name: 'Permit2', address: PERMIT2, use: 'Signature-based exact allowances' },
+  { name: 'Multicall3', address: MULTICALL3, use: 'Batched reads at one block' },
 ];
 
-export const FAUCET_URL = 'https://faucet.circle.com';
-export const EXPLORER = arcTestnet.blockExplorers.default.url;
-export const explorerAddress = (a: string) => `${EXPLORER}/address/${a}`;
-export const explorerTx = (h: string) => `${EXPLORER}/tx/${h}`;
+const deployment = (pm?: string, rv?: string) => ({ protectionManager: (pm || '') as Address | '', reserveVault: (rv || '') as Address | '' });
 
-/** Hedgora deployment registry. Empty until a verified deployment exists — never invent addresses. */
-export const DEPLOYMENT = {
-  protectionManager: (process.env.NEXT_PUBLIC_PROTECTION_MANAGER || '') as Address | '',
-  reserveVault: (process.env.NEXT_PUBLIC_RESERVE_VAULT || '') as Address | '',
+const TESTNET_RPC = process.env.NEXT_PUBLIC_ARC_RPC_URL || 'https://rpc.testnet.arc.io';
+const MAINNET_RPC = process.env.NEXT_PUBLIC_ARC_MAINNET_RPC_URL || 'https://rpc.mainnet.arc.io';
+const testnetDeployment = deployment(process.env.NEXT_PUBLIC_PROTECTION_MANAGER, process.env.NEXT_PUBLIC_RESERVE_VAULT);
+const mainnetDeployment = deployment(process.env.NEXT_PUBLIC_MAINNET_PROTECTION_MANAGER, process.env.NEXT_PUBLIC_MAINNET_RESERVE_VAULT);
+
+export const NETWORKS: Record<NetworkId, ArcNetwork> = {
+  testnet: {
+    id: 'testnet', label: 'Arc Testnet', short: 'Testnet',
+    chain: mkChain(5042002, 'Arc Testnet', TESTNET_RPC, 'https://explorer.testnet.arc.io', true),
+    chainId: 5042002, hex: '0x4cef52', rpc: TESTNET_RPC, explorer: 'https://explorer.testnet.arc.io',
+    funding: { label: 'Circle faucet', url: 'https://faucet.circle.com' }, realFunds: false,
+    tokens: {
+      USDC: USDC_IFACE,
+      EURC: { address: '0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a', decimals: 6 },
+      cirBTC: { address: '0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF', decimals: 8 },
+    },
+    infra: infra({ tm: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA', mt: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275', gw: '0x0077777d7EBA4688BDeF3E311b846F25870A19B9', gm: '0x0022222ABE238Cc2C7Bb1f21003F0a260052475B', fx: '0xd68256f4D69C6BbEcB873D8588AE0Dc6B8E22E10' }),
+    deployment: testnetDeployment, deployed: Boolean(testnetDeployment.protectionManager && testnetDeployment.reserveVault),
+  },
+  mainnet: {
+    id: 'mainnet', label: 'Arc Mainnet', short: 'Mainnet',
+    chain: mkChain(5042, 'Arc Mainnet', MAINNET_RPC, 'https://explorer.arc.io', false),
+    chainId: 5042, hex: '0x13b2', rpc: MAINNET_RPC, explorer: 'https://explorer.arc.io',
+    funding: { label: 'USDC providers', url: 'https://www.usdc.com/providers' }, realFunds: true,
+    tokens: {
+      USDC: USDC_IFACE,
+      EURC: { address: '0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1', decimals: 6 },
+      cirBTC: { address: '0x171A4217b86A807A64eB94757Db6849fb4bDbAA0', decimals: 8 },
+    },
+    infra: infra({ tm: '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d', mt: '0x81D40F21F12A8F0E3252Bccb954D722d4c464B64', gw: '0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE', gm: '0x2222222d7164433c4C09B0b0D809a9b52C04C205', fx: '0xe2E5F173576B513d994073CCbDaCBE027d43DFe6' }),
+    deployment: mainnetDeployment, deployed: Boolean(mainnetDeployment.protectionManager && mainnetDeployment.reserveVault),
+  },
 };
-export const CONTRACTS_DEPLOYED = Boolean(DEPLOYMENT.protectionManager && DEPLOYMENT.reserveVault);
-export const NOT_DEPLOYED_REASON =
-  'Hedgora contracts are not deployed on Arc Testnet yet, so no transaction can be sent.';
+
+export const networkByChainId = (id: number | null) => NETWORK_IDS.map((n) => NETWORKS[n]).find((n) => n.chainId === id) ?? null;
+export const explorerAddress = (net: ArcNetwork, a: string) => `${net.explorer}/address/${a}`;
+export const explorerTx = (net: ArcNetwork, h: string) => `${net.explorer}/tx/${h}`;
+/** Hedgora deployment state per network. Empty until a verified deployment exists — never invent addresses. */
+export const notDeployedReason = (net: ArcNetwork) =>
+  `Hedgora contracts are not deployed on ${net.label} yet, so no transaction can be sent.`;
 
 export type IntegrationStatus = 'live' | 'testnet' | 'planned' | 'unknown';
 export const ECOSYSTEM: { name: string; role: string; status: IntegrationStatus; note: string; logo: string; desc: string }[] = [
-  { name: 'Arc Network', role: 'Settlement network', status: 'testnet', note: 'Chain 5042002 config verified', logo: '/eco/arc.png', desc: 'USDC as gas, ~0.5 s blocks, sub-second deterministic finality.' },
+  { name: 'Arc Network', role: 'Settlement network', status: 'live', note: 'Mainnet 5042 · Testnet 5042002 verified', logo: '/eco/arc.png', desc: 'USDC as gas, ~0.5 s blocks, sub-second deterministic finality.' },
   { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: 'ABI & markets not yet verified', logo: '/eco/aave.png', desc: 'Loan, collateral and health factor data; debt repayment.' },
   { name: 'Chainlink', role: 'Oracle', status: 'unknown', note: 'Listed by Arc docs; feeds unverified', logo: '/eco/chainlink.png', desc: 'Price data. Listed oracle provider on Arc; feeds not yet verified.' },
-  { name: 'Circle USDC', role: 'Reserve & gas asset', status: 'testnet', note: 'ERC-20 interface, 6 decimals', logo: '/eco/usdc.png', desc: 'USDC and EURC: borrowed asset, reserve liquidity and repayment.' },
+  { name: 'Circle USDC', role: 'Reserve & gas asset', status: 'live', note: 'USDC & EURC read on both networks', logo: '/eco/usdc.png', desc: 'USDC and EURC: borrowed asset, reserve liquidity and repayment.' },
   { name: 'Morpho', role: 'Lending adapter', status: 'planned', note: 'Separate risk model', logo: '/eco/morpho.png', desc: 'Extends protection to more lending markets.' },
 ];

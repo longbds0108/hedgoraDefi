@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArchitectureDiagram } from '@/components/architecture';
 import { SiteFooter, SiteNav } from '@/components/landing-parts';
-import { ARC_INFRA, ARC_TESTNET_ID, CCTP_DOMAIN_ARC, CIRBTC_ERC20, EURC_ERC20, EXPLORER, FAUCET_URL, USDC_ERC20 } from '@/lib/chain';
+import { CCTP_DOMAIN_ARC, NETWORKS, NETWORK_IDS } from '@/lib/chain';
 
 export const metadata: Metadata = { title: 'Documentation — Hedgora', description: 'How Hedgora policies, reserves and executions work, and what is and is not built yet.' };
 
@@ -15,7 +15,7 @@ const FAQ: [string, string][] = [
 
 const TOC = [
   ['overview', '01 Overview'], ['risk-model', '02 Risk model'], ['policy', '03 Policy parameters'], ['reserve', '04 Reserve ledger'],
-  ['execution', '05 Execution flow'], ['security', '06 Security model'], ['network', '07 Network'], ['status', '08 Build status'], ['architecture', '09 Architecture'], ['faq', '10 FAQ'],
+  ['execution', '05 Execution flow'], ['security', '06 Security model'], ['network', '07 Networks'], ['status', '08 Build status'], ['architecture', '09 Architecture'], ['faq', '10 FAQ'],
 ] as const;
 
 export default function Docs() {
@@ -95,30 +95,34 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
 
           <section id="network">
             <span className="technical-label">07 / Network</span>
-            <h2>Arc Testnet.</h2>
-            <dl className="kv">
-              <div><dt>Chain ID</dt><dd>{ARC_TESTNET_ID}</dd></div>
-              <div><dt>Gas token</dt><dd>USDC, native, 18 decimals · min base fee 20 Gwei</dd></div>
-              <div><dt>Blocks · finality</dt><dd>~0.5 s blocks · deterministic, sub-second, no reorgs (Malachite BFT)</dd></div>
-              <div><dt>Oracles</dt><dd>none native · third-party providers (Chainlink, Chronicle, Pyth, RedStone, Stork)</dd></div>
-              <div><dt>USDC ERC-20</dt><dd style={{ wordBreak: 'break-all' }}>{USDC_ERC20.address} · {USDC_ERC20.decimals} decimals</dd></div>
-              <div><dt>EURC ERC-20</dt><dd style={{ wordBreak: 'break-all' }}>{EURC_ERC20.address} · {EURC_ERC20.decimals} decimals</dd></div>
-              <div><dt>cirBTC</dt><dd style={{ wordBreak: 'break-all' }}>{CIRBTC_ERC20.address} · {CIRBTC_ERC20.decimals} decimals</dd></div>
-              <div><dt>CCTP domain</dt><dd>{CCTP_DOMAIN_ARC}</dd></div>
-              <div><dt>Explorer</dt><dd><a className="link" href={EXPLORER} target="_blank" rel="noreferrer">{EXPLORER.replace('https://', '')} ↗</a></dd></div>
-              <div><dt>Faucet</dt><dd><a className="link" href={FAUCET_URL} target="_blank" rel="noreferrer">{FAUCET_URL.replace('https://', '')} ↗</a> · USDC and EURC</dd></div>
-            </dl>
-            <p>Token metadata was read on-chain (symbol and decimals) on 2026-12-04. Circle infrastructure on Arc Testnet that Hedgora may use later; each address holds bytecode, none is integrated yet:</p>
-            <dl className="kv">
-              {ARC_INFRA.map((c) => <div key={c.address}><dt>{c.name}</dt><dd><a className="link" href={`${EXPLORER}/address/${c.address}`} target="_blank" rel="noreferrer">{c.address.slice(0, 8)}…{c.address.slice(-6)} ↗</a> · {c.use}</dd></div>)}
-            </dl>
+            <h2>Arc Mainnet and Testnet.</h2>
+            <p>Hedgora can read either network; pick one from the network menu. Both share the same rules: USDC is the gas token (native 18 decimals and the 6-decimal ERC-20 interface are one balance), ~0.5 s blocks, deterministic sub-second finality with no reorgs (Malachite BFT), a 20 Gwei minimum base fee, CCTP domain {CCTP_DOMAIN_ARC}, and no native oracle (third-party providers: Chainlink, Chronicle, Pyth, RedStone, Stork). Hedgora contracts are deployed on neither.</p>
+            <div className="doc-net-grid">
+              {NETWORK_IDS.map((id) => {
+                const n = NETWORKS[id];
+                return (
+                  <dl key={id} className="kv">
+                    <div><dt><b>{n.label}</b></dt><dd>{n.realFunds ? 'real funds' : 'test funds'}</dd></div>
+                    <div><dt>Chain ID</dt><dd>{n.chainId}</dd></div>
+                    <div><dt>RPC</dt><dd style={{ wordBreak: 'break-all' }}>{n.rpc.replace('https://', '')}</dd></div>
+                    <div><dt>Explorer</dt><dd><a className="link" href={n.explorer} target="_blank" rel="noreferrer">{n.explorer.replace('https://', '')} ↗</a></dd></div>
+                    {(['USDC', 'EURC', 'cirBTC'] as const).map((t) => (
+                      <div key={t}><dt>{t}</dt><dd><a className="link" href={`${n.explorer}/address/${n.tokens[t].address}`} target="_blank" rel="noreferrer">{n.tokens[t].address.slice(0, 8)}…{n.tokens[t].address.slice(-6)} ↗</a> · {n.tokens[t].decimals} dp</dd></div>
+                    ))}
+                    <div><dt>{n.realFunds ? 'Get USDC' : 'Faucet'}</dt><dd><a className="link" href={n.funding.url} target="_blank" rel="noreferrer">{n.funding.label} ↗</a></dd></div>
+                    {n.infra.map((c) => <div key={c.address}><dt>{c.name}</dt><dd><a className="link" href={`${n.explorer}/address/${c.address}`} target="_blank" rel="noreferrer">{c.address.slice(0, 8)}…{c.address.slice(-6)} ↗</a></dd></div>)}
+                  </dl>
+                );
+              })}
+            </div>
+            <p>Token metadata was read on-chain (symbol and decimals) and every infrastructure address checked for bytecode on both networks on 2026-12-04. None of the Circle infrastructure (CCTP, Gateway, StableFX, Permit2, Multicall3) is integrated yet.</p>
           </section>
 
           <section id="status">
             <span className="technical-label">08 / Build status</span>
             <h2>What exists today.</h2>
             <dl className="kv">
-              <div><dt>Web app</dt><dd className="t-success">built · reads Arc Testnet</dd></div>
+              <div><dt>Web app</dt><dd className="t-success">built · reads Arc Mainnet or Testnet</dd></div>
               <div><dt>Risk engine (client)</dt><dd className="t-success">built</dd></div>
               <div><dt>Contracts</dt><dd className="t-warning">not deployed</dd></div>
               <div><dt>Keeper</dt><dd className="t-warning">not running</dd></div>

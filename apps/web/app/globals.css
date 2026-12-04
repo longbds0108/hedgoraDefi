@@ -920,3 +920,24 @@ input[type='range']:focus-visible { outline-offset: 2px; }
   .arc-facts > div, .arc-facts > div + div { padding: 18px 0 0; border-left: 0; }
   .arc-facts > div + div { border-top: 1px solid var(--border); margin-top: 18px; }
 }
+
+/* ---------- Network switch (Mainnet / Testnet) ---------- */
+.net-switch { position: relative; display: inline-flex; }
+.net-switch-btn { display: inline-flex; align-items: center; gap: 0; border: 0; background: none; padding: 0; cursor: pointer; color: inherit; }
+.net-switch-btn .net-status { padding-right: 8px; }
+.net-switch-btn:hover .net-status, .net-switch-btn[aria-expanded='true'] .net-status { border-color: var(--border-strong); }
+.net-caret { font-size: 10px; color: var(--muted); margin-left: -2px; padding: 0 6px; }
+.net-switch[data-network='mainnet'] .net-status { border-color: rgba(232, 196, 123, 0.45); }
+.net-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; width: 320px; padding: 6px; display: grid; gap: 2px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm); box-shadow: var(--shadow); }
+.net-option { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; width: 100%; padding: 10px 10px; text-align: left; border-radius: var(--r-xs); color: var(--text); font: 400 14px var(--font-ui); }
+.net-option:hover { background: var(--hover); }
+.net-option[aria-checked='true'] { background: var(--primary-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.net-option-name { display: grid; gap: 2px; }
+.net-option-name .muted { font-size: 12px; }
+.net-option-block { font: 400 12px var(--font-data); color: var(--secondary); }
+.net-menu-note { margin: 4px 10px 6px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.mobile-nav-foot .net-menu, .sidebar-status .net-menu { left: 0; right: auto; }
+@media (max-width: 420px) { .net-menu { width: min(320px, calc(100vw - 32px)); } }
+
+.doc-net-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin: 20px 0; }
+@media (max-width: 900px) { .doc-net-grid { grid-template-columns: 1fr; } }
