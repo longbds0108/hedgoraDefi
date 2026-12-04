@@ -28,7 +28,7 @@ function DemoPositions() {
   const attention = (v: (typeof views)[number]) => v.p.supported && v.r.hf !== null && v.r.hf <= (v.policy?.trigger ?? w('1.3')) + w('0.2') && v.policy?.status !== 'active';
   const shown = views.filter((v) => filter === 'all' || (filter === 'protected' ? v.policy?.status === 'active' : filter === 'unsupported' ? !v.p.supported : attention(v)));
   const selected = views.find((v) => v.p.id === params.get('id')) ?? null;
-  const usdcDebt = views.filter((v) => v.p.supported).reduce((s, v) => s + v.p.debt.amount, 0n);
+  const debtIn = (a: string) => views.filter((v) => v.p.supported && v.p.debt.symbol === a).reduce((s, v) => s + v.p.debt.amount, 0n);
 
   return (
     <>
@@ -36,7 +36,7 @@ function DemoPositions() {
         <Metric label="Total positions" value={views.length} tag={<DemoTag>demo</DemoTag>} foot="Mock lending adapter" />
         <Metric label="Protected" value={views.filter((v) => v.policy?.status === 'active').length} foot="Active policy confirmed" />
         <Metric label="Need attention" value={views.filter(attention).length} foot="Near trigger, no active policy" />
-        <Metric label="USDC debt" value={fmtAmt(usdcDebt)} foot="Supported debt only" />
+        <Metric label="USDC debt" value={fmtAmt(debtIn('USDC'))} foot={`plus ${fmtAmt(debtIn('EURC'))} EURC · supported debt`} />
       </div>
       <div className="card">
         <div className="card-header">

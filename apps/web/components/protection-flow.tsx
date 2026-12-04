@@ -40,7 +40,7 @@ const STEPS: { n: string; title: string; text: string; icon: ReactNode; chip: Re
     chip: <><span className="chip-dot warn" /><span>HF <b className="t-warning">≤ 1.30</b></span></>,
   },
   {
-    n: '03', title: 'Repay', text: 'USDC from your reserve repays debt — within your limits.', icon: <IconRepay />,
+    n: '03', title: 'Repay', text: 'Your USDC or EURC reserve repays debt in the same currency, within your limits.', icon: <IconRepay />,
     chip: <><TokenIcon symbol="USDC" size={22} /><span><b>−1,000</b> USDC · HF <b className="t-success">1.60</b></span></>,
   },
 ];

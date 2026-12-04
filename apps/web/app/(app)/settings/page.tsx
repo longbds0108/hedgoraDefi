@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { PageHeader } from '@/components/app-shell';
 import { IntegrationBadge, Kv, Notice, Switch } from '@/components/ui';
 import { useApp } from '@/lib/app-state';
-import { ARC_TESTNET_ID, CONTRACTS_DEPLOYED, DEPLOYMENT, ECOSYSTEM, EXPLORER, NOT_DEPLOYED_REASON, USDC_ERC20, arcTestnet, explorerAddress } from '@/lib/chain';
+import { ARC_TESTNET_ID, CCTP_DOMAIN_ARC, CONTRACTS_DEPLOYED, DEPLOYMENT, ECOSYSTEM, EURC_ERC20, EXPLORER, NOT_DEPLOYED_REASON, USDC_ERC20, arcTestnet, explorerAddress } from '@/lib/chain';
 
 const TABS = ['General', 'Wallet & Network', 'Security', 'Notifications', 'Developer'] as const;
 
@@ -43,6 +43,7 @@ export default function SettingsPage() {
             <Kv items={[
               ['Chain', `${arcTestnet.name} (${ARC_TESTNET_ID})`], ['RPC', arcTestnet.rpcUrls.default.http[0]], ['Explorer', EXPLORER],
               ['Gas token', 'USDC (native, 18 decimals)'], ['USDC ERC-20', `${USDC_ERC20.address.slice(0, 6)}… (6 decimals)`],
+              ['EURC ERC-20', `${EURC_ERC20.address.slice(0, 6)}…${EURC_ERC20.address.slice(-4)} (6 decimals)`], ['CCTP domain', String(CCTP_DOMAIN_ARC)],
             ]} />
             <p className="tiny muted">Verified against docs.arc.io on 2026-12-04. RPC can be overridden with NEXT_PUBLIC_ARC_RPC_URL.</p>
           </div>
@@ -59,7 +60,7 @@ export default function SettingsPage() {
       {tab === 'Security' && (
         <div className="card stack" role="tabpanel" style={{ maxWidth: 760 }}>
           <Notice tone="warning" title="Nothing to manage yet">{NOT_DEPLOYED_REASON} Policy authorisations and token allowances will appear here, each with a revoke action that requires your signature.</Notice>
-          <Kv items={[['Policy authorisations', 'None on-chain'], ['USDC allowance to ReserveVault', 'None (no vault address)'], ['Keeper permissions', 'Bounded executeProtection only, by design']]} />
+          <Kv items={[['Policy authorisations', 'None on-chain'], ['USDC / EURC allowance to ReserveVault', 'None (no vault address)'], ['Keeper permissions', 'Bounded executeProtection only, by design']]} />
           <p className="tiny muted">Hedgora never shows or stores private keys, seed phrases or RPC secrets.</p>
         </div>
       )}

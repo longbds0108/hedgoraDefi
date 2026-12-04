@@ -3,15 +3,17 @@
  * Shown exclusively in Demo mode behind a persistent "Demo · simulated data" banner.
  * Contains no transaction hashes and no on-chain addresses on purpose.
  */
-import { w } from './risk';
+import type { Stable } from './chain';
+import { divW, w } from './risk';
 
 export type PolicyStatus = 'active' | 'paused' | 'expired' | 'revoked';
 export interface Position {
   id: string;
   protocol: string;
   adapter: 'mock' | 'aave-v4' | 'morpho';
+  /** Oracle price of one collateral unit, quoted in the debt asset (USD for USDC debt, EUR for EURC debt). */
   collateral: { symbol: string; color: string; quantity: bigint; price: bigint };
-  debt: { symbol: string; color: string; amount: bigint };
+  debt: { symbol: Stable; color: string; amount: bigint };
   lt: bigint;
   supported: boolean;
   unsupportedReason?: string;
@@ -41,11 +43,14 @@ export interface ActivityEvent {
   positionId?: string;
   policyId?: number;
   amount?: bigint;
+  asset?: Stable;           // defaults to USDC
   status: 'simulated' | 'skipped' | 'simulated-failure';
   detail?: { hfBefore?: bigint; hfAfter?: bigint; debtBefore?: bigint; debtAfter?: bigint; trigger?: string; oracle?: string; reason?: string };
 }
 
 export const DEMO_BLOCK = 'demo';
+/** Mock EUR/USD rate used only to quote demo cirBTC in euros and to sum portfolio value. Not an oracle. */
+export const DEMO_EURUSD = w('1.08');
 
 export const demoPositions: Position[] = [
   {
@@ -62,11 +67,9 @@ export const demoPositions: Position[] = [
   },
   {
     id: 'mock-3', protocol: 'Mock Lending', adapter: 'mock',
-    collateral: { symbol: 'cirBTC', color: '#f7931a', quantity: w('0.05'), price: w('60000') },
-    debt: { symbol: 'EURC', color: '#1e40af', amount: w('1200') },
-    lt: w('0.8'), supported: false,
-    unsupportedReason: 'Debt asset is EURC. The MVP only protects USDC-denominated debt.',
-    updatedBlock: DEMO_BLOCK,
+    collateral: { symbol: 'cirBTC', color: '#f7931a', quantity: w('0.05'), price: divW(w('60000'), DEMO_EURUSD) },
+    debt: { symbol: 'EURC', color: '#1e40af', amount: w('1500') },
+    lt: w('0.8'), supported: true, updatedBlock: DEMO_BLOCK,
   },
 ];
 
@@ -79,11 +82,11 @@ export const demoPolicies: Policy[] = [
   },
 ];
 
-export const demoReserve = {
-  totalDeposited: w('2500'),
-  totalWithdrawn: 0n,
-  usedForRepayments: w('1000'),
-  walletBalance: w('4250'),
+export interface ReserveLedger { totalDeposited: bigint; totalWithdrawn: bigint; usedForRepayments: bigint; walletBalance: bigint }
+/** One ledger per stablecoin. A policy only spends the reserve of its own debt asset — no FX inside a repayment. */
+export const demoReserves: Record<Stable, ReserveLedger> = {
+  USDC: { totalDeposited: w('2500'), totalWithdrawn: 0n, usedForRepayments: w('1000'), walletBalance: w('4250') },
+  EURC: { totalDeposited: w('600'), totalWithdrawn: 0n, usedForRepayments: 0n, walletBalance: w('900') },
 };
 
 export const demoActivity: ActivityEvent[] = [
@@ -95,6 +98,7 @@ export const demoActivity: ActivityEvent[] = [
     detail: { hfBefore: w('1.6'), reason: 'HF 1.60 > trigger 1.30. No action. Off-chain skip, no transaction.' } },
   { id: 'e3', kind: 'policy', title: 'Policy #1 created', time: '2026-12-03 13:41 UTC', positionId: 'mock-1', policyId: 1, amount: w('1500'), status: 'simulated',
     detail: { trigger: 'Trigger 1.30 · Target 1.60 · Max 1,000 / exec · 1,500 / day' } },
+  { id: 'e2b', kind: 'deposit', title: 'Reserve deposit', time: '2026-12-03 13:37 UTC', amount: w('600'), asset: 'EURC', status: 'simulated' },
   { id: 'e2', kind: 'deposit', title: 'Reserve deposit', time: '2026-12-03 13:35 UTC', amount: w('2500'), status: 'simulated' },
   { id: 'e1', kind: 'failed', title: 'Deposit rejected in wallet', time: '2026-12-03 13:33 UTC', amount: w('2500'), status: 'simulated-failure',
     detail: { reason: 'User rejected the signature request. No state changed.' } },

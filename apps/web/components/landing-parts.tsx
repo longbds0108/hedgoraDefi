@@ -91,7 +91,7 @@ const ANNOTATIONS: { code: string; text: string; at: [number, number]; label: [n
   { code: 'RISK_ENGINE', text: 'Live health factor.', at: [-0.12, 0.06], label: [0.02, 0.53], side: 'l' },
   { code: 'ONCHAIN_PROOF', text: 'Verifiable receipts.', at: [-0.92, -1.42], label: [0.05, 0.82], side: 'l' },
   { code: 'AUTO_REPAY', text: 'Bounded repayment.', at: [1.28, 1.02], label: [0.74, 0.1], side: 'r' },
-  { code: 'USDC_RESERVE', text: 'Your USDC.', at: [1.22, -1.08], label: [0.76, 0.72], side: 'r' },
+  { code: 'STABLE_RESERVE', text: 'USDC · EURC.', at: [1.22, -1.08], label: [0.76, 0.72], side: 'r' },
 ];
 
 export function HeroArt() {
@@ -186,7 +186,7 @@ export function SiteFooter() {
         <div className="footer-grid">
           <div className="stack">
             <BrandMark />
-            <p style={{ maxWidth: 320 }}>Autonomous loan protection, powered by programmable risk policies and USDC reserves.</p>
+            <p style={{ maxWidth: 320 }}>Autonomous loan protection, powered by programmable risk policies and USDC or EURC reserves.</p>
           </div>
           <div><h4>System</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/docs#architecture">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
           <div><h4>Application</h4><ul><li><Link href="/dashboard">Dashboard</Link></li><li><Link href="/protection">Protection</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>

@@ -84,6 +84,7 @@ function WalletMenu() {
             {source === 'live' || (demo && live.status !== 'idle') ? (
               <div className="kv tiny" style={{ marginTop: 4 }}>
                 <div><dt>USDC (ERC-20)</dt><dd>{live.usdc !== null ? fmtAmt(live.usdc, 2) : '—'}</dd></div>
+                <div><dt>EURC (ERC-20)</dt><dd>{live.eurc !== null ? fmtAmt(live.eurc, 2) : '—'}</dd></div>
                 <div><dt>Gas (native USDC)</dt><dd>{live.gas !== null ? fmtAmt(live.gas, 4) : '—'}</dd></div>
                 <div><dt>Block</dt><dd>{live.block?.toString() ?? '—'}{live.status === 'error' && <span className="t-warning"> · stale</span>}</dd></div>
               </div>

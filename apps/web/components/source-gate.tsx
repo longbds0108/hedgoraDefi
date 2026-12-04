@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '@/lib/app-state';
-import { CONTRACTS_DEPLOYED, FAUCET_URL, NOT_DEPLOYED_REASON, USDC_ERC20, explorerAddress } from '@/lib/chain';
+import { CONTRACTS_DEPLOYED, EURC_ERC20, FAUCET_URL, NOT_DEPLOYED_REASON, USDC_ERC20, explorerAddress } from '@/lib/chain';
 import { fmtAmt } from '@/lib/risk';
 import { EmptyState, Kv, Modal, Notice } from './ui';
 import { IAlert, ICheck, IFlask, ILayers, IRefresh, IWallet } from './icons';
@@ -52,14 +52,17 @@ export function LiveWalletCard() {
       ) : (
         <Kv items={[
           ['USDC balance (ERC-20, 6 dp)', live.usdc !== null ? `${fmtAmt(live.usdc, 2)} USDC` : '—'],
+          ['EURC balance (ERC-20, 6 dp)', live.eurc !== null ? `${fmtAmt(live.eurc, 2)} EURC` : '—'],
           ['Gas balance (native USDC, 18 dp)', live.gas !== null ? `${fmtAmt(live.gas, 4)} USDC` : '—'],
           ['Block', live.block?.toString() ?? '—'],
           ['Read at', live.at ? new Date(live.at).toLocaleTimeString() : '—'],
-          ['USDC interface', <a key="u" className="link" href={explorerAddress(USDC_ERC20.address)} target="_blank" rel="noreferrer">0x3600…0000 ↗</a>],
+          ['Token contracts', <span key="u" className="row-wrap" style={{ gap: 12, justifyContent: 'flex-end' }}>
+            <a className="link" href={explorerAddress(USDC_ERC20.address)} target="_blank" rel="noreferrer">USDC ↗</a>
+            <a className="link" href={explorerAddress(EURC_ERC20.address)} target="_blank" rel="noreferrer">EURC ↗</a></span>],
         ]} />
       )}
       {stale && <div style={{ marginTop: 12 }}><Notice tone="warning" role="alert" title="RPC unavailable, showing last values as stale">{live.error}</Notice></div>}
-      {address && live.usdc === 0n && <p className="tiny muted" style={{ marginTop: 12 }}>No testnet USDC yet? Use the <a className="link" href={FAUCET_URL} target="_blank" rel="noreferrer">Circle faucet ↗</a> and select Arc Testnet.</p>}
+      {address && (live.usdc === 0n || live.eurc === 0n) && <p className="tiny muted" style={{ marginTop: 12 }}>No testnet {live.usdc === 0n && live.eurc === 0n ? 'USDC or EURC' : live.usdc === 0n ? 'USDC' : 'EURC'} yet? The <a className="link" href={FAUCET_URL} target="_blank" rel="noreferrer">Circle faucet ↗</a> sends both on Arc Testnet.</p>}
     </div>
   );
 }
@@ -81,7 +84,7 @@ export function NotDeployed({ what }: { what: string }) {
 /* ---------- Transaction lifecycle (Blueprint §6) ---------- */
 export type TxStepKey = 'approve' | 'validate' | 'simulate' | 'sign' | 'submit' | 'confirm';
 const LABELS: Record<TxStepKey, string> = {
-  approve: 'Approve exact USDC allowance', validate: 'Validate inputs & chain', simulate: 'Simulate contract call',
+  approve: 'Approve exact token allowance', validate: 'Validate inputs & chain', simulate: 'Simulate contract call',
   sign: 'Awaiting wallet signature', submit: 'Submitted, waiting for receipt', confirm: 'Confirmed',
 };
 

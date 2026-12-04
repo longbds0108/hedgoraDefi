@@ -26,11 +26,11 @@ export const toNum = (x: bigint) => Number(formatUnits(x, 18)); // display/plott
 export interface RiskInputs {
   quantity: bigint;        // collateral units
   price: bigint;           // USD per unit
-  debt: bigint;            // USDC (assumed $1)
+  debt: bigint;            // debt asset (USDC or EURC); price must be quoted in the same unit
   lt: bigint;              // liquidation threshold, fraction (0.8 = 0.8e18)
   trigger: bigint;         // HF trigger
   target: bigint;          // HF target
-  allocation: bigint;      // USDC allocated to the policy
+  allocation: bigint;      // reserve of the same asset allocated to the policy
   maxPerExecution: bigint;
   remainingDaily: bigint;
 }
@@ -112,7 +112,7 @@ export function validatePolicy(p: PolicyLimits): Partial<Record<keyof PolicyLimi
   if (p.maxPerExecution <= 0n) e.maxPerExecution = 'Must be greater than 0.';
   if (p.dailyLimit <= 0n) e.dailyLimit = 'Must be greater than 0.';
   else if (p.dailyLimit < p.maxPerExecution) e.dailyLimit = 'Daily limit cannot be lower than the per-execution limit.';
-  if (p.allocation <= 0n) e.allocation = 'Allocate at least some USDC.';
+  if (p.allocation <= 0n) e.allocation = 'Allocate at least some reserve.';
   else if (p.allocation > p.freeReserve) e.allocation = 'Exceeds free reserve balance — funds cannot be double-allocated.';
   return e;
 }
@@ -125,6 +125,8 @@ function fmtFixed(x: bigint, dp: number) {
 export const fmtUsd = (x: bigint, dp = 0) => `$${fmtFixed(x, dp)}`;
 export const fmtUsdc = (x: bigint, dp = 0) => `${fmtFixed(x, dp)} USDC`;
 export const fmtAmt = (x: bigint, dp = 0) => fmtFixed(x, dp);
+/** Money in a position's quote currency: USDC-quoted → $, EURC-quoted → €. */
+export const fmtMoney = (x: bigint, quote: string, dp = 0) => `${quote === 'EURC' ? '€' : '$'}${fmtFixed(x, dp)}`;
 export const fmtHf = (x: bigint | null) => (x === null ? '∞' : toNum(x) >= 100 ? '>99' : fmtFixed(x, 2));
 export const fmtPct = (x: bigint | null, dp = 1) => (x === null ? '—' : `${fmtFixed(x * 100n, dp)}%`);
 

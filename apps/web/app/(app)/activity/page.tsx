@@ -59,7 +59,7 @@ function DemoActivity() {
                       onKeyDown={(k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); toggle(e.id); } }}>
                       <td><span className="row"><span className="expand-caret" aria-hidden>{isOpen ? '−' : '+'}</span><span style={{ fontWeight: 500 }}>{e.title}</span></span></td>
                       <td className="muted">{KIND[e.kind]}</td><td className="mono small">{e.time}</td>
-                      <td className="mono small">{e.positionId ?? '—'}</td><td className="r mono">{e.amount ? `${fmtAmt(e.amount)} USDC` : '—'}</td>
+                      <td className="mono small">{e.positionId ?? '—'}</td><td className="r mono">{e.amount ? `${fmtAmt(e.amount)} ${e.asset ?? 'USDC'}` : '—'}</td>
                       <td><StatusBadge e={e} /></td><td className="muted small">None</td>
                     </tr>
                     {isOpen && (
@@ -88,9 +88,9 @@ function Record({ e }: { e: ActivityEvent }) {
       <div className="stack">
         <span className="label">Execution record · {e.id}</span>
         <Kv items={[
-          ['Position', e.positionId ?? '—'], ['Policy', e.policyId ? `#${e.policyId}` : '—'], ['Amount', e.amount ? `${fmtAmt(e.amount, 2)} USDC` : '—'],
+          ['Position', e.positionId ?? '—'], ['Policy', e.policyId ? `#${e.policyId}` : '—'], ['Amount', e.amount ? `${fmtAmt(e.amount, 2)} ${e.asset ?? 'USDC'}` : '—'],
           ...(e.detail?.hfBefore !== undefined ? [['HF before → after', `${fmtHf(e.detail.hfBefore)}${e.detail.hfAfter ? ` → ${fmtHf(e.detail.hfAfter)}` : ''}`] as [string, string]] : []),
-          ...(e.detail?.debtBefore !== undefined ? [['Debt before → after', `${fmtAmt(e.detail.debtBefore)} → ${fmtAmt(e.detail.debtAfter ?? 0n)} USDC`] as [string, string]] : []),
+          ...(e.detail?.debtBefore !== undefined ? [['Debt before → after', `${fmtAmt(e.detail.debtBefore)} → ${fmtAmt(e.detail.debtAfter ?? 0n)} ${e.asset ?? 'USDC'}`] as [string, string]] : []),
           ...(e.detail?.oracle ? [['Oracle reference', e.detail.oracle] as [string, string]] : []),
           ['Transaction', e.status === 'skipped' ? 'None · keeper decided off-chain not to submit' : 'None · demo simulation'],
         ]} />
@@ -102,7 +102,7 @@ function Record({ e }: { e: ActivityEvent }) {
           <li><span>01</span>Keeper detected HF ≤ trigger <em>candidate · off-chain</em></li>
           <li><span>02</span>executeProtection simulated <em>id 1 · version 1 · deadline set</em></li>
           <li><span>03</span>Contract re-validated policy, oracle freshness, limits <em>on-chain checks</em></li>
-          <li><span>04</span>Adapter repaid exact position <em>1,000 USDC spent · debt −1,000</em></li>
+          <li><span>04</span>Adapter repaid exact position <em>{e.amount ? `${fmtAmt(e.amount)} ${e.asset ?? 'USDC'} spent · debt −${fmtAmt(e.amount)}` : 'amount n/a'}</em></li>
           <li className="ok"><span>05</span>Post-conditions passed · ProtectionExecuted <em>simulated, no receipt</em></li>
         </ol>
       ) : (

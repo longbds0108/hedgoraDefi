@@ -39,7 +39,7 @@ export default function Landing() {
                   <h1 id="hero-title" className="editorial-heading" style={{ marginTop: 28 }}>
                     Intelligent Protection.<br /><span className="dim">Resilient Capital.</span>
                   </h1>
-                  <p className="hero-sub">Autonomous loan protection, powered by programmable risk policies and USDC reserves.</p>
+                  <p className="hero-sub">Autonomous loan protection, powered by programmable risk policies and USDC or EURC reserves.</p>
                   <div className="hero-actions">
                     <a href="#product" className="luminous-button">Explore protection</a>
                   </div>
@@ -80,14 +80,14 @@ export default function Landing() {
         {/* ---------- 04 THE RESERVE ---------- */}
         <section className="ed-section" id="reserve">
           <div className="landing-container">
-            <Index n="04" label="The reserve" title="Your USDC. One direction." />
+            <Index n="04" label="The reserve" title="Your stablecoins. One direction." />
             <div className="reserve-flow">
               <ReserveFlow />
               <div className="stack-lg">
               <div className="coin coin-lg">
                 <span className="coin-halo" aria-hidden />
-                <TokenIcon symbol="USDC" size={88} />
-                <span className="coin-meta"><span className="label">Reserve asset</span><b>USDC</b><span className="small muted">Circle · Arc native gas</span></span>
+                <span className="coin-stack"><TokenIcon symbol="USDC" size={88} /><TokenIcon symbol="EURC" size={56} /></span>
+                <span className="coin-meta"><span className="label">Reserve assets</span><b>USDC · EURC</b><span className="small muted">Circle stablecoins native to Arc · each repays debt in its own currency</span></span>
               </div>
               <dl className="kv">
                 <div><dt>Free</dt><dd>withdraw any time</dd></div>

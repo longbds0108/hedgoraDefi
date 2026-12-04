@@ -2,14 +2,14 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArchitectureDiagram } from '@/components/architecture';
 import { SiteFooter, SiteNav } from '@/components/landing-parts';
-import { ARC_TESTNET_ID, EXPLORER, FAUCET_URL, USDC_ERC20 } from '@/lib/chain';
+import { ARC_INFRA, ARC_TESTNET_ID, CCTP_DOMAIN_ARC, CIRBTC_ERC20, EURC_ERC20, EXPLORER, FAUCET_URL, USDC_ERC20 } from '@/lib/chain';
 
 export const metadata: Metadata = { title: 'Documentation — Hedgora', description: 'How Hedgora policies, reserves and executions work, and what is and is not built yet.' };
 
 const FAQ: [string, string][] = [
   ['Does Hedgora guarantee my position will not be liquidated?', 'No. Hedgora reduces debt from your reserve when your policy conditions are met, but prices can move faster than a keeper can act, oracles or keepers can fail, your reserve can run out, and transactions can fail or be delayed. Treat it as a risk-reduction tool, not insurance.'],
   ['What happens if my reserve is not enough?', 'The contract repays the smaller of what the target requires and what your limits allow. That is shown as partial protection: your health factor improves but may not reach the target. If nothing is available, the execution is skipped and flagged as insufficient reserve.'],
-  ['Which markets are supported?', 'The testnet MVP uses a clearly labelled mock lending market. Aave V4 and Morpho are planned and will be enabled only after their ABIs, position models and markets are verified. Only USDC-denominated debt is protected in the MVP.'],
+  ['Which markets are supported?', 'The testnet MVP uses a clearly labelled mock lending market. Aave V4 and Morpho are planned and will be enabled only after their ABIs, position models and markets are verified. USDC- and EURC-denominated debt can be protected, each from a reserve in the same currency. Other debt assets are not supported.'],
   ['What if the keeper, oracle or RPC goes down?', 'No keeper, no execution. The app reports monitoring status separately from policy status, so an active policy is never presented as being watched when it is not. Stale oracle data makes the contract refuse to execute.'],
 ];
 
@@ -37,7 +37,7 @@ export default function Docs() {
           <section id="overview">
             <span className="technical-label">01 / Overview</span>
             <h2>A reserve, a policy, a bounded trigger.</h2>
-            <p>You hold a lending position with volatile collateral and USDC debt. You deposit USDC into a reserve you own and sign a policy: a trigger health factor, a target health factor and spending limits. When the position’s health factor falls to the trigger, a keeper may call the executor. The executor re-reads state, re-validates every condition, repays the computed amount from your allocation and emits an event with the before and after state.</p>
+            <p>You hold a lending position with volatile collateral and USDC or EURC debt. You deposit the same stablecoin into a reserve you own and sign a policy: a trigger health factor, a target health factor and spending limits. When the position’s health factor falls to the trigger, a keeper may call the executor. The executor re-reads state, re-validates every condition, repays the computed amount from your allocation and emits an event with the before and after state.</p>
           </section>
 
           <section id="risk-model">
@@ -56,7 +56,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
             <dl className="kv">
               <div><dt>Trigger HF</dt><dd>&gt; 1.00 — execution allowed at or below</dd></div>
               <div><dt>Target HF</dt><dd>&gt; trigger, ≤ 5.00</dd></div>
-              <div><dt>Max per execution</dt><dd>USDC cap per call</dd></div>
+              <div><dt>Max per execution</dt><dd>cap per call, in the debt asset</dd></div>
               <div><dt>Daily limit</dt><dd>≥ per-execution, UTC window</dd></div>
               <div><dt>Allocation</dt><dd>≤ free reserve, no double allocation</dd></div>
               <div><dt>Cooldown · expiry</dt><dd>enforced on-chain</dd></div>
@@ -66,8 +66,8 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
 
           <section id="reserve">
             <span className="technical-label">04 / Reserve ledger</span>
-            <h2>Free plus allocated, per owner.</h2>
-            <p>Deposits require an exact ERC-20 approval, never unlimited. Free balance is withdrawable at any time. Allocated balance is bound to one policy and can only repay that policy’s position. The reserve earns no yield.</p>
+            <h2>Free plus allocated, per owner, per stablecoin.</h2>
+            <p>The reserve keeps one ledger for USDC and one for EURC. A policy spends only the reserve of its position’s debt asset: USDC debt is repaid with USDC, EURC debt with EURC. No currency conversion happens inside a repayment, so there is no FX slippage or FX oracle in the execution path. Deposits require an exact ERC-20 approval, never unlimited. Free balance is withdrawable at any time. Allocated balance is bound to one policy and can only repay that policy’s position. The reserve earns no yield.</p>
           </section>
 
           <section id="execution">
@@ -100,8 +100,15 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
               <div><dt>Chain ID</dt><dd>{ARC_TESTNET_ID}</dd></div>
               <div><dt>Gas token</dt><dd>USDC, native, 18 decimals</dd></div>
               <div><dt>USDC ERC-20</dt><dd style={{ wordBreak: 'break-all' }}>{USDC_ERC20.address} · {USDC_ERC20.decimals} decimals</dd></div>
+              <div><dt>EURC ERC-20</dt><dd style={{ wordBreak: 'break-all' }}>{EURC_ERC20.address} · {EURC_ERC20.decimals} decimals</dd></div>
+              <div><dt>cirBTC</dt><dd style={{ wordBreak: 'break-all' }}>{CIRBTC_ERC20.address} · {CIRBTC_ERC20.decimals} decimals</dd></div>
+              <div><dt>CCTP domain</dt><dd>{CCTP_DOMAIN_ARC}</dd></div>
               <div><dt>Explorer</dt><dd><a className="link" href={EXPLORER} target="_blank" rel="noreferrer">{EXPLORER.replace('https://', '')} ↗</a></dd></div>
-              <div><dt>Faucet</dt><dd><a className="link" href={FAUCET_URL} target="_blank" rel="noreferrer">{FAUCET_URL.replace('https://', '')} ↗</a></dd></div>
+              <div><dt>Faucet</dt><dd><a className="link" href={FAUCET_URL} target="_blank" rel="noreferrer">{FAUCET_URL.replace('https://', '')} ↗</a> · USDC and EURC</dd></div>
+            </dl>
+            <p>Token metadata was read on-chain (symbol and decimals) on 2026-12-04. Circle infrastructure on Arc Testnet that Hedgora may use later; each address holds bytecode, none is integrated yet:</p>
+            <dl className="kv">
+              {ARC_INFRA.map((c) => <div key={c.address}><dt>{c.name}</dt><dd><a className="link" href={`${EXPLORER}/address/${c.address}`} target="_blank" rel="noreferrer">{c.address.slice(0, 8)}…{c.address.slice(-6)} ↗</a> · {c.use}</dd></div>)}
             </dl>
           </section>
 
@@ -114,6 +121,8 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
               <div><dt>Contracts</dt><dd className="t-warning">not deployed</dd></div>
               <div><dt>Keeper</dt><dd className="t-warning">not running</dd></div>
               <div><dt>Audit</dt><dd className="t-warning">none</dd></div>
+              <div><dt>EURC reserve & EURC debt</dt><dd>in the app and demo · same-asset repay · contracts not deployed</dd></div>
+              <div><dt>CCTP · Gateway · StableFX</dt><dd>researched, not integrated</dd></div>
               <div><dt>Aave V4 · Morpho adapters</dt><dd>planned, unverified</dd></div>
             </dl>
             <p>Demo mode in the app uses the blueprint example and is labelled everywhere it appears. <Link className="link" href="/dashboard">Open the app →</Link></p>

@@ -60,7 +60,7 @@ export default function AssistantPage() {
             <Pair c={v.p.collateral} d={v.p.debt} sub={`${v.p.protocol} · demo`} />
             <Kv items={[
               ['Health factor', <HfValue key="h" hf={v.r.hf} trigger={v.policy?.trigger} />], ['Collateral', fmtUsd(v.r.collateralValue)],
-              ['Debt', `${fmtAmt(v.p.debt.amount)} USDC`], ['Policy', v.policy ? `#${v.policy.id} · ${fmtHf(v.policy.trigger)} → ${fmtHf(v.policy.target)}` : 'None'],
+              ['Debt', `${fmtAmt(v.p.debt.amount)} ${v.p.debt.symbol}`], ['Policy', v.policy ? `#${v.policy.id} · ${fmtHf(v.policy.trigger)} → ${fmtHf(v.policy.target)}` : 'None'],
             ]} />
             <p className="tiny muted">Only data you authorise would be shared with the assistant: no keys, no signing rights.</p>
           </> : <p className="small muted">{source === 'live' ? 'No Hedgora positions to share. Contracts are not deployed.' : 'Connect a wallet or explore demo data to select a position as context.'}</p>}

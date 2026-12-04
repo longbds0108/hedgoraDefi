@@ -1,10 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '@/lib/app-state';
-import { reserveSummary, viewPosition } from '@/lib/derive';
+import { policiesIn, reserveSummary, viewPosition } from '@/lib/derive';
 import type { Policy } from '@/lib/demo';
-import { compute, fmtAmt, fmtHf, fmtUsd, toNum, toWad, validatePolicy, w } from '@/lib/risk';
+import { compute, fmtAmt, fmtHf, fmtMoney, toNum, toWad, validatePolicy, w } from '@/lib/risk';
 import { HfGauge } from './charts';
 import { TxFlowModal } from './source-gate';
 import { Notice, Pair, RiskBadge } from './ui';
@@ -14,8 +14,7 @@ const STEPS = ['Position', 'Trigger', 'Limits', 'Reserve', 'Review'] as const;
 const COOLDOWNS = [[15, '15 min'], [60, '1 hour'], [240, '4 hours'], [1440, '24 hours']] as const;
 
 export function ProtectionWizard({ initialPositionId, editing, onClose }: { initialPositionId?: string; editing?: Policy; onClose: () => void }) {
-  const { positions, policies, setPolicies, reserve, pushActivity } = useApp();
-  const res = reserveSummary(reserve, policies);
+  const { positions, policies, setPolicies, reserves, pushActivity } = useApp();
   const [step, setStep] = useState(editing ? 1 : initialPositionId ? 1 : 0);
   const [positionId, setPositionId] = useState(editing?.positionId ?? initialPositionId ?? '');
   const [f, setF] = useState({
@@ -31,8 +30,15 @@ export function ProtectionWizard({ initialPositionId, editing, onClose }: { init
   const [touched, setTouched] = useState(false);
   const [completed, setCompleted] = useState(false);
 
-  const freeForThis = res.free + (editing ? editing.allocation : 0n);
   const view = positions.find((p) => p.id === positionId);
+  // A policy spends only the reserve of its position's debt asset (USDC → USDC, EURC → EURC).
+  const sym = view?.debt.symbol ?? 'USDC';
+  const res = reserveSummary(reserves[sym], policiesIn(sym, policies, positions));
+  const freeForThis = res.free + (editing ? editing.allocation : 0n);
+  // New policy: default the allocation to what this asset's reserve can actually fund.
+  useEffect(() => {
+    if (!editing && positionId) setF((s) => ({ ...s, allocation: String(Math.min(1000, toNum(res.free))) }));
+  }, [positionId]); // eslint-disable-line react-hooks/exhaustive-deps
   const parsed = useMemo(() => {
     const g = (s: string) => toWad(s) ?? -1n;
     const v = { trigger: g(f.trigger), target: g(f.target), maxPerExecution: g(f.maxPerExecution), dailyLimit: g(f.dailyLimit), allocation: g(f.allocation), freeReserve: freeForThis };
@@ -81,7 +87,7 @@ export function ProtectionWizard({ initialPositionId, editing, onClose }: { init
     } else {
       const id = Math.max(0, ...policies.map((p) => p.id)) + 1;
       setPolicies((ps) => [...ps, { id, positionId, status: 'active', version: 1, trigger: parsed.v.trigger, target: parsed.v.target, maxPerExecution: parsed.v.maxPerExecution, dailyLimit: parsed.v.dailyLimit, spentToday: 0n, cooldownMin: f.cooldown, expiry: f.expiry, allocation: parsed.v.allocation }]);
-      pushActivity({ id: `e${Date.now()}`, kind: 'policy', title: `Policy #${id} created`, time: 'just now', positionId, policyId: id, amount: parsed.v.allocation, status: 'simulated', detail: { trigger: `Trigger ${f.trigger} · Target ${f.target} · Max ${f.maxPerExecution} / exec · ${f.dailyLimit} / day` } });
+      pushActivity({ id: `e${Date.now()}`, kind: 'policy', asset: sym, title: `Policy #${id} created`, time: 'just now', positionId, policyId: id, amount: parsed.v.allocation, status: 'simulated', detail: { trigger: `Trigger ${f.trigger} · Target ${f.target} · Max ${f.maxPerExecution} / exec · ${f.dailyLimit} / day` } });
     }
   };
 
@@ -111,7 +117,7 @@ export function ProtectionWizard({ initialPositionId, editing, onClose }: { init
               return (
                 <button key={p.id} className="option-card" aria-pressed={positionId === p.id} disabled={!!reason} onClick={() => setPositionId(p.id)} aria-describedby={reason ? `why-${p.id}` : undefined}>
                   <div className="between"><Pair c={p.collateral} d={p.debt} sub={`${p.protocol} · ${p.id}`} /><RiskBadge hf={r.hf} showHf /></div>
-                  <div className="small muted mono">{fmtUsd(r.collateralValue)} collateral · {fmtAmt(p.debt.amount)} {p.debt.symbol} debt</div>
+                  <div className="small muted mono">{fmtMoney(r.collateralValue, p.debt.symbol)} collateral · {fmtAmt(p.debt.amount)} {p.debt.symbol} debt</div>
                   {reason && <span id={`why-${p.id}`} className="tiny t-warning">{reason}</span>}
                 </button>
               );
@@ -133,8 +139,8 @@ export function ProtectionWizard({ initialPositionId, editing, onClose }: { init
 
         {step === 2 && (
           <div className="grid-2">
-            {input('maxPerExecution', 'Max per execution', 'USDC')}
-            {input('dailyLimit', 'Daily limit', 'USDC', 'Calendar day, UTC')}
+            {input('maxPerExecution', 'Max per execution', sym)}
+            {input('dailyLimit', 'Daily limit', sym, 'Calendar day, UTC')}
             <div className="field">
               <label className="field-label" htmlFor="pw-cooldown">Cooldown between executions</label>
               <select id="pw-cooldown" className="form-field" value={f.cooldown} onChange={set('cooldown')}>
@@ -153,19 +159,19 @@ export function ProtectionWizard({ initialPositionId, editing, onClose }: { init
         {step === 3 && (
           <div className="stack">
             <div className="kv">
-              <div><dt>Free reserve available</dt><dd>{fmtAmt(freeForThis, 2)} USDC</dd></div>
-              <div><dt>Already allocated elsewhere</dt><dd>{fmtAmt(res.allocated - (editing?.allocation ?? 0n), 2)} USDC</dd></div>
+              <div><dt>Free {sym} reserve</dt><dd>{fmtAmt(freeForThis, 2)} {sym}</dd></div>
+              <div><dt>Already allocated elsewhere</dt><dd>{fmtAmt(res.allocated - (editing?.allocation ?? 0n), 2)} {sym}</dd></div>
             </div>
             <div className="field">
               <div className="field-label"><label htmlFor="pw-allocation">Allocate to this policy</label>
                 <button className="link small" onClick={() => setF((s) => ({ ...s, allocation: String(toNum(freeForThis)) }))}>Max</button></div>
               <div className="input-group" data-invalid={!!parsed.errs.allocation}>
                 <input id="pw-allocation" inputMode="decimal" value={f.allocation} onChange={set('allocation')} aria-invalid={!!parsed.errs.allocation} aria-describedby="pw-allocation-err" />
-                <span className="suffix">USDC</span>
+                <span className="suffix">{sym}</span>
               </div>
               {err('allocation')}
             </div>
-            {freeForThis === 0n && <Notice tone="warning" title="No free reserve">Deposit USDC in Reserve first, or reduce another policy’s allocation.</Notice>}
+            {freeForThis === 0n && <Notice tone="warning" title="No free reserve">Deposit {sym} in Reserve first, or reduce another {sym} policy’s allocation.</Notice>}
           </div>
         )}
 
@@ -173,13 +179,13 @@ export function ProtectionWizard({ initialPositionId, editing, onClose }: { init
           <div className="stack">
             <div className="inset" style={{ lineHeight: 1.7 }}>
               When <b>{view.collateral.symbol}/{view.debt.symbol}</b> ({view.id}) health factor is at or below <b className="mono">{f.trigger}</b>, repay up to
-              {' '}<b className="mono">{f.maxPerExecution} USDC</b> per execution from this policy’s <b className="mono">{f.allocation} USDC</b> allocation, aiming for HF <b className="mono">{f.target}</b>.
-              At most <b className="mono">{f.dailyLimit} USDC</b> per UTC day, at least <b>{COOLDOWNS.find((c) => c[0] === f.cooldown)?.[1]}</b> apart, until <b className="mono">{f.expiry}</b>.
+              {' '}<b className="mono">{f.maxPerExecution} {sym}</b> per execution from this policy’s <b className="mono">{f.allocation} {sym}</b> allocation, aiming for HF <b className="mono">{f.target}</b>.
+              At most <b className="mono">{f.dailyLimit} {sym}</b> per UTC day, at least <b>{COOLDOWNS.find((c) => c[0] === f.cooldown)?.[1]}</b> apart, until <b className="mono">{f.expiry}</b>.
             </div>
             <div className="kv">
               <div><dt>Repayment recipient</dt><dd>Lending position {view.id} only</dd></div>
               <div><dt>Adapter</dt><dd>Mock lending (allowlisted)</dd></div>
-              <div><dt>Debt asset</dt><dd>USDC</dd></div>
+              <div><dt>Debt · reserve asset</dt><dd>{sym} → {sym}, no FX conversion</dd></div>
               {editing && <div><dt>Version</dt><dd>v{editing.version} → v{editing.version + 1}</dd></div>}
             </div>
             <Notice tone="warning">Hedgora cannot guarantee you avoid liquidation. Fast price moves, keeper or oracle outages, or an insufficient reserve can all leave the position exposed.</Notice>
@@ -206,13 +212,13 @@ export function ProtectionWizard({ initialPositionId, editing, onClose }: { init
             <div style={{ display: 'grid', justifyItems: 'center' }}>
               <HfGauge hf={preview.hf ? toNum(preview.hf) : null} trigger={Math.max(1.01, toNum(parsed.v.trigger))} target={Math.max(toNum(parsed.v.trigger) + 0.01, toNum(parsed.v.target))} />
               <div className="mono" style={{ fontSize: 28, marginTop: -6 }}>{fmtHf(preview.hf)}</div>
-              <div className="tiny muted">current HF · {view.collateral.symbol} {fmtUsd(view.collateral.price)}</div>
+              <div className="tiny muted">current HF · {view.collateral.symbol} {fmtMoney(view.collateral.price, sym)}</div>
             </div>
             <div className="kv small">
               <div><dt>Triggers now?</dt><dd>{preview.triggered ? 'Yes' : 'No'}</dd></div>
-              <div><dt>Trigger price (est.)</dt><dd>{parsed.v.trigger > 0n && preview.liquidationPrice ? fmtUsd((preview.liquidationPrice * parsed.v.trigger) / w('1')) : '—'}</dd></div>
+              <div><dt>Trigger price (est.)</dt><dd>{parsed.v.trigger > 0n && preview.liquidationPrice ? fmtMoney((preview.liquidationPrice * parsed.v.trigger) / w('1'), sym) : '—'}</dd></div>
               <div><dt>At −20% price: HF</dt><dd>{shock ? fmtHf(shock.hf) : '—'}</dd></div>
-              <div><dt>At −20%: repay</dt><dd>{shock ? `${fmtAmt(shock.actualRepay)} USDC` : '—'}</dd></div>
+              <div><dt>At −20%: repay</dt><dd>{shock ? `${fmtAmt(shock.actualRepay)} ${sym}` : '—'}</dd></div>
               <div><dt>At −20%: post HF</dt><dd>{shock ? fmtHf(shock.postHF) : '—'}</dd></div>
             </div>
             {shock?.state === 'partial' && <Notice tone="warning" title="Partial at −20%">Limits stop the repayment before the target is reached.</Notice>}
@@ -226,7 +232,7 @@ export function ProtectionWizard({ initialPositionId, editing, onClose }: { init
           ['Contract', 'ProtectionManager (not deployed)'],
           ['Position', positionId],
           ['Trigger → target', `${f.trigger} → ${f.target}`],
-          ['Allocation', `${f.allocation} USDC`],
+          ['Allocation', `${f.allocation} ${sym}`],
           ['Network fee', 'Estimated at simulation'],
         ]}
         onDemoDone={() => { finish(); setCompleted(true); }} />

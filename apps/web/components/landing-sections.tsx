@@ -184,11 +184,11 @@ export function ReserveFlow() {
   });
   return (
     <figure className="frame" style={{ margin: 0 }}>
-      <svg className="chart-svg" viewBox="0 0 800 360" role="img" aria-label="Diagram: allocated USDC in the owner's reserve flows only through the repay executor into the designated debt position. Free balance stays withdrawable.">
+      <svg className="chart-svg" viewBox="0 0 800 360" role="img" aria-label="Diagram: allocated stablecoins in the owner's reserve flows only through the repay executor into the designated debt position. Free balance stays withdrawable.">
         <g>
           <rect x="40" y="56" width="110" height="238" fill="none" stroke="var(--border-strong)" />
           <rect x="40" y="56" width="110" height="140" fill="var(--primary-soft)" stroke="var(--accent)" strokeOpacity=".6" />
-          <text x="40" y="44" style={{ fill: 'var(--accent)' }}>[ USDC_RESERVE ]</text>
+          <text x="40" y="44" style={{ fill: 'var(--accent)' }}>[ STABLE_RESERVE ]</text>
           <text x="50" y="80">ALLOCATED</text>
           <circle cx="95" cy="138" r="34" fill="rgba(39,117,202,.18)" style={{ filter: 'blur(10px)' }} />
           <image href="/tokens/usdc.png" x="71" y="114" width="48" height="48" />

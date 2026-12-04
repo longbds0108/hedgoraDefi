@@ -6,12 +6,12 @@ import { PageHeader } from '@/components/app-shell';
 import { AllocationBar, HfLineChart } from '@/components/charts';
 import { PositionTable } from '@/components/positions';
 import { SourceGate } from '@/components/source-gate';
-import { AnimatedNumber, DemoTag, Metric, Notice, PolicyBadge, RiskBadge } from '@/components/ui';
+import { AnimatedNumber, DemoTag, Metric, Notice, PolicyBadge, RiskBadge, TokenIcon } from '@/components/ui';
 import { IGauge, ILayers, IPlus, IVault, IWallet } from '@/components/icons';
 import { useApp } from '@/lib/app-state';
-import { demoHfSeries } from '@/lib/demo';
-import { reserveSummary, viewPosition } from '@/lib/derive';
-import { fmtAmt, fmtHf, toNum, w } from '@/lib/risk';
+import { DEMO_EURUSD, demoHfSeries } from '@/lib/demo';
+import { policiesIn, reserveSummary, viewPosition } from '@/lib/derive';
+import { fmtAmt, fmtHf, mulW, toNum, w } from '@/lib/risk';
 
 export default function Dashboard() {
   const { source } = useApp();
@@ -20,7 +20,7 @@ export default function Dashboard() {
       <PageHeader title="Portfolio overview"
         sub={source === 'demo' ? 'Demo snapshot · illustrative values from the blueprint example' : source === 'live' ? 'Arc Testnet · live reads' : 'Connect a wallet to load your portfolio'}
         actions={<>
-          <Link className="btn btn-secondary" href="/reserve?deposit=1"><IWallet size={16} />Deposit USDC</Link>
+          <Link className="btn btn-secondary" href="/reserve?deposit=1"><IWallet size={16} />Deposit</Link>
           <Link className="btn btn-primary" href="/protection?new=1"><IPlus size={16} />Create protection</Link>
         </>} />
       <SourceGate what="your portfolio"><DemoDashboard /></SourceGate>
@@ -30,14 +30,17 @@ export default function Dashboard() {
 
 function DemoDashboard() {
   const router = useRouter();
-  const { positions, policies, reserve, activity } = useApp();
+  const { positions, policies, reserves, activity } = useApp();
   const views = positions.map((p) => viewPosition(p, policies));
   const usdcViews = views.filter((v) => v.p.supported);
-  const totalCollateral = views.reduce((s, v) => s + v.r.collateralValue, 0n);
-  const usdcDebt = usdcViews.reduce((s, v) => s + v.p.debt.amount, 0n);
-  const other = views.filter((v) => !v.p.supported);
+  // EURC-quoted collateral is converted at the mock demo rate only to add the portfolio up in dollars.
+  const totalCollateral = views.reduce((s, v) => s + (v.p.debt.symbol === 'EURC' ? mulW(v.r.collateralValue, DEMO_EURUSD) : v.r.collateralValue), 0n);
+  const debtOf = (a: string) => views.filter((v) => v.p.debt.symbol === a).reduce((s, v) => s + v.p.debt.amount, 0n);
+  const usdcDebt = debtOf('USDC');
+  const eurcDebt = debtOf('EURC');
   const worst = views.filter((v) => v.r.hf !== null).sort((a, b) => (a.r.hf! < b.r.hf! ? -1 : 1))[0];
-  const res = reserveSummary(reserve, policies);
+  const res = reserveSummary(reserves.USDC, policiesIn('USDC', policies, positions));
+  const resE = reserveSummary(reserves.EURC, policiesIn('EURC', policies, positions));
   const active = policies.filter((p) => p.status === 'active');
 
   return (
@@ -45,13 +48,13 @@ function DemoDashboard() {
       <div className="metric-grid">
         <Metric label="Collateral value" icon={<ILayers size={15} />} tag={<DemoTag>demo</DemoTag>}
           value={<AnimatedNumber value={toNum(totalCollateral)} format={(n) => `$${Math.round(n).toLocaleString('en-US')}`} />}
-          foot={`${views.length} positions · mock oracle prices`} />
+          foot={`${views.length} positions · mock prices · EUR at mock ${fmtHf(DEMO_EURUSD)}`} />
         <Metric label="Outstanding debt" icon={<IWallet size={15} />}
           value={<AnimatedNumber value={toNum(usdcDebt)} format={(n) => `${Math.round(n).toLocaleString('en-US')}`} />}
-          foot={<>USDC{other.length > 0 && <> · plus {other.map((o) => `${fmtAmt(o.p.debt.amount)} ${o.p.debt.symbol}`).join(', ')} (unsupported)</>}</>} />
+          foot={<>USDC{eurcDebt > 0n && <> · plus {fmtAmt(eurcDebt)} EURC</>}</>} />
         <Metric label="Reserve" icon={<IVault size={15} />}
           value={<AnimatedNumber value={toNum(res.current)} format={(n) => `${Math.round(n).toLocaleString('en-US')}`} />}
-          foot={`USDC · ${fmtAmt(res.free)} free · ${fmtAmt(res.allocated)} allocated`} />
+          foot={`USDC · plus ${fmtAmt(resE.current)} EURC · never summed across currencies`} />
         <Metric label="Worst health factor" icon={<IGauge size={15} />}
           value={worst ? fmtHf(worst.r.hf) : '—'}
           foot={worst ? <span className="row" style={{ gap: 8 }}><RiskBadge hf={worst.r.hf} trigger={worst.policy?.trigger} /><span>{worst.p.collateral.symbol}/{worst.p.debt.symbol}</span></span> : 'No debt'} />
@@ -71,7 +74,7 @@ function DemoDashboard() {
           <div className="kv">
             <div><dt>Active policies</dt><dd>{active.length} / {policies.filter((p) => p.status !== 'revoked').length}</dd></div>
             <div><dt>Protected positions</dt><dd>{usdcViews.filter((v) => v.policy?.status === 'active').length} of {usdcViews.length} eligible</dd></div>
-            <div><dt>Allocated reserve</dt><dd>{fmtAmt(res.allocated)} USDC</dd></div>
+            <div><dt>Allocated reserve</dt><dd>{fmtAmt(res.allocated)} USDC · {fmtAmt(resE.allocated)} EURC</dd></div>
           </div>
           <div className="inset stack-sm">
             <div className="between"><span className="row small"><span className="status-dot is-idle" />Automation</span><span className="badge">Simulated in demo</span></div>
@@ -114,17 +117,20 @@ function DemoDashboard() {
           </div>
         </div>
         <div className="card">
-          <div className="card-header"><div><div className="card-title">Reserve allocation</div><div className="card-sub">USDC held in your vault ledger</div></div><Link className="btn btn-ghost btn-sm" href="/reserve">Manage</Link></div>
-          <div className="stack">
-            <AllocationBar total={toNum(res.current)} segments={[
-              ...policies.filter((p) => p.status === 'active' || p.status === 'paused').map((p, i) => ({ label: `Policy #${p.id}`, value: toNum(p.allocation), color: i % 2 ? 'var(--accent)' : 'var(--primary)' })),
-              { label: 'Free', value: toNum(res.free), color: 'var(--border-strong)' },
-            ]} />
-            <div className="kv">
-              <div><dt>Total deposited</dt><dd>{fmtAmt(reserve.totalDeposited)} USDC</dd></div>
-              <div><dt>Used for repayments (cumulative)</dt><dd>{fmtAmt(reserve.usedForRepayments)} USDC</dd></div>
-              <div><dt>Current reserve</dt><dd>{fmtAmt(res.current)} USDC</dd></div>
-            </div>
+          <div className="card-header"><div><div className="card-title">Reserve allocation</div><div className="card-sub">One ledger per stablecoin · each policy spends its own debt asset</div></div><Link className="btn btn-ghost btn-sm" href="/reserve">Manage</Link></div>
+          <div className="stack-lg">
+            {(['USDC', 'EURC'] as const).map((a) => {
+              const r = a === 'USDC' ? res : resE;
+              return (
+                <div key={a} className="stack-sm">
+                  <div className="between small"><span className="row" style={{ gap: 8 }}><TokenIcon symbol={a} size={20} />{a}</span><span className="mono">{fmtAmt(r.current)} <span className="muted">· {fmtAmt(reserves[a].usedForRepayments)} used</span></span></div>
+                  <AllocationBar total={toNum(r.current)} unit={a} segments={[
+                    ...policiesIn(a, policies, positions).filter((p) => p.status === 'active' || p.status === 'paused').map((p, i) => ({ label: `Policy #${p.id}`, value: toNum(p.allocation), color: i % 2 ? 'var(--accent)' : 'var(--primary)' })),
+                    { label: 'Free', value: toNum(r.free), color: 'var(--border-strong)' },
+                  ]} />
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

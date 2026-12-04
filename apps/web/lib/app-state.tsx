@@ -2,8 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPublicClient, erc20Abi, http, type Address } from 'viem';
-import { ARC_TESTNET_HEX, ARC_TESTNET_ID, arcTestnet, EXPLORER, USDC_ERC20 } from './chain';
-import { demoActivity, demoPolicies, demoPositions, demoReserve, type ActivityEvent, type Policy, type Position } from './demo';
+import { ARC_TESTNET_HEX, ARC_TESTNET_ID, arcTestnet, EURC_ERC20, EXPLORER, USDC_ERC20, type Stable } from './chain';
+import { demoActivity, demoPolicies, demoPositions, demoReserves, type ActivityEvent, type Policy, type Position, type ReserveLedger } from './demo';
 
 type Eip1193 = {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
@@ -18,6 +18,7 @@ export type ReadStatus = 'idle' | 'loading' | 'ok' | 'error';
 interface LiveReads {
   status: ReadStatus;
   usdc: bigint | null;     // WAD-normalised from 6-decimal ERC-20 interface
+  eurc: bigint | null;     // WAD-normalised from 6-decimal EURC ERC-20
   gas: bigint | null;      // native USDC, 18 decimals (already WAD)
   block: bigint | null;
   at: number | null;
@@ -44,8 +45,8 @@ interface AppState {
   positions: Position[];
   policies: Policy[];
   setPolicies: (fn: (p: Policy[]) => Policy[]) => void;
-  reserve: typeof demoReserve;
-  setReserve: (fn: (r: typeof demoReserve) => typeof demoReserve) => void;
+  reserves: Record<Stable, ReserveLedger>;
+  setReserve: (asset: Stable, fn: (r: ReserveLedger) => ReserveLedger) => void;
   activity: ActivityEvent[];
   pushActivity: (e: ActivityEvent) => void;
   explorer: string;
@@ -68,9 +69,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [chainId, setChainId] = useState<number | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
-  const [live, setLive] = useState<LiveReads>({ status: 'idle', usdc: null, gas: null, block: null, at: null });
+  const [live, setLive] = useState<LiveReads>({ status: 'idle', usdc: null, eurc: null, gas: null, block: null, at: null });
   const [policies, setPoliciesState] = useState<Policy[]>(demoPolicies);
-  const [reserve, setReserveState] = useState(demoReserve);
+  const [reserves, setReservesState] = useState(demoReserves);
   const [activity, setActivity] = useState<ActivityEvent[]>(demoActivity);
   const reqId = useRef(0);
 
@@ -123,7 +124,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const disconnect = useCallback(() => {
     localStorage.removeItem('hedgora:connected');
     setAddress(null); setChainId(null);
-    setLive({ status: 'idle', usdc: null, gas: null, block: null, at: null });
+    setLive({ status: 'idle', usdc: null, eurc: null, gas: null, block: null, at: null });
   }, []);
 
   const switchNetwork = useCallback(async () => {
@@ -153,12 +154,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setLive((l) => ({ ...l, status: 'loading', error: undefined }));
     try {
       const block = await client.getBlockNumber();
-      const [gas, usdc6] = await Promise.all([
+      const [gas, usdc6, eurc6] = await Promise.all([
         client.getBalance({ address, blockNumber: block }),
         client.readContract({ address: USDC_ERC20.address, abi: erc20Abi, functionName: 'balanceOf', args: [address], blockNumber: block }),
+        client.readContract({ address: EURC_ERC20.address, abi: erc20Abi, functionName: 'balanceOf', args: [address], blockNumber: block }),
       ]);
       if (id !== reqId.current) return;
-      setLive({ status: 'ok', gas, usdc: usdc6 * 10n ** BigInt(18 - USDC_ERC20.decimals), block, at: Date.now() });
+      setLive({ status: 'ok', gas, block, at: Date.now(),
+        usdc: usdc6 * 10n ** BigInt(18 - USDC_ERC20.decimals), eurc: eurc6 * 10n ** BigInt(18 - EURC_ERC20.decimals) });
     } catch (e: any) {
       if (id !== reqId.current) return;
       // keep the last good values but mark them stale — never substitute fake balances
@@ -177,10 +180,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     theme, toggleTheme, demo, setDemo, source, hasProvider, address, chainId, connecting, walletError,
     connect, disconnect, switchNetwork, live, refresh,
     positions: demoPositions, policies, setPolicies: (fn) => setPoliciesState(fn),
-    reserve, setReserve: (fn) => setReserveState(fn),
+    reserves, setReserve: (asset, fn) => setReservesState((r) => ({ ...r, [asset]: fn(r[asset]) })),
     activity, pushActivity: (e) => setActivity((a) => [e, ...a]),
     explorer: EXPLORER,
-  }), [theme, toggleTheme, demo, setDemo, source, hasProvider, address, chainId, connecting, walletError, connect, disconnect, switchNetwork, live, refresh, policies, reserve, activity]);
+  }), [theme, toggleTheme, demo, setDemo, source, hasProvider, address, chainId, connecting, walletError, connect, disconnect, switchNetwork, live, refresh, policies, reserves, activity]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

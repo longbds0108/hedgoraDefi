@@ -8,7 +8,7 @@ const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono'
 
 export const metadata: Metadata = {
   title: 'Hedgora — Intelligent Protection. Resilient Capital.',
-  description: 'Autonomous loan protection on Arc, powered by programmable risk policies and USDC reserves. Testnet design, not audited.',
+  description: 'Autonomous loan protection on Arc, powered by programmable risk policies and USDC or EURC reserves. Testnet design, not audited.',
 };
 export const viewport: Viewport = {
   themeColor: [{ media: '(prefers-color-scheme: dark)', color: '#000000' }, { media: '(prefers-color-scheme: light)', color: '#f3f6f9' }],

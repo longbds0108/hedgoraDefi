@@ -93,8 +93,8 @@ export function HfLineChart({
 }
 
 /* ---------- Risk curve: HF vs price before/after repay ---------- */
-export function RiskCurve({ price, quantity, lt, debt, postDebt, trigger, target }: {
-  price: number; quantity: number; lt: number; debt: number; postDebt: number; trigger: number; target: number;
+export function RiskCurve({ price, quantity, lt, debt, postDebt, trigger, target, sign = '$' }: {
+  price: number; quantity: number; lt: number; debt: number; postDebt: number; trigger: number; target: number; sign?: string;
 }) {
   const W = 640, H = 260, pl = 44, pr = 16, pt = 16, pb = 30;
   const pMin = price * 0.4, pMax = price * 1.4;
@@ -114,7 +114,7 @@ export function RiskCurve({ price, quantity, lt, debt, postDebt, trigger, target
     <figure style={{ margin: 0 }} className="stack-sm">
       <svg className="chart-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Health factor versus collateral price, before and after repayment">
         {yTicks.map((t) => <g key={t}><line x1={pl} x2={W - pr} y1={sy(t)} y2={sy(t)} stroke="var(--border)" /><text x={pl - 8} y={sy(t) + 4} textAnchor="end">{t.toFixed(2)}</text></g>)}
-        {valid && xTicks.map((p) => <text key={p} x={sx(p)} y={H - 8} textAnchor="middle">${Math.round(p).toLocaleString('en-US')}</text>)}
+        {valid && xTicks.map((p) => <text key={p} x={sx(p)} y={H - 8} textAnchor="middle">{sign}{Math.round(p).toLocaleString('en-US')}</text>)}
         <rect x={pl} y={sy(1)} width={W - pl - pr} height={H - pb - sy(1)} fill="var(--danger-soft)" /><line x1={pl} x2={W - pr} y1={sy(1)} y2={sy(1)} stroke="var(--danger)" strokeOpacity=".6" />
         <text x={W - pr - 8} y={H - pb - 8} textAnchor="end" style={{ fill: 'var(--danger)' }}>liquidation zone · HF &lt; 1.00</text>
         <line x1={pl} x2={W - pr} y1={sy(trigger)} y2={sy(trigger)} stroke="var(--warning)" strokeDasharray="6 5" />
@@ -137,10 +137,10 @@ export function RiskCurve({ price, quantity, lt, debt, postDebt, trigger, target
 }
 
 /* ---------- Allocation bar ---------- */
-export function AllocationBar({ segments, total }: { segments: { label: string; value: number; color: string }[]; total: number }) {
+export function AllocationBar({ segments, total, unit = 'USDC' }: { segments: { label: string; value: number; color: string }[]; total: number; unit?: string }) {
   return (
     <div className="stack-sm">
-      <div className="meter" style={{ height: 10 }} role="img" aria-label={segments.map((s) => `${s.label} ${s.value.toLocaleString('en-US')} USDC`).join(', ')}>
+      <div className="meter" style={{ height: 10 }} role="img" aria-label={segments.map((s) => `${s.label} ${s.value.toLocaleString('en-US')} ${unit}`).join(', ')}>
         {segments.map((s) => <span key={s.label} style={{ width: `${total > 0 ? (s.value / total) * 100 : 0}%`, background: s.color }} />)}
       </div>
       <div className="chart-legend">

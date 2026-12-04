@@ -5,25 +5,29 @@ import { useSearchParams } from 'next/navigation';
 import { PageHeader } from '@/components/app-shell';
 import { AllocationBar } from '@/components/charts';
 import { SourceGate, TxFlowModal } from '@/components/source-gate';
-import { AnimatedNumber, DemoTag, Kv, Modal, Notice, PolicyBadge } from '@/components/ui';
+import { AnimatedNumber, DemoTag, Kv, Modal, Notice, PolicyBadge, TokenIcon } from '@/components/ui';
 import { IArrowDown, IArrowUp } from '@/components/icons';
 import { useApp } from '@/lib/app-state';
-import { reserveSummary } from '@/lib/derive';
+import { STABLE, STABLES, type Stable } from '@/lib/chain';
+import { policiesIn, reserveSummary } from '@/lib/derive';
 import { fmtAmt, toNum, toWad } from '@/lib/risk';
 
 export default function ReservePage() {
   return (
     <div className="page-container">
-      <PageHeader title="Reserve vault" sub="USDC set aside for automatic repayments. Owner-scoped ledger: free plus allocated." />
+      <PageHeader title="Reserve vault" sub="USDC and EURC set aside for automatic repayments. One owner-scoped ledger per stablecoin: free plus allocated." />
       <SourceGate what="your reserve balance"><Suspense><DemoReserve /></Suspense></SourceGate>
     </div>
   );
 }
 
 function DemoReserve() {
-  const { reserve, setReserve, policies, positions, activity, pushActivity } = useApp();
+  const { reserves, setReserve, policies, positions, activity, pushActivity } = useApp();
   const params = useSearchParams();
-  const res = reserveSummary(reserve, policies);
+  const [asset, setAsset] = useState<Stable>(params.get('asset') === 'EURC' ? 'EURC' : 'USDC');
+  const reserve = reserves[asset];
+  const assetPolicies = policiesIn(asset, policies, positions);
+  const res = reserveSummary(reserve, assetPolicies);
   const [mode, setMode] = useState<'deposit' | 'withdraw' | null>(null);
   const [amount, setAmount] = useState('');
   const [tx, setTx] = useState(false);
@@ -32,28 +36,35 @@ function DemoReserve() {
   const amt = toWad(amount);
   const max = mode === 'deposit' ? reserve.walletBalance : res.free;
   const error = amount === '' ? null : amt === null ? 'Enter a valid amount' : amt === 0n ? 'Amount must be greater than 0'
-    : mode === 'deposit' && amt > reserve.walletBalance ? 'Exceeds wallet USDC balance'
+    : mode === 'deposit' && amt > reserve.walletBalance ? `Exceeds wallet ${asset} balance`
     : mode === 'withdraw' && amt > res.free ? 'Only free balance can be withdrawn. Reduce or revoke an allocation first.' : null;
   const valid = amt !== null && amt > 0n && !error;
-  const allocations = policies.filter((p) => p.status === 'active' || p.status === 'paused');
-  const history = activity.filter((e) => e.kind === 'deposit' || e.kind === 'withdrawal' || (e.kind === 'failed' && e.title.includes('Deposit')));
+  const allocations = assetPolicies.filter((p) => p.status === 'active' || p.status === 'paused');
+  const history = activity.filter((e) => (e.asset ?? 'USDC') === asset && (e.kind === 'deposit' || e.kind === 'withdrawal' || (e.kind === 'failed' && e.title.includes('Deposit'))));
 
   const done = () => {
     if (!amt) return;
-    if (mode === 'deposit') setReserve((r) => ({ ...r, totalDeposited: r.totalDeposited + amt, walletBalance: r.walletBalance - amt }));
-    else setReserve((r) => ({ ...r, totalWithdrawn: r.totalWithdrawn + amt, walletBalance: r.walletBalance + amt }));
-    pushActivity({ id: `e${Date.now()}`, kind: mode === 'deposit' ? 'deposit' : 'withdrawal', title: mode === 'deposit' ? 'Reserve deposit' : 'Reserve withdrawal', time: 'just now', amount: amt, status: 'simulated' });
+    if (mode === 'deposit') setReserve(asset, (r) => ({ ...r, totalDeposited: r.totalDeposited + amt, walletBalance: r.walletBalance - amt }));
+    else setReserve(asset, (r) => ({ ...r, totalWithdrawn: r.totalWithdrawn + amt, walletBalance: r.walletBalance + amt }));
+    pushActivity({ id: `e${Date.now()}`, kind: mode === 'deposit' ? 'deposit' : 'withdrawal', title: mode === 'deposit' ? 'Reserve deposit' : 'Reserve withdrawal', time: 'just now', amount: amt, asset, status: 'simulated' });
   };
 
   return (
     <>
+      <div className="tabs asset-tabs" role="tablist" aria-label="Reserve asset">
+        {STABLES.map((a) => (
+          <button key={a} role="tab" aria-selected={asset === a} onClick={() => { setAsset(a); setMode(null); }}>
+            <TokenIcon symbol={a} size={20} />{a}<span className="muted small">{fmtAmt(reserveSummary(reserves[a], policiesIn(a, policies, positions)).current)}</span>
+          </button>
+        ))}
+      </div>
       <div className="grid-2-1">
         <div className="card stack-lg">
           <div className="between">
             <div className="stack-sm" style={{ gap: 4 }}>
               <span className="metric-label">Current reserve <DemoTag>demo</DemoTag></span>
               <span className="metric-value" style={{ fontSize: 'clamp(32px, 4vw, 48px)' }}>
-                <AnimatedNumber value={toNum(res.current)} format={(n) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })} /> <span className="muted" style={{ fontSize: 18 }}>USDC</span>
+                <AnimatedNumber value={toNum(res.current)} format={(n) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })} /> <span className="muted" style={{ fontSize: 18 }}>{asset}</span>
               </span>
             </div>
             <div className="row-wrap">
@@ -61,7 +72,7 @@ function DemoReserve() {
               <button className="btn btn-primary" onClick={() => { setMode('deposit'); setAmount(''); }}><IArrowDown size={16} />Deposit</button>
             </div>
           </div>
-          <AllocationBar total={toNum(res.current)} segments={[
+          <AllocationBar total={toNum(res.current)} unit={asset} segments={[
             ...allocations.map((p, i) => ({ label: `Policy #${p.id}`, value: toNum(p.allocation), color: i % 2 ? 'var(--accent)' : 'var(--primary)' })),
             { label: 'Free', value: toNum(res.free), color: 'var(--border-strong)' },
           ]} />
@@ -74,19 +85,19 @@ function DemoReserve() {
         <div className="card stack">
           <div className="card-title">Ledger</div>
           <Kv items={[
-            ['Total deposited', `${fmtAmt(reserve.totalDeposited, 2)} USDC`],
-            ['Total withdrawn', `${fmtAmt(reserve.totalWithdrawn, 2)} USDC`],
-            ['Spent on repayments', `${fmtAmt(reserve.usedForRepayments, 2)} USDC`],
-            ['Current = free + allocated', `${fmtAmt(res.current, 2)} USDC`],
+            ['Total deposited', `${fmtAmt(reserve.totalDeposited, 2)} ${asset}`],
+            ['Total withdrawn', `${fmtAmt(reserve.totalWithdrawn, 2)} ${asset}`],
+            ['Spent on repayments', `${fmtAmt(reserve.usedForRepayments, 2)} ${asset}`],
+            ['Current = free + allocated', `${fmtAmt(res.current, 2)} ${asset}`],
           ]} />
-          <p className="tiny muted">The reserve does not earn yield. It sits idle until a policy repays debt.</p>
+          <p className="tiny muted">The reserve does not earn yield. {asset} here only repays {asset}-denominated debt; there is no currency conversion inside a repayment.</p>
         </div>
       </div>
 
       <div className="grid-2">
         <div className="card">
           <div className="card-header"><div><div className="card-title">Allocation by policy</div><div className="card-sub">Usage limits per policy</div></div></div>
-          {allocations.length === 0 ? <p className="muted small">No allocations. Your full reserve is free.</p> : (
+          {allocations.length === 0 ? <p className="muted small">No {asset} allocations. Your full {asset} reserve is free.</p> : (
             <div className="data-table-wrapper">
               <table className="data-table">
                 <thead><tr><th>Policy</th><th>Position</th><th className="r">Allocated</th><th className="r">Per exec</th><th className="r">Daily left</th><th>Status</th></tr></thead>
@@ -109,7 +120,7 @@ function DemoReserve() {
           <ol className="timeline">
             {history.map((e) => (
               <li key={e.id} data-tone={e.kind === 'failed' ? 'warning' : 'info'}>
-                <span className="t-title">{e.title}{e.amount ? ` · ${fmtAmt(e.amount)} USDC` : ''}</span>
+                <span className="t-title">{e.title}{e.amount ? ` · ${fmtAmt(e.amount)} ${asset}` : ''}</span>
                 <span className="t-meta">{e.time} · {e.status === 'simulated-failure' ? 'rejected (simulated)' : 'simulated, no tx hash'}</span>
               </li>
             ))}
@@ -117,30 +128,30 @@ function DemoReserve() {
         </div>
       </div>
 
-      <Modal open={!!mode && !tx} onClose={() => setMode(null)} title={mode === 'deposit' ? 'Deposit USDC' : 'Withdraw USDC'}
+      <Modal open={!!mode && !tx} onClose={() => setMode(null)} title={mode === 'deposit' ? `Deposit ${asset}` : `Withdraw ${asset}`}
         footer={<><button className="btn btn-secondary" onClick={() => setMode(null)}>Cancel</button><button className="btn btn-primary" disabled={!valid} onClick={() => setTx(true)}>Review</button></>}>
         <div className="field">
           <div className="field-label"><label htmlFor="amt">Amount</label><span className="muted">{mode === 'deposit' ? 'Wallet' : 'Free'}: <span className="mono">{fmtAmt(max, 2)}</span></span></div>
           <div className="input-group" data-invalid={!!error}>
             <input id="amt" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={!!error} aria-describedby="amt-err" autoFocus />
             <button className="btn btn-ghost btn-sm" onClick={() => setAmount(String(toNum(max)))}>Max</button>
-            <span className="suffix">USDC</span>
+            <span className="suffix">{asset}</span>
           </div>
           {error && <span className="field-error" id="amt-err" role="alert">{error}</span>}
         </div>
         <Kv items={[
-          ['Token', 'USDC · ERC-20 interface · 6 decimals'],
+          ['Token', `${asset} · ${STABLE[asset].address.slice(0, 6)}…${STABLE[asset].address.slice(-4)} · ${STABLE[asset].decimals} decimals`],
           ['Contract', 'ReserveVault (not deployed)'],
-          ...(mode === 'deposit' ? [['Allowance needed', amt ? `${fmtAmt(amt, 2)} USDC (exact)` : '—'] as [string, string]] : []),
+          ...(mode === 'deposit' ? [['Allowance needed', amt ? `${fmtAmt(amt, 2)} ${asset} (exact)` : '—'] as [string, string]] : []),
           ['Network fee', 'Paid in native USDC, estimated at simulation'],
         ]} />
         {mode === 'deposit' && <Notice tone="neutral">Approval and deposit are two separate signatures. Hedgora never requests an unlimited allowance.</Notice>}
-        {mode === 'withdraw' && res.allocated > 0n && <Notice tone="warning">Allocated funds ({fmtAmt(res.allocated)} USDC) stay locked for their policies. Withdrawing free balance does not reduce current protection, but leaves less room for new policies.</Notice>}
+        {mode === 'withdraw' && res.allocated > 0n && <Notice tone="warning">Allocated funds ({fmtAmt(res.allocated)} {asset}) stay locked for their policies. Withdrawing free balance does not reduce current protection, but leaves less room for new policies.</Notice>}
       </Modal>
 
-      <TxFlowModal open={tx} onClose={() => { setTx(false); setMode(null); }} title={mode === 'deposit' ? 'Deposit USDC' : 'Withdraw USDC'}
+      <TxFlowModal open={tx} onClose={() => { setTx(false); setMode(null); }} title={mode === 'deposit' ? `Deposit ${asset}` : `Withdraw ${asset}`}
         needsApproval={mode === 'deposit'}
-        call={[['Function', <span key="f" className="mono">{mode === 'deposit' ? 'deposit(amount)' : 'withdraw(amount)'}</span>], ['Amount', amt ? `${fmtAmt(amt, 2)} USDC` : '—'], ['Contract', 'ReserveVault (not deployed)']]}
+        call={[['Function', <span key="f" className="mono">{mode === 'deposit' ? `deposit(${asset}, amount)` : `withdraw(${asset}, amount)`}</span>], ['Amount', amt ? `${fmtAmt(amt, 2)} ${asset}` : '—'], ['Contract', 'ReserveVault (not deployed)']]}
         onDemoDone={done} />
     </>
   );
