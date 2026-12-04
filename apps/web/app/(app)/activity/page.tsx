@@ -43,7 +43,7 @@ function DemoActivity() {
   return (
     <>
       <Notice tone="warning" title="No on-chain evidence yet">Every row below is simulated demo data and has no transaction hash. Confirmed executions will link to the Arc Testnet explorer once contracts are deployed.</Notice>
-      <div className="card stack running-light-border">
+      <div className="card stack">
         <div className="tabs" role="tablist" aria-label="Filter activity">
           {FILTERS.map(([l], i) => <button key={l} role="tab" aria-selected={f === i} onClick={() => { setF(i); setPage(0); }}>{l}</button>)}
         </div>
@@ -86,7 +86,7 @@ function Record({ e }: { e: ActivityEvent }) {
   return (
     <div className="record">
       <div className="stack">
-        <span className="technical-label">[ Execution record · {e.id} ]</span>
+        <span className="label">Execution record · {e.id}</span>
         <Kv items={[
           ['Position', e.positionId ?? '—'], ['Policy', e.policyId ? `#${e.policyId}` : '—'], ['Amount', e.amount ? `${fmtAmt(e.amount, 2)} USDC` : '—'],
           ...(e.detail?.hfBefore !== undefined ? [['HF before → after', `${fmtHf(e.detail.hfBefore)}${e.detail.hfAfter ? ` → ${fmtHf(e.detail.hfAfter)}` : ''}`] as [string, string]] : []),

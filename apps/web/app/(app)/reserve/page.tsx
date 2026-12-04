@@ -48,7 +48,7 @@ function DemoReserve() {
   return (
     <>
       <div className="grid-2-1">
-        <div className="card stack-lg running-light-border">
+        <div className="card stack-lg">
           <div className="between">
             <div className="stack-sm" style={{ gap: 4 }}>
               <span className="metric-label">Current reserve <DemoTag>demo</DemoTag></span>

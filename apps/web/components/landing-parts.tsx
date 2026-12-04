@@ -41,7 +41,7 @@ export function NetworkStatus({ variant = 'pill' }: { variant?: 'pill' | 'inline
 }
 
 const NAV = [
-  ['01.', 'Product', '/#product'], ['02.', 'Architecture', '/#system'], ['03.', 'Security', '/#security'], ['04.', 'Documentation', '/docs'],
+  ['01.', 'Product', '/#product'], ['02.', 'How it works', '/#system'], ['03.', 'Security', '/#security'], ['04.', 'Documentation', '/docs'],
 ] as const;
 
 export function SiteNav() {
@@ -66,7 +66,7 @@ export function SiteNav() {
           {NAV.map(([n, l, h]) => <Link key={h} href={h}><span className="n">{n}</span>{l}</Link>)}
         </nav>
         <div className="end">
-          <span className="desktop-net"><span className="technical-label muted">Network status</span><NetworkStatus /></span>
+          <span className="desktop-net"><NetworkStatus /></span>
           <Link href="/dashboard" className="luminous-button">Launch app</Link>
           <button className="icon-btn mobile-only" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="mnav" onClick={() => setOpen((o) => !o)}>
             {open ? <IClose size={18} /> : <IMenu size={18} />}
@@ -188,9 +188,9 @@ export function SiteFooter() {
             <BrandMark />
             <p style={{ maxWidth: 320 }}>Autonomous loan protection, powered by programmable risk policies and USDC reserves.</p>
           </div>
-          <div><h4>[ System ]</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/#system">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
-          <div><h4>[ Application ]</h4><ul><li><Link href="/dashboard">Dashboard</Link></li><li><Link href="/protection">Protection</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>
-          <div><h4>[ Network ]</h4><ul><li><a href="https://docs.arc.io" target="_blank" rel="noreferrer">Arc docs ↗</a></li><li><a href={EXPLORER} target="_blank" rel="noreferrer">Arc Testnet explorer ↗</a></li><li><a href={FAUCET_URL} target="_blank" rel="noreferrer">Circle faucet ↗</a></li></ul></div>
+          <div><h4>System</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/docs#architecture">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
+          <div><h4>Application</h4><ul><li><Link href="/dashboard">Dashboard</Link></li><li><Link href="/protection">Protection</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>
+          <div><h4>Network</h4><ul><li><a href="https://docs.arc.io" target="_blank" rel="noreferrer">Arc docs ↗</a></li><li><a href={EXPLORER} target="_blank" rel="noreferrer">Arc Testnet explorer ↗</a></li><li><a href={FAUCET_URL} target="_blank" rel="noreferrer">Circle faucet ↗</a></li></ul></div>
         </div>
         <div className="footer-base">
           <span>Hedgora · testnet design · not audited</span>

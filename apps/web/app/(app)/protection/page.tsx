@@ -93,14 +93,14 @@ function PolicyList({ onCreate, onEdit }: { onCreate: () => void; onEdit: (p: Po
               <article key={p.id} className={`policy-console${p.status === 'active' ? ' running-light-border' : ''}`}>
                 <header className="policy-console-head">
                   <div className="row-wrap">
-                    <span className="technical-label">[ POLICY #{p.id} · v{p.version} ]</span>
+                    <span className="label">Policy #{p.id} · v{p.version}</span>
                     <Pair c={pos.collateral} d={pos.debt} sub={`${pos.protocol} · ${pos.id}`} />
                   </div>
                   <PolicyBadge status={p.status} />
                 </header>
                 <div className="grid-control">
                   <section className="pc-col" aria-label="Policy configuration">
-                    <span className="technical-label muted">01 · Configuration</span>
+                    <span className="label">01 · Configuration</span>
                     <div className="hf-row">
                       <div className="mini-stat"><span className="label">Current HF</span><span className="value"><HfValue hf={v.r.hf} trigger={p.trigger} /></span></div>
                       <div className="mini-stat"><span className="label">Trigger</span><span className="value t-warning">{fmtHf(p.trigger)}</span></div>
@@ -126,20 +126,20 @@ function PolicyList({ onCreate, onEdit }: { onCreate: () => void; onEdit: (p: Po
                     </div>
                   </section>
                   <section className="pc-col" aria-label="Risk visualization">
-                    <span className="technical-label muted">02 · Risk visualization</span>
+                    <span className="label">02 · Risk visualization</span>
                     <RiskCurve price={toNum(trigPrice)} quantity={toNum(pos.collateral.quantity)} lt={toNum(pos.lt)} debt={toNum(pos.debt.amount)}
                       postDebt={toNum(x.postDebt)} trigger={toNum(p.trigger)} target={toNum(p.target)} />
                     <p className="tiny muted">Dashed line marks the trigger price for this position. Current price {fmtUsd(pos.collateral.price)} ({pos.collateral.symbol}, mock oracle).</p>
                   </section>
                   <section className="pc-col" aria-label="Execution preview">
-                    <span className="technical-label muted">03 · Execution preview</span>
+                    <span className="label">03 · Execution preview</span>
                     <div className="stack-sm">
-                      <span className="technical-label muted">Trigger price</span>
+                      <span className="label">Trigger price</span>
                       <span className="ed-num">{fmtUsd(trigPrice)}</span>
                     </div>
                     <div className="preview-grid">
-                      <div><span className="technical-label muted">Repay</span><span className="ed-num">{fmtAmt(x.actualRepay)}</span><p>of {fmtAmt(x.desiredRepay)} USDC needed</p></div>
-                      <div><span className="technical-label muted">HF after</span><span className={`ed-num ${x.state === 'partial' ? 't-warning' : x.state === 'insufficient' ? 't-danger' : ''}`}>{fmtHf(x.postHF)}</span><p>{x.limitedBy ? LIMIT_TEXT[x.limitedBy] : p.status === 'paused' ? 'Paused, will not execute' : '—'}</p></div>
+                      <div><span className="label">Repay</span><span className="ed-num">{fmtAmt(x.actualRepay)}</span><p>of {fmtAmt(x.desiredRepay)} USDC needed</p></div>
+                      <div><span className="label">HF after</span><span className={`ed-num ${x.state === 'partial' ? 't-warning' : x.state === 'insufficient' ? 't-danger' : ''}`}>{fmtHf(x.postHF)}</span><p>{x.limitedBy ? LIMIT_TEXT[x.limitedBy] : p.status === 'paused' ? 'Paused, will not execute' : '—'}</p></div>
                     </div>
                     {p.allocation < p.maxPerExecution && p.status === 'active' && (
                       <Notice tone="warning" title="Allocation below per-execution limit">The next execution can repay at most {fmtAmt(p.allocation)} USDC, so it may only partially protect the position.</Notice>

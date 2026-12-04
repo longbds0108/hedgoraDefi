@@ -8,8 +8,13 @@ import type { PolicyStatus } from '@/lib/demo';
 import type { IntegrationStatus } from '@/lib/chain';
 
 const GLYPH: Record<string, string> = { cirBTC: '₿', WETH: 'Ξ', USDC: '$', EURC: '€', TBD: '?', BUIDL: 'B' };
-export function TokenIcon({ symbol, color }: { symbol: string; color: string }) {
-  return <span className="token-icon" style={{ background: color }} aria-hidden>{GLYPH[symbol] ?? symbol.replace(/^cir/, '').slice(0, 1)}</span>;
+/** Token artwork from CoinGecko, self-hosted under /public/tokens. */
+export const TOKEN_IMG: Record<string, string> = { cirBTC: '/tokens/btc.png', BTC: '/tokens/btc.png', WETH: '/tokens/eth.png', ETH: '/tokens/eth.png', USDC: '/tokens/usdc.png', EURC: '/tokens/eurc.png' };
+export function TokenIcon({ symbol, color, size }: { symbol: string; color?: string; size?: number }) {
+  const src = TOKEN_IMG[symbol];
+  const st = size ? { width: size, height: size } : undefined;
+  if (src) return <img className="token-icon token-img" src={src} alt="" aria-hidden style={st} />;
+  return <span className="token-icon" style={{ background: color, ...st }} aria-hidden>{GLYPH[symbol] ?? symbol.replace(/^cir/, '').slice(0, 1)}</span>;
 }
 
 export function Pair({ c, d, sub }: { c: { symbol: string; color: string }; d: { symbol: string; color: string }; sub?: ReactNode }) {

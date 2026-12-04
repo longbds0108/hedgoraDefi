@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { ArchitectureDiagram } from '@/components/architecture';
 import { SiteFooter, SiteNav } from '@/components/landing-parts';
 import { ARC_TESTNET_ID, EXPLORER, FAUCET_URL, USDC_ERC20 } from '@/lib/chain';
 
@@ -14,7 +15,7 @@ const FAQ: [string, string][] = [
 
 const TOC = [
   ['overview', '01 Overview'], ['risk-model', '02 Risk model'], ['policy', '03 Policy parameters'], ['reserve', '04 Reserve ledger'],
-  ['execution', '05 Execution flow'], ['security', '06 Security model'], ['network', '07 Network'], ['status', '08 Build status'], ['faq', '09 FAQ'],
+  ['execution', '05 Execution flow'], ['security', '06 Security model'], ['network', '07 Network'], ['status', '08 Build status'], ['architecture', '09 Architecture'], ['faq', '10 FAQ'],
 ] as const;
 
 export default function Docs() {
@@ -23,7 +24,7 @@ export default function Docs() {
       <SiteNav />
       <main id="main" className="landing-container doc-layout">
         <nav className="doc-toc" aria-label="On this page">
-          <span className="technical-label" style={{ marginBottom: 8 }}>[ Documentation ]</span>
+          <span className="technical-label" style={{ marginBottom: 8 }}>Documentation</span>
           {TOC.map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}
         </nav>
         <article className="doc-body">
@@ -117,8 +118,15 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
             </dl>
             <p>Demo mode in the app uses the blueprint example and is labelled everywhere it appears. <Link className="link" href="/dashboard">Open the app →</Link></p>
           </section>
+          <section id="architecture">
+            <span className="technical-label">09 / Architecture</span>
+            <h2>Off-chain triggers. On-chain truth.</h2>
+            <p>Thirteen components across one trust boundary. Select a node to read its responsibility.</p>
+            <ArchitectureDiagram />
+          </section>
+
           <section id="faq">
-            <span className="technical-label">09 / FAQ</span>
+            <span className="technical-label">10 / FAQ</span>
             <h2>Straight answers.</h2>
             <div className="faq">
               {FAQ.map(([q, a], i) => (

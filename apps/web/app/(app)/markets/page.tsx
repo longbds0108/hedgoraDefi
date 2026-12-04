@@ -35,7 +35,7 @@ export default function MarketsPage() {
   return (
     <div className="page-container">
       <PageHeader title="Markets" sub="Lending markets and their compatibility with Hedgora. APY and liquidity are shown only when verified, so none are shown yet." />
-      <div className="card stack running-light-border">
+      <div className="card stack">
         <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
           <div className="row-wrap">
             <div className="input-group" style={{ width: 240 }}>

@@ -22,7 +22,7 @@ export default function SettingsPage() {
       </div>
 
       {tab === 'General' && (
-        <div className="card stack running-light-border" role="tabpanel" style={{ maxWidth: 760 }}>
+        <div className="card stack" role="tabpanel" style={{ maxWidth: 760 }}>
           <Row title="Dark theme" desc="Switch between dark and light semantic themes."><Switch checked={theme === 'dark'} onChange={toggleTheme} label="Dark theme" /></Row>
           <Row title="Demo mode" desc="Show clearly labelled simulated data from the blueprint example. Never mixed with live data."><Switch checked={demo} onChange={setDemo} label="Demo mode" /></Row>
           <Row title="Language" desc="Only English is available at the moment.">
@@ -57,7 +57,7 @@ export default function SettingsPage() {
       )}
 
       {tab === 'Security' && (
-        <div className="card stack running-light-border" role="tabpanel" style={{ maxWidth: 760 }}>
+        <div className="card stack" role="tabpanel" style={{ maxWidth: 760 }}>
           <Notice tone="warning" title="Nothing to manage yet">{NOT_DEPLOYED_REASON} Policy authorisations and token allowances will appear here, each with a revoke action that requires your signature.</Notice>
           <Kv items={[['Policy authorisations', 'None on-chain'], ['USDC allowance to ReserveVault', 'None (no vault address)'], ['Keeper permissions', 'Bounded executeProtection only, by design']]} />
           <p className="tiny muted">Hedgora never shows or stores private keys, seed phrases or RPC secrets.</p>

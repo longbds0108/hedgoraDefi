@@ -113,8 +113,8 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [] 
         <span className="badge badge-demo">Estimate</span>
       </div>
       <div className="grid-2" style={{ gap: 12 }}>
-        <div className="inset"><div className="technical-label muted">[ Before ] HF at scenario</div><div className="ed-num" style={{ margin: '8px 0 4px' }}>{hasErr ? '—' : fmtHf(res.hf)}</div><div className="tiny muted mono">now {fmtHf(base.hf)}</div></div>
-        <div className="inset" style={{ borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' }}><div className="technical-label">[ After ] auto-repay</div><div className="ed-num t-primary" style={{ margin: '8px 0 4px' }}>{hasErr ? '—' : fmtHf(effPostHf)}</div><div className="tiny muted mono">target {form.target}</div></div>
+        <div className="inset"><div className="label">Before · HF at scenario</div><div className="ed-num" style={{ margin: '8px 0 4px' }}>{hasErr ? '—' : fmtHf(res.hf)}</div><div className="tiny muted mono">now {fmtHf(base.hf)}</div></div>
+        <div className="inset" style={{ borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' }}><div className="label" style={{ color: 'var(--accent)' }}>After auto-repay</div><div className="ed-num t-primary" style={{ margin: '8px 0 4px' }}>{hasErr ? '—' : fmtHf(effPostHf)}</div><div className="tiny muted mono">target {form.target}</div></div>
       </div>
       <dl className="kv">
         <div><dt>Trigger hit</dt><dd>{hasErr ? '—' : res.triggered ? 'Yes' : 'No'}</dd></div>
@@ -193,7 +193,7 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [] 
           </div>
         </div>
         <div className="stack">
-          <div className="card running-light-border">{outputs}</div>
+          <div className="card">{outputs}</div>
           <div className="chart-panel">
             <div className="card-header"><div><div className="card-title">HF versus collateral price</div><div className="card-sub">Estimated curve, before and after the allowed repayment</div></div></div>
             <RiskCurve price={toNum(parsed.inputs.price)} quantity={toNum(parsed.inputs.quantity)} lt={toNum(parsed.inputs.lt)}

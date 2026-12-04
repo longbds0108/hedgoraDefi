@@ -47,7 +47,6 @@ export function ArchitectureDiagram() {
   return (
     <div className="arch">
       <div className="frame arch-canvas" tabIndex={0} aria-label="Architecture diagram, scrollable">
-        <span className="frame-label technical-label">[ Select a node ]</span>
         <svg viewBox="0 0 952 440" className="chart-svg" style={{ minWidth: 760 }} role="group" aria-label="Hedgora data flow: off-chain components on the left, on-chain contracts on Arc on the right">
           <defs>
             <pattern id="onchain-grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="var(--grid)" /></pattern>
@@ -56,8 +55,8 @@ export function ArchitectureDiagram() {
             </marker>
           </defs>
           <rect x="500" y="10" width="444" height="424" fill="url(#onchain-grid)" stroke="var(--border-strong)" strokeDasharray="3 5" />
-          <text x="516" y="28" style={{ fill: 'var(--accent)', letterSpacing: '0.1em' }}>[ ON-CHAIN · ARC ]</text>
-          <text x="24" y="20" style={{ letterSpacing: '0.1em' }}>[ OFF-CHAIN ]</text>
+          <text x="516" y="30" style={{ fill: 'var(--accent)', fontFamily: 'var(--font-ui)', fontSize: 13 }}>On-chain · Arc</text>
+          <text x="24" y="22" style={{ fill: 'var(--muted)', fontFamily: 'var(--font-ui)', fontSize: 13 }}>Off-chain</text>
           {EDGES.map(([a, b, hot]) => {
             const d = edgePath(a, b);
             const active = sel === a || sel === b;
@@ -79,17 +78,17 @@ export function ArchitectureDiagram() {
                 <rect width={NW} height={NH} fill={on ? 'var(--elevated)' : 'var(--background)'} stroke={on ? 'var(--accent)' : 'var(--border-strong)'} />
                 {on && <path d={`M-4,6 V-4 H6 M${NW + 4},${NH - 6} V${NH + 4} H${NW - 6}`} fill="none" stroke="var(--accent)" />}
                 <rect x="12" y="13" width="5" height="5" fill={n.chain === 'on' ? 'var(--accent)' : 'none'} stroke={n.chain === 'on' ? 'none' : 'var(--muted)'} />
-                <text x="24" y="19" style={{ fill: on ? 'var(--accent)' : 'var(--muted)', fontSize: 9.5, letterSpacing: '0.08em' }}>{n.code}</text>
-                <text x="12" y="40" style={{ fill: 'var(--text)', fontFamily: 'var(--font-ui)', fontSize: 13.5, letterSpacing: '-0.01em' }}>{n.label}</text>
+                <text x="24" y="21" style={{ fill: 'var(--text)', fontFamily: 'var(--font-ui)', fontSize: 13.5, letterSpacing: '-0.01em' }}>{n.label}</text>
+                <text x="12" y="40" style={{ fill: on ? 'var(--accent)' : 'var(--muted)', fontFamily: 'var(--font-ui)', fontSize: 12 }}>{n.sub}</text>
               </g>
             );
           })}
         </svg>
       </div>
       <div className="arch-readout" aria-live="polite">
-        <span className="technical-label">[ {node.code} ]</span>
+        <span className="label">{node.chain === 'on' ? 'On-chain · Arc' : 'Off-chain'}</span>
         <h3>{node.label}</h3>
-        <span className="technical-label muted">{node.chain === 'on' ? 'On-chain · Arc' : 'Off-chain'} · {node.sub}</span>
+        <span className="small muted">{node.sub}</span>
         <p>{node.desc}</p>
         <p className="tiny muted" style={{ marginTop: 'auto' }}>Proposed design · not deployed</p>
       </div>

@@ -17,7 +17,7 @@ export function SourceGate({ children, live, what = 'your positions' }: { childr
   if (source === 'demo') return <>{children}</>;
   if (source === 'disconnected') {
     return (
-      <div className="card running-light-border">
+      <div className="card">
         <EmptyState icon={<IWallet />} title="Connect a wallet"
           body={<>Connect a wallet on Arc Testnet to load {what}. No balances are shown until real on-chain data is read.{!hasProvider && <><br />No browser wallet was detected.</>}</>}
           action={<>
@@ -29,7 +29,7 @@ export function SourceGate({ children, live, what = 'your positions' }: { childr
   }
   if (source === 'wrong-network') {
     return (
-      <div className="card running-light-border">
+      <div className="card">
         <EmptyState icon={<IAlert />} title="Wrong network" body="Hedgora runs on Arc Testnet (chain 5042002). Switch networks in your wallet to continue. Nothing is read from other chains."
           action={<><button className="btn btn-primary" onClick={switchNetwork}>Switch to Arc Testnet</button><button className="btn btn-secondary" onClick={() => setDemo(true)}>Explore demo</button></>} />
       </div>
@@ -68,7 +68,7 @@ export function NotDeployed({ what }: { what: string }) {
   const { setDemo } = useApp();
   return (
     <div className="grid-2-1">
-      <div className="card running-light-border">
+      <div className="card">
         <EmptyState icon={<ILayers />} title="No Hedgora deployment found"
           body={<>{NOT_DEPLOYED_REASON} Without a verified Protection Manager, Reserve Vault and lending adapter, {what} cannot be read. Nothing is shown in their place.</>}
           action={<><button className="btn btn-primary" onClick={() => setDemo(true)}>Explore with demo data</button><Link className="btn btn-secondary" href="/simulator">Open simulator</Link></>} />

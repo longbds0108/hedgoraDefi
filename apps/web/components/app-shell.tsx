@@ -123,7 +123,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <NavList />
         <div className="sidebar-foot">
           <div className="sidebar-status">
-            <div className="technical-label" style={{ marginBottom: 6 }}>[ System ]</div>
+            <div className="technical-label" style={{ marginBottom: 6 }}>System</div>
             <NetworkStatus variant="inline" />
             <div>Contracts · <span className={CONTRACTS_DEPLOYED ? 't-success' : 't-warning'}>{CONTRACTS_DEPLOYED ? 'deployed' : 'not deployed'}</span></div>
             <div>Keeper · <span className="t-warning">not running</span></div>
@@ -169,7 +169,7 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: React
   const crumb = findCrumb(usePathname());
   return (
     <div className="page-header">
-      <div><span className="technical-label page-code">[ {crumb.code} / {crumb.group} ]</span><h1>{title}</h1>{sub && <p>{sub}</p>}</div>
+      <div><span className="technical-label page-code">{crumb.code} · {crumb.group}</span><h1>{title}</h1>{sub && <p>{sub}</p>}</div>
       {actions && <div className="actions">{actions}</div>}
     </div>
   );

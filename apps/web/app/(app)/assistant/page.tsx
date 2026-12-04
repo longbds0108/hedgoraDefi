@@ -26,7 +26,7 @@ export default function AssistantPage() {
           <p className="tiny muted">No conversations. History is stored only once the assistant service exists.</p>
         </aside>
 
-        <section className="card running-light-border" style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 520 }} aria-label="Chat">
+        <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 520 }} aria-label="Chat">
           <div className="between"><div className="row"><ISpark className="t-primary" /><span className="card-title">Assistant</span></div><span className="badge"><span className="status-dot is-idle" />Unavailable</span></div>
           <Notice tone="warning" title="Assistant backend is not connected">
             No model service is configured for this deployment, so we do not show answers that look like AI output. Deterministic calculations are available now in the <Link className="link" href="/simulator">Risk simulator</Link>, and policies can be drafted in the <Link className="link" href="/protection">Protection wizard</Link>.

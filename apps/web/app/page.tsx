@@ -1,9 +1,9 @@
 import Link from 'next/link';
-import { ArchitectureDiagram } from '@/components/architecture';
+import { ProtectionFlow } from '@/components/protection-flow';
 import { AnnotationList, HeroArt, HeroStrip, SiteFooter, SiteNav } from '@/components/landing-parts';
 import { PolicyLab, ReserveFlow, RiskStudy } from '@/components/landing-sections';
 import { LuminousCore } from '@/components/luminous-core';
-import { RiskSimulator } from '@/components/simulator';
+import { TokenIcon } from '@/components/ui';
 
 const SECURITY: [string, string][] = [
   ['AUTHORIZATION', 'The keeper triggers. It cannot choose amount or recipient.'],
@@ -35,7 +35,7 @@ export default function Landing() {
             <div className="hero-stage">
               <div className="hero-copy-col">
                 <div>
-                  <span className="technical-label">[ Arc Testnet ]</span>
+                  <span className="technical-label">Arc Testnet</span>
                   <h1 id="hero-title" className="editorial-heading" style={{ marginTop: 28 }}>
                     Intelligent Protection.<br /><span className="dim">Resilient Capital.</span>
                   </h1>
@@ -63,8 +63,9 @@ export default function Landing() {
         {/* ---------- 02 THE SYSTEM ---------- */}
         <section className="ed-section technical-canvas" id="system">
           <div className="landing-container">
-            <Index n="02" label="The system" title={<>Off-chain triggers. <span className="nowrap">On-chain truth.</span></>} />
-            <ArchitectureDiagram />
+            <Index n="02" label="How it works" title="Monitor. Trigger. Repay." />
+            <ProtectionFlow />
+            <Link href="/docs#architecture" className="text-link" style={{ marginTop: 40, display: 'inline-block' }}>Full architecture →</Link>
           </div>
         </section>
 
@@ -82,39 +83,38 @@ export default function Landing() {
             <Index n="04" label="The reserve" title="Your USDC. One direction." />
             <div className="reserve-flow">
               <ReserveFlow />
+              <div className="stack-lg">
+              <div className="coin coin-lg">
+                <span className="coin-halo" aria-hidden />
+                <TokenIcon symbol="USDC" size={88} />
+                <span className="coin-meta"><span className="label">Reserve asset</span><b>USDC</b><span className="small muted">Circle · Arc native gas</span></span>
+              </div>
               <dl className="kv">
                 <div><dt>Free</dt><dd>withdraw any time</dd></div>
                 <div><dt>Allocated</dt><dd>repays one policy</dd></div>
                 <div><dt>Approvals</dt><dd>exact only</dd></div>
               </dl>
+              </div>
             </div>
-          </div>
-        </section>
-
-        {/* ---------- 05 THE SIMULATION ---------- */}
-        <section className="ed-section technical-canvas" id="simulation">
-          <div className="landing-container">
-            <Index n="05" label="The simulation" title="Test before you sign." />
-            <RiskSimulator variant="landing" />
           </div>
         </section>
 
         {/* ---------- 06 THE EVIDENCE ---------- */}
         <section className="ed-section" id="evidence">
           <div className="landing-container">
-            <Index n="06" label="The evidence" title="Every execution leaves a receipt." />
+            <Index n="05" label="The evidence" title="Every execution leaves a receipt." />
             <div className="evidence">
               <div className="state">
-                <span className="technical-label muted">[ Before ]</span>
-                <div><span className="technical-label muted">Health factor</span><div className="big t-warning">1.20</div></div>
+                <div className="between"><span className="label">Before</span><span className="pair-icons"><TokenIcon symbol="cirBTC" size={30} /><TokenIcon symbol="USDC" size={30} /></span></div>
+                <div><span className="label">Health factor</span><div className="big t-warning">1.20</div></div>
                 <dl className="kv"><div><dt>Debt</dt><dd>4,000 USDC</dd></div></dl>
               </div>
               <div className="arrow" aria-hidden>
                 <svg width="40" height="24" viewBox="0 0 40 24"><path d="M0 12h36M28 4l8 8-8 8" fill="none" stroke="currentColor" /></svg>
               </div>
               <div className="state">
-                <span className="technical-label">[ After ]</span>
-                <div><span className="technical-label muted">Health factor</span><div className="big">1.60</div></div>
+                <div className="between"><span className="label" style={{ color: 'var(--accent)' }}>After</span><span className="pair-icons"><TokenIcon symbol="cirBTC" size={30} /><TokenIcon symbol="USDC" size={30} /></span></div>
+                <div><span className="label">Health factor</span><div className="big">1.60</div></div>
                 <dl className="kv"><div><dt>Debt</dt><dd>3,000 USDC</dd></div></dl>
               </div>
             </div>
@@ -127,12 +127,12 @@ export default function Landing() {
         {/* ---------- 07 THE SECURITY ---------- */}
         <section className="ed-section technical-canvas" id="security">
           <div className="landing-container">
-            <Index n="07" label="The security" title="Bounded by design." />
+            <Index n="06" label="The security" title="Bounded by design." />
             <div className="sec-grid">
               {SECURITY.map(([code, t], i) => (
                 <div key={code}>
-                  <span className="n">07.{i + 1}</span>
-                  <div className="stack-sm"><span className="technical-label">[ {code} ]</span><h3>{t}</h3></div>
+                  <span className="n">06.{i + 1}</span>
+                  <h3>{t}</h3>
                 </div>
               ))}
             </div>
@@ -143,7 +143,7 @@ export default function Landing() {
         <section className="access" id="access">
           <LuminousCore variant="access" />
           <div className="access-copy">
-            <span className="technical-label">08 / Access the system</span>
+            <span className="technical-label">07 / Access the system</span>
             <h2 className="editorial-heading">Hold the line.</h2>
             <div className="hero-actions" style={{ marginTop: 0, justifyContent: 'center' }}>
               <Link href="/dashboard" className="luminous-button">Launch app</Link>
@@ -153,7 +153,7 @@ export default function Landing() {
 
         <div className="landing-container" style={{ paddingBlock: 40 }}>
           <div className="disclosure" id="risk">
-            <span className="technical-label">[ Risk disclosure ]</span>
+            <span className="technical-label">Risk disclosure</span>
             <p>Testnet design. Contracts are not audited or deployed. Protection can fail and liquidation may still occur. Not financial advice. <Link className="link" href="/docs#faq">Details →</Link></p>
           </div>
         </div>
