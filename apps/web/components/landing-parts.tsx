@@ -1,24 +1,48 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '@/lib/app-state';
-import { HfLineChart } from './charts';
-import { Drawer } from './ui';
-import { ILogo, IMenu, IMoon, ISun, IArrowRight } from './icons';
-
-const NAV = [
-  ['Product', '#product'], ['How it works', '#how'], ['Architecture', '#architecture'], ['Security', '#security'], ['FAQ', '#faq'],
-] as const;
+import { ECOSYSTEM, EXPLORER, FAUCET_URL } from '@/lib/chain';
+import { fmtBlock, useNetworkStatus } from '@/lib/network';
+import { LuminousCore } from './luminous-core';
+import { IClose, IMenu, IMoon, ISun } from './icons';
 
 export function ThemeToggle() {
   const { theme, toggleTheme } = useApp();
   return (
     <button className="icon-btn" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}>
-      {theme === 'dark' ? <ISun /> : <IMoon />}
+      {theme === 'dark' ? <ISun size={18} /> : <IMoon size={18} />}
     </button>
   );
 }
+
+export function BrandMark({ compact = false }: { compact?: boolean }) {
+  return (
+    <span className="brand-mark">
+      <span className="brand-glyph" aria-hidden />
+      {!compact && <span className="brand-text">ARC <span className="slash">//</span> HEDGORA</span>}
+    </span>
+  );
+}
+
+/** Live readout of the public Arc Testnet RPC. Shows "offline" rather than a stale or invented value. */
+export function NetworkStatus({ variant = 'pill' }: { variant?: 'pill' | 'inline' }) {
+  const net = useNetworkStatus();
+  const tone = net.state === 'online' ? '' : net.state === 'offline' ? 'is-danger' : 'is-idle';
+  const text = net.state === 'online' ? `#${fmtBlock(net.block)}` : net.state === 'offline' ? 'RPC unreachable' : 'checking…';
+  return (
+    <span className={variant === 'pill' ? 'net-status' : 'net-inline'} title={net.latency !== null ? `Arc Testnet RPC · ${net.latency} ms` : 'Arc Testnet RPC'}>
+      <span className={`status-dot ${tone} ${net.state === 'online' ? 'is-monitoring' : ''}`} />
+      <span className="muted">Arc Testnet</span>
+      <span aria-live="polite">{text}</span>
+    </span>
+  );
+}
+
+const NAV = [
+  ['01.', 'Product', '/#product'], ['02.', 'Architecture', '/#system'], ['03.', 'Security', '/#security'], ['04.', 'Documentation', '/docs'],
+] as const;
 
 export function SiteNav() {
   const [scrolled, setScrolled] = useState(false);
@@ -28,61 +52,151 @@ export function SiteNav() {
     on(); window.addEventListener('scroll', on, { passive: true });
     return () => window.removeEventListener('scroll', on);
   }, []);
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [open]);
   return (
-    <header className="site-nav" data-scrolled={scrolled}>
+    <header className="site-nav" data-scrolled={scrolled || open}>
       <div className="landing-container inner">
-        <Link href="/" className="brand-mark" aria-label="ArcShield home"><ILogo /> ArcShield</Link>
-        <nav className="links" aria-label="Primary">{NAV.map(([l, h]) => <a key={h} href={h}>{l}</a>)}</nav>
+        <Link href="/" aria-label="Hedgora home"><BrandMark /></Link>
+        <nav className="links" aria-label="Primary">
+          {NAV.map(([n, l, h]) => <Link key={h} href={h}><span className="n">{n}</span>{l}</Link>)}
+        </nav>
         <div className="end">
-          <ThemeToggle />
-          <Link href="/dashboard" className="btn btn-primary btn-sm">Launch App</Link>
-          <button className="icon-btn mobile-only" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}><IMenu /></button>
+          <span className="desktop-net"><span className="technical-label muted">Network status</span><NetworkStatus /></span>
+          <Link href="/dashboard" className="luminous-button">Launch app</Link>
+          <button className="icon-btn mobile-only" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="mnav" onClick={() => setOpen((o) => !o)}>
+            {open ? <IClose size={18} /> : <IMenu size={18} />}
+          </button>
         </div>
       </div>
-      <Drawer open={open} onClose={() => setOpen(false)} title="ArcShield">
-        <nav aria-label="Mobile" className="stack-sm">
-          {NAV.map(([l, h]) => <a key={h} href={h} className="nav-item" onClick={() => setOpen(false)}>{l}</a>)}
-          <Link href="/dashboard" className="btn btn-primary" style={{ marginTop: 12 }}>Launch App</Link>
+      {open && (
+        <nav id="mnav" className="mobile-nav" aria-label="Mobile">
+          {NAV.map(([n, l, h]) => <Link key={h} href={h} onClick={() => setOpen(false)}><span className="n">{n}</span>{l}</Link>)}
+          <div className="mobile-nav-foot"><NetworkStatus /></div>
         </nav>
-      </Drawer>
+      )}
     </header>
   );
 }
 
-/** Hero visual — illustrative scenario from Blueprint §4. HF = 0.1 × price × 0.80 / debt. */
-const PRICES = [80000, 78500, 77000, 74000, 71000, 68000, 65000, 62000, 60000];
-const k = (p: number) => `$${(p / 1000).toFixed(p % 1000 ? 1 : 0)}k`;
-const pre = PRICES.map((p) => ({ x: k(p), y: (0.1 * p * 0.8) / 4000 }));
-const post = [60000, 60800, 61500, 61000].map((p) => ({ x: k(p), y: (0.1 * p * 0.8) / 3000 }));
-const HERO_SERIES = [...pre, ...post];
+/* ---------------- Hero annotations ---------------- */
 
-export function HeroVisual() {
+/** World-space anchors on the core (units match lib/core-scene). Labels are placed as fractions of the art box. */
+const ANNOTATIONS: { code: string; text: string; at: [number, number]; label: [number, number]; side: 'l' | 'r' }[] = [
+  { code: 'POLICY_LAYER', text: 'Your limits.', at: [-1.22, 1.36], label: [0.03, 0.07], side: 'l' },
+  { code: 'RISK_ENGINE', text: 'Live health factor.', at: [-0.12, 0.06], label: [0.02, 0.53], side: 'l' },
+  { code: 'ONCHAIN_PROOF', text: 'Verifiable receipts.', at: [-0.92, -1.42], label: [0.05, 0.82], side: 'l' },
+  { code: 'AUTO_REPAY', text: 'Bounded repayment.', at: [1.28, 1.02], label: [0.74, 0.1], side: 'r' },
+  { code: 'USDC_RESERVE', text: 'Your USDC.', at: [1.22, -1.08], label: [0.76, 0.72], side: 'r' },
+];
+
+export function HeroArt() {
+  const art = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const [geo, setGeo] = useState<{ w: number; h: number; cx: number; cy: number; u: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const a = art.current, s = stage.current;
+    if (!a || !s) return;
+    const measure = () => {
+      const ra = a.getBoundingClientRect(), rs = s.getBoundingClientRect();
+      if (!ra.width || !rs.width) return;
+      // Camera: fov 32°, so half the shorter stage side spans tan(16°) × 8.6 ≈ 2.466 world units.
+      const u = Math.min(rs.width, rs.height) / 2 / 2.466;
+      setGeo({ w: ra.width, h: ra.height, cx: rs.left - ra.left + rs.width / 2, cy: rs.top - ra.top + rs.height / 2, u });
+    };
+    measure();
+    const ro = new ResizeObserver(measure); ro.observe(a);
+    return () => ro.disconnect();
+  }, []);
+
   return (
-    <div className="card stack" style={{ borderRadius: 16, boxShadow: 'var(--shadow)' }}>
-      <div className="between" style={{ flexWrap: 'wrap' }}>
-        <div className="row">
-          <span className="token-icon" style={{ background: '#f7931a' }}>₿</span>
-          <div><div style={{ fontWeight: 600 }}>cirBTC / USDC</div><div className="tiny muted mono">Policy · trigger 1.30 · target 1.60</div></div>
-        </div>
-        <span className="badge badge-demo">Illustrative simulation</span>
-      </div>
-      <HfLineChart data={HERO_SERIES} trigger={1.3} target={1.6} yMin={1.0} yMax={1.8} height={230}
-        events={[{ index: PRICES.length, label: 'auto-repay 1,000 USDC' }]}
-        caption="Illustrative: health factor falls from 1.60 to 1.20 as BTC drops from $80,000 to $60,000, then an automatic 1,000 USDC repayment restores it to 1.60." />
-      <div className="grid-3" style={{ gap: 10 }}>
-        {[
-          ['Health factor', '1.20', '1.60'],
-          ['Debt (USDC)', '4,000', '3,000'],
-          ['Reserve (USDC)', '1,500', '500'],
-        ].map(([l, a, b]) => (
-          <div key={l} className="inset" style={{ padding: '10px 12px' }}>
-            <div className="tiny muted">{l}</div>
-            <div className="mono small" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-              <span className="muted">{a}</span><IArrowRight size={12} /><span>{b}</span>
+    <div className="hero-art" ref={art}>
+      <LuminousCore ref={stage} variant="hero" />
+      {geo && (
+        <div className="annotations">
+          <svg viewBox={`0 0 ${geo.w} ${geo.h}`} preserveAspectRatio="none">
+            {ANNOTATIONS.map((a, i) => {
+              const px = geo.cx + a.at[0] * geo.u, py = geo.cy - a.at[1] * geo.u;
+              const lx = a.label[0] * geo.w + (a.side === 'l' ? 190 : -8), ly = a.label[1] * geo.h + 8;
+              const ex = a.side === 'l' ? Math.max(lx + 24, px - 60) : Math.min(lx - 24, px + 60);
+              const d = `M${px.toFixed(1)},${py.toFixed(1)} L${ex.toFixed(1)},${ly.toFixed(1)} L${lx.toFixed(1)},${ly.toFixed(1)}`;
+              const delay = { animationDelay: `${0.5 + i * 0.18}s` };
+              return (
+                <g key={a.code}>
+                  <path className="annot-line" d={d} style={delay} />
+                  <rect className="annot-box" x={px - 11} y={py - 11} width="22" height="22" style={delay} />
+                  <path className="annot-cross" d={`M${px - 4},${py} h8 M${px},${py - 4} v8`} style={delay} />
+                </g>
+              );
+            })}
+          </svg>
+          {ANNOTATIONS.map((a, i) => (
+            <div key={a.code} className="annot-label" data-side={a.side}
+              style={{ left: a.label[0] * geo.w, top: a.label[1] * geo.h, animationDelay: `${0.9 + i * 0.18}s` }}>
+              <span className="technical-label">[ {a.code} ]</span>
+              <p>{a.text}</p>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
+      <span className="crosshair" style={{ left: '4%', top: '3%' }} />
+      <span className="crosshair" style={{ right: '3%', bottom: '3%' }} />
     </div>
+  );
+}
+
+/** Mobile replacement for leader-line annotations. */
+export function AnnotationList() {
+  return (
+    <ul className="annot-list" aria-label="System components">
+      {ANNOTATIONS.map((a) => <li key={a.code}><span className="technical-label">[ {a.code} ]</span><span>{a.text}</span></li>)}
+    </ul>
+  );
+}
+
+const STATUS = { testnet: 'Testnet', planned: 'Planned', unknown: 'Unverified', live: 'Live' } as const;
+
+export function HeroStrip() {
+  const net = useNetworkStatus();
+  return (
+    <ul className="hero-strip" aria-label="Ecosystem and integration status">
+      {ECOSYSTEM.map((e, i) => (
+        <li key={e.name}>
+          <img src={e.logo} alt="" width={36} height={36} />
+          <div className="eco-copy">
+            <span className="eco-head"><b>{e.name}</b><span className={`state-${e.status}`}>{STATUS[e.status]}</span></span>
+            <p>{e.desc}</p>
+            {i === 0 && <span className="eco-live">Block {net.state === 'online' ? fmtBlock(net.block) : net.state === 'offline' ? 'unreachable' : '…'}</span>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function SiteFooter() {
+  return (
+    <footer className="site-footer">
+      <div className="landing-container">
+        <div className="footer-grid">
+          <div className="stack">
+            <BrandMark />
+            <p style={{ maxWidth: 320 }}>Autonomous loan protection, powered by programmable risk policies and USDC reserves.</p>
+          </div>
+          <div><h4>[ System ]</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/#system">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
+          <div><h4>[ Application ]</h4><ul><li><Link href="/dashboard">Dashboard</Link></li><li><Link href="/protection">Protection</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>
+          <div><h4>[ Network ]</h4><ul><li><a href="https://docs.arc.io" target="_blank" rel="noreferrer">Arc docs ↗</a></li><li><a href={EXPLORER} target="_blank" rel="noreferrer">Arc Testnet explorer ↗</a></li><li><a href={FAUCET_URL} target="_blank" rel="noreferrer">Circle faucet ↗</a></li></ul></div>
+        </div>
+        <div className="footer-base">
+          <span>Hedgora · testnet design · not audited</span>
+          <span>No token. No partnerships implied. Names belong to their owners.</span>
+        </div>
+      </div>
+    </footer>
   );
 }

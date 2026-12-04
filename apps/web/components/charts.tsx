@@ -37,7 +37,7 @@ export function HfLineChart({
         }}>
         <defs>
           <linearGradient id={`g${gid}`} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.22" />
+            <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.12" />
             <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
           </linearGradient>
         </defs>
@@ -59,12 +59,12 @@ export function HfLineChart({
           <text x={W - pr + 6} y={sy(trigger) + 4} style={{ fill: 'var(--warning)' }}>trigger</text>
         </g>}
         <path d={area} fill={`url(#g${gid})`} />
-        <path d={path} fill="none" stroke="var(--primary)" strokeWidth="2.2" strokeLinejoin="round"
+        <path d={path} fill="none" stroke="var(--primary)" strokeWidth="1.6" strokeLinejoin="round"
           className={animate ? 'draw-line' : undefined} style={{ ['--len' as string]: 1400 }} pathLength={1400} />
         {events.map((ev) => (
           <g key={ev.index}>
             <line x1={sx(ev.index)} x2={sx(ev.index)} y1={pt} y2={H - pb} stroke="var(--accent)" strokeDasharray="3 3" />
-            <circle cx={sx(ev.index)} cy={sy(data[ev.index].y)} r="5" fill="var(--bg)" stroke="var(--accent)" strokeWidth="2" />
+            <rect x={sx(ev.index) - 5} y={sy(data[ev.index].y) - 5} width="10" height="10" fill="var(--bg)" stroke="var(--accent)" />
             <text x={sx(ev.index) + (sx(ev.index) > W * 0.6 ? -8 : 8)} y={pt + 10} textAnchor={sx(ev.index) > W * 0.6 ? 'end' : 'start'} style={{ fill: 'var(--accent)' }}>{ev.label}</text>
           </g>
         ))}
@@ -73,7 +73,7 @@ export function HfLineChart({
             <line x1={sx(hover)} x2={sx(hover)} y1={pt} y2={H - pb} stroke="var(--border-strong)" />
             <circle cx={sx(hover)} cy={sy(data[hover].y)} r="4" fill="var(--primary)" />
             <g transform={`translate(${Math.min(sx(hover) + 10, W - 130)},${Math.max(sy(data[hover].y) - 44, 4)})`}>
-              <rect width="118" height="38" rx="6" fill="var(--elevated)" stroke="var(--border)" />
+              <rect width="118" height="38" fill="var(--background)" stroke="var(--border-strong)" />
               <text x="10" y="16">{data[hover].x}</text>
               <text x="10" y="30" style={{ fill: 'var(--text)' }}>{unit} {data[hover].y.toFixed(unit === 'HF' ? 2 : 0)}</text>
             </g>
@@ -115,15 +115,15 @@ export function RiskCurve({ price, quantity, lt, debt, postDebt, trigger, target
       <svg className="chart-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Health factor versus collateral price, before and after repayment">
         {yTicks.map((t) => <g key={t}><line x1={pl} x2={W - pr} y1={sy(t)} y2={sy(t)} stroke="var(--border)" /><text x={pl - 8} y={sy(t) + 4} textAnchor="end">{t.toFixed(2)}</text></g>)}
         {valid && xTicks.map((p) => <text key={p} x={sx(p)} y={H - 8} textAnchor="middle">${Math.round(p).toLocaleString('en-US')}</text>)}
-        <rect x={pl} y={sy(1)} width={W - pl - pr} height={H - pb - sy(1)} fill="var(--danger-soft)" />
+        <rect x={pl} y={sy(1)} width={W - pl - pr} height={H - pb - sy(1)} fill="var(--danger-soft)" /><line x1={pl} x2={W - pr} y1={sy(1)} y2={sy(1)} stroke="var(--danger)" strokeOpacity=".6" />
         <text x={W - pr - 8} y={H - pb - 8} textAnchor="end" style={{ fill: 'var(--danger)' }}>liquidation zone · HF &lt; 1.00</text>
         <line x1={pl} x2={W - pr} y1={sy(trigger)} y2={sy(trigger)} stroke="var(--warning)" strokeDasharray="6 5" />
         <line x1={pl} x2={W - pr} y1={sy(target)} y2={sy(target)} stroke="var(--success)" strokeDasharray="2 4" />
         {valid && <>
-          <path d={line(debt)} fill="none" stroke="var(--muted)" strokeWidth="2" />
-          {postDebt !== debt && <path d={line(postDebt)} fill="none" stroke="var(--primary)" strokeWidth="2.2" />}
+          <path d={line(debt)} fill="none" stroke="var(--muted)" strokeWidth="1.2" strokeDasharray="3 4" />
+          {postDebt !== debt && <path d={line(postDebt)} fill="none" stroke="var(--primary)" strokeWidth="1.6" />}
           <line x1={sx(price)} x2={sx(price)} y1={pt} y2={H - pb} stroke="var(--accent)" strokeDasharray="3 3" />
-          <text x={sx(price) + 6} y={pt + 10} style={{ fill: 'var(--accent)' }}>scenario price</text>
+          <text x={sx(price) + (sx(price) > W * 0.7 ? -6 : 6)} y={pt + 10} textAnchor={sx(price) > W * 0.7 ? 'end' : 'start'} style={{ fill: 'var(--accent)' }}>scenario price</text>
         </>}
       </svg>
       <div className="chart-legend">
@@ -163,12 +163,12 @@ export function HfGauge({ hf, trigger, target, size = 200 }: { hf: number | null
   const [nx, ny] = pt(v, R - 14);
   return (
     <svg viewBox="0 0 200 116" width={size} role="img" aria-label={`Health factor ${hf === null ? 'not applicable' : hf.toFixed(2)}`}>
-      <path d={arc(lo, 1)} stroke="var(--danger)" strokeWidth="10" fill="none" />
-      <path d={arc(1, trigger)} stroke="var(--warning)" strokeWidth="10" fill="none" />
-      <path d={arc(trigger, target)} stroke="var(--primary)" strokeWidth="10" fill="none" />
-      <path d={arc(target, hi)} stroke="var(--success)" strokeWidth="10" fill="none" />
-      <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="var(--text)" strokeWidth="2.5" strokeLinecap="round" style={{ transition: 'all 240ms' }} />
-      <circle cx={cx} cy={cy} r="5" fill="var(--text)" />
+      <path d={arc(lo, 1)} stroke="var(--danger)" strokeWidth="3" fill="none" />
+      <path d={arc(1, trigger)} stroke="var(--warning)" strokeWidth="3" fill="none" />
+      <path d={arc(trigger, target)} stroke="var(--primary)" strokeWidth="3" fill="none" />
+      <path d={arc(target, hi)} stroke="var(--success)" strokeWidth="3" fill="none" />
+      <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="var(--text)" strokeWidth="1.2" style={{ transition: 'all 240ms' }} />
+      <rect x={cx - 4} y={cy - 4} width="8" height="8" fill="var(--accent)" transform={`rotate(45 ${cx} ${cy})`} />
     </svg>
   );
 }

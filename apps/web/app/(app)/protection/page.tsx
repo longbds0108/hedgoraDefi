@@ -11,7 +11,10 @@ import { IClock, IPause, IPlay, IPlus, IShield, ITrash } from '@/components/icon
 import { useApp } from '@/lib/app-state';
 import { reserveSummary, viewPosition } from '@/lib/derive';
 import type { Policy } from '@/lib/demo';
-import { fmtAmt, fmtHf, toNum } from '@/lib/risk';
+import { RiskCurve } from '@/components/charts';
+import { compute, divW, fmtAmt, fmtHf, fmtUsd, mulW, toNum, type LimitReason } from '@/lib/risk';
+
+const LIMIT_TEXT: Record<LimitReason, string> = { target: 'Target reached', debt: 'Full debt repaid', allocation: 'Clamped by allocation', 'per-execution': 'Clamped by per-execution cap', daily: 'Clamped by daily limit' };
 
 export default function ProtectionPage() {
   return (
@@ -37,7 +40,7 @@ function ProtectionInner() {
       <PageHeader title="Protection" sub="Create and manage bounded auto-repay policies. Every limit is enforced on-chain."
         actions={!wizard && <button className="btn btn-primary" onClick={() => source === 'demo' ? setWizard({}) : router.push('/protection')} disabled={source !== 'demo'}
           title={source !== 'demo' ? 'Requires a deployed Protection Manager' : undefined}><IPlus size={16} />Create policy</button>} />
-      {source !== 'demo' && <p className="tiny muted" style={{ marginTop: -12 }}>Create policy is unavailable: no verified ArcShield deployment on Arc Testnet.</p>}
+      {source !== 'demo' && <p className="tiny muted" style={{ marginTop: -12 }}>Create policy is unavailable: no verified Hedgora deployment on Arc Testnet.</p>}
       <SourceGate what="your protection policies">
         {wizard ? <ProtectionWizard initialPositionId={wizard.positionId} editing={wizard.editing} onClose={close} />
           : <PolicyList onCreate={() => setWizard({})} onEdit={(p) => setWizard({ editing: p })} />}
@@ -76,47 +79,73 @@ function PolicyList({ onCreate, onEdit }: { onCreate: () => void; onEdit: (p: Po
       {visible.length === 0 ? (
         <div className="card"><EmptyState icon={<IShield />} title="No policies yet" body="Choose a position, set a trigger and target, cap the spending and allocate reserve." action={<button className="btn btn-primary" onClick={onCreate}><IPlus size={16} />Create policy</button>} /></div>
       ) : (
-        <div className="grid-2">
+        <div className="stack-lg">
           {visible.map((p) => {
             const pos = positions.find((x) => x.id === p.positionId)!;
             const v = viewPosition(pos, policies);
             const dailyLeft = p.dailyLimit - p.spentToday;
             const usedPct = toNum(p.dailyLimit) > 0 ? (toNum(p.spentToday) / toNum(p.dailyLimit)) * 100 : 0;
+            // Execution preview: price at which HF reaches the trigger, p = trigger × debt / (qty × LT)
+            const trigPrice = divW(mulW(p.trigger, pos.debt.amount), mulW(pos.collateral.quantity, pos.lt));
+            const x = compute({ quantity: pos.collateral.quantity, price: trigPrice, debt: pos.debt.amount, lt: pos.lt, trigger: p.trigger, target: p.target,
+              allocation: p.status === 'active' ? p.allocation : 0n, maxPerExecution: p.maxPerExecution, remainingDaily: dailyLeft });
             return (
-              <article key={p.id} className="card policy-card" style={p.status === 'active' ? { borderColor: 'color-mix(in srgb, var(--success) 45%, var(--border))' } : undefined}>
-                <div className="between">
-                  <div className="stack-sm" style={{ gap: 4 }}>
-                    <span className="tiny muted mono">POLICY #{p.id} · v{p.version}</span>
+              <article key={p.id} className={`policy-console${p.status === 'active' ? ' running-light-border' : ''}`}>
+                <header className="policy-console-head">
+                  <div className="row-wrap">
+                    <span className="technical-label">[ POLICY #{p.id} · v{p.version} ]</span>
                     <Pair c={pos.collateral} d={pos.debt} sub={`${pos.protocol} · ${pos.id}`} />
                   </div>
                   <PolicyBadge status={p.status} />
-                </div>
-                <div className="hf-row">
-                  <div className="mini-stat"><span className="label">Current HF</span><span className="value"><HfValue hf={v.r.hf} trigger={p.trigger} /></span></div>
-                  <div className="mini-stat"><span className="label">Trigger</span><span className="value t-warning">{fmtHf(p.trigger)}</span></div>
-                  <div className="mini-stat"><span className="label">Target</span><span className="value t-success">{fmtHf(p.target)}</span></div>
-                </div>
-                <div className="stack-sm">
-                  <div className="between small"><span className="muted">Daily limit used (UTC)</span><span className="mono">{fmtAmt(p.spentToday)} / {fmtAmt(p.dailyLimit)} USDC</span></div>
-                  <div className="meter" role="img" aria-label={`${Math.round(usedPct)}% of daily limit used`}><span style={{ width: `${usedPct}%`, background: usedPct >= 100 ? 'var(--danger)' : 'var(--primary)' }} /></div>
-                  <span className="tiny muted">{fmtAmt(dailyLeft)} USDC remaining today</span>
-                </div>
-                <dl className="kv small">
-                  <div><dt>Reserve allocation</dt><dd>{fmtAmt(p.allocation)} USDC</dd></div>
-                  <div><dt>Max per execution</dt><dd>{fmtAmt(p.maxPerExecution)} USDC</dd></div>
-                  <div><dt>Cooldown</dt><dd>{p.cooldownMin >= 60 ? `${p.cooldownMin / 60} h` : `${p.cooldownMin} min`}</dd></div>
-                  <div><dt>Expiry</dt><dd>{p.expiry}</dd></div>
-                  <div><dt>Last execution</dt><dd>{p.lastExecution ? <>{p.lastExecution} <span className="t-warning">(demo)</span></> : 'Never'}</dd></div>
-                </dl>
-                {p.allocation < p.maxPerExecution && p.status === 'active' && (
-                  <Notice tone="warning" title="Allocation below per-execution limit">The next execution can repay at most {fmtAmt(p.allocation)} USDC, so it may only partially protect the position.</Notice>
-                )}
-                <div className="row-wrap">
-                  <button className="btn btn-secondary btn-sm" onClick={() => onEdit(p)}>Edit</button>
-                  {p.status === 'active' && <button className="btn btn-secondary btn-sm" onClick={() => setConfirm({ p, action: 'pause' })}><IPause size={14} />Pause</button>}
-                  {p.status === 'paused' && <button className="btn btn-secondary btn-sm" onClick={() => setConfirm({ p, action: 'resume' })}><IPlay size={14} />Resume</button>}
-                  <Link className="btn btn-ghost btn-sm" href="/activity"><IClock size={14} />History</Link>
-                  <button className="btn btn-danger-outline btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setConfirm({ p, action: 'revoke' })}><ITrash size={14} />Revoke</button>
+                </header>
+                <div className="grid-control">
+                  <section className="pc-col" aria-label="Policy configuration">
+                    <span className="technical-label muted">01 · Configuration</span>
+                    <div className="hf-row">
+                      <div className="mini-stat"><span className="label">Current HF</span><span className="value"><HfValue hf={v.r.hf} trigger={p.trigger} /></span></div>
+                      <div className="mini-stat"><span className="label">Trigger</span><span className="value t-warning">{fmtHf(p.trigger)}</span></div>
+                      <div className="mini-stat"><span className="label">Target</span><span className="value t-success">{fmtHf(p.target)}</span></div>
+                    </div>
+                    <div className="stack-sm">
+                      <div className="between small"><span className="muted">Daily limit used (UTC)</span><span className="mono">{fmtAmt(p.spentToday)} / {fmtAmt(p.dailyLimit)}</span></div>
+                      <div className="meter" role="img" aria-label={`${Math.round(usedPct)}% of daily limit used`}><span style={{ width: `${usedPct}%`, background: usedPct >= 100 ? 'var(--danger)' : 'var(--primary)' }} /></div>
+                    </div>
+                    <dl className="kv small">
+                      <div><dt>Reserve allocation</dt><dd>{fmtAmt(p.allocation)} USDC</dd></div>
+                      <div><dt>Max per execution</dt><dd>{fmtAmt(p.maxPerExecution)} USDC</dd></div>
+                      <div><dt>Cooldown</dt><dd>{p.cooldownMin >= 60 ? `${p.cooldownMin / 60} h` : `${p.cooldownMin} min`}</dd></div>
+                      <div><dt>Expiry</dt><dd>{p.expiry}</dd></div>
+                      <div><dt>Last execution</dt><dd>{p.lastExecution ? <>{p.lastExecution} <span className="t-warning">(demo)</span></> : 'Never'}</dd></div>
+                    </dl>
+                    <div className="row-wrap">
+                      <button className="btn btn-secondary btn-sm" onClick={() => onEdit(p)}>Edit</button>
+                      {p.status === 'active' && <button className="btn btn-secondary btn-sm" onClick={() => setConfirm({ p, action: 'pause' })}><IPause size={14} />Pause</button>}
+                      {p.status === 'paused' && <button className="btn btn-secondary btn-sm" onClick={() => setConfirm({ p, action: 'resume' })}><IPlay size={14} />Resume</button>}
+                      <Link className="btn btn-ghost btn-sm" href="/activity"><IClock size={14} />History</Link>
+                      <button className="btn btn-danger-outline btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setConfirm({ p, action: 'revoke' })}><ITrash size={14} />Revoke</button>
+                    </div>
+                  </section>
+                  <section className="pc-col" aria-label="Risk visualization">
+                    <span className="technical-label muted">02 · Risk visualization</span>
+                    <RiskCurve price={toNum(trigPrice)} quantity={toNum(pos.collateral.quantity)} lt={toNum(pos.lt)} debt={toNum(pos.debt.amount)}
+                      postDebt={toNum(x.postDebt)} trigger={toNum(p.trigger)} target={toNum(p.target)} />
+                    <p className="tiny muted">Dashed line marks the trigger price for this position. Current price {fmtUsd(pos.collateral.price)} ({pos.collateral.symbol}, mock oracle).</p>
+                  </section>
+                  <section className="pc-col" aria-label="Execution preview">
+                    <span className="technical-label muted">03 · Execution preview</span>
+                    <div className="stack-sm">
+                      <span className="technical-label muted">Trigger price</span>
+                      <span className="ed-num">{fmtUsd(trigPrice)}</span>
+                    </div>
+                    <div className="preview-grid">
+                      <div><span className="technical-label muted">Repay</span><span className="ed-num">{fmtAmt(x.actualRepay)}</span><p>of {fmtAmt(x.desiredRepay)} USDC needed</p></div>
+                      <div><span className="technical-label muted">HF after</span><span className={`ed-num ${x.state === 'partial' ? 't-warning' : x.state === 'insufficient' ? 't-danger' : ''}`}>{fmtHf(x.postHF)}</span><p>{x.limitedBy ? LIMIT_TEXT[x.limitedBy] : p.status === 'paused' ? 'Paused, will not execute' : '—'}</p></div>
+                    </div>
+                    {p.allocation < p.maxPerExecution && p.status === 'active' && (
+                      <Notice tone="warning" title="Allocation below per-execution limit">The next execution can repay at most {fmtAmt(p.allocation)} USDC, so it may only partially protect the position.</Notice>
+                    )}
+                    <p className="tiny muted">Estimate from the deterministic risk engine. The contract re-computes at execution time.</p>
+                  </section>
                 </div>
               </article>
             );

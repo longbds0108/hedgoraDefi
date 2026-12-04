@@ -1,0 +1,137 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { SiteFooter, SiteNav } from '@/components/landing-parts';
+import { ARC_TESTNET_ID, EXPLORER, FAUCET_URL, USDC_ERC20 } from '@/lib/chain';
+
+export const metadata: Metadata = { title: 'Documentation — Hedgora', description: 'How Hedgora policies, reserves and executions work, and what is and is not built yet.' };
+
+const FAQ: [string, string][] = [
+  ['Does Hedgora guarantee my position will not be liquidated?', 'No. Hedgora reduces debt from your reserve when your policy conditions are met, but prices can move faster than a keeper can act, oracles or keepers can fail, your reserve can run out, and transactions can fail or be delayed. Treat it as a risk-reduction tool, not insurance.'],
+  ['What happens if my reserve is not enough?', 'The contract repays the smaller of what the target requires and what your limits allow. That is shown as partial protection: your health factor improves but may not reach the target. If nothing is available, the execution is skipped and flagged as insufficient reserve.'],
+  ['Which markets are supported?', 'The testnet MVP uses a clearly labelled mock lending market. Aave V4 and Morpho are planned and will be enabled only after their ABIs, position models and markets are verified. Only USDC-denominated debt is protected in the MVP.'],
+  ['What if the keeper, oracle or RPC goes down?', 'No keeper, no execution. The app reports monitoring status separately from policy status, so an active policy is never presented as being watched when it is not. Stale oracle data makes the contract refuse to execute.'],
+];
+
+const TOC = [
+  ['overview', '01 Overview'], ['risk-model', '02 Risk model'], ['policy', '03 Policy parameters'], ['reserve', '04 Reserve ledger'],
+  ['execution', '05 Execution flow'], ['security', '06 Security model'], ['network', '07 Network'], ['status', '08 Build status'], ['faq', '09 FAQ'],
+] as const;
+
+export default function Docs() {
+  return (
+    <div className="landing-root" data-theme="dark">
+      <SiteNav />
+      <main id="main" className="landing-container doc-layout">
+        <nav className="doc-toc" aria-label="On this page">
+          <span className="technical-label" style={{ marginBottom: 8 }}>[ Documentation ]</span>
+          {TOC.map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}
+        </nav>
+        <article className="doc-body">
+          <header className="stack">
+            <span className="technical-label">System notes · v0 · testnet design</span>
+            <h1 className="editorial-heading">How Hedgora protects a loan.</h1>
+            <p className="ed-lead" style={{ marginTop: 0 }}>A reference for the policy model, the maths and the trust boundaries. Where something is not built, this page says so.</p>
+          </header>
+
+          <section id="overview">
+            <span className="technical-label">01 / Overview</span>
+            <h2>A reserve, a policy, a bounded trigger.</h2>
+            <p>You hold a lending position with volatile collateral and USDC debt. You deposit USDC into a reserve you own and sign a policy: a trigger health factor, a target health factor and spending limits. When the position’s health factor falls to the trigger, a keeper may call the executor. The executor re-reads state, re-validates every condition, repays the computed amount from your allocation and emits an event with the before and after state.</p>
+          </section>
+
+          <section id="risk-model">
+            <span className="technical-label">02 / Risk model</span>
+            <h2>Deterministic, integer fixed-point.</h2>
+            <p>All values use 18-decimal fixed point (WAD). The same functions drive the app’s previews and the simulator.</p>
+            <pre>{`HF       = collateral × price × liquidationThreshold / debt
+desired  = max(0, debt − adjustedCollateral / targetHF)
+actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pre>
+            <p>If <code>actual</code> reaches the target the execution is <em>full</em>; if a limit clamps it, <em>partial</em>; if nothing can be repaid, <em>insufficient</em>. Below HF 1.00 the position is already liquidatable and protection may be too late.</p>
+          </section>
+
+          <section id="policy">
+            <span className="technical-label">03 / Policy parameters</span>
+            <h2>Five numbers and a deadline.</h2>
+            <dl className="kv">
+              <div><dt>Trigger HF</dt><dd>&gt; 1.00 — execution allowed at or below</dd></div>
+              <div><dt>Target HF</dt><dd>&gt; trigger, ≤ 5.00</dd></div>
+              <div><dt>Max per execution</dt><dd>USDC cap per call</dd></div>
+              <div><dt>Daily limit</dt><dd>≥ per-execution, UTC window</dd></div>
+              <div><dt>Allocation</dt><dd>≤ free reserve, no double allocation</dd></div>
+              <div><dt>Cooldown · expiry</dt><dd>enforced on-chain</dd></div>
+            </dl>
+            <p>Every edit increments the policy version. Keeper calls carry the version they observed and are rejected if it is stale.</p>
+          </section>
+
+          <section id="reserve">
+            <span className="technical-label">04 / Reserve ledger</span>
+            <h2>Free plus allocated, per owner.</h2>
+            <p>Deposits require an exact ERC-20 approval, never unlimited. Free balance is withdrawable at any time. Allocated balance is bound to one policy and can only repay that policy’s position. The reserve earns no yield.</p>
+          </section>
+
+          <section id="execution">
+            <span className="technical-label">05 / Execution flow</span>
+            <h2>Atomic or nothing.</h2>
+            <ol className="timeline">
+              <li data-tone="info"><span className="t-title">Keeper observes HF ≤ trigger</span><span className="t-meta">simulates first, submits executeProtection(id, version, deadline)</span></li>
+              <li data-tone="info"><span className="t-title">Executor re-reads state</span><span className="t-meta">policy status, version, cooldown, expiry, oracle freshness</span></li>
+              <li data-tone="info"><span className="t-title">Computes repayment</span><span className="t-meta">min(desired, debt, allocation, perExec, dailyLeft)</span></li>
+              <li data-tone="info"><span className="t-title">Repays through an allowlisted adapter</span><span className="t-meta">exact approval, post-condition: debt decreased by the amount</span></li>
+              <li data-tone="success"><span className="t-title">Emits ProtectionExecuted</span><span className="t-meta">amounts, HF before/after, limits consumed</span></li>
+            </ol>
+          </section>
+
+          <section id="security">
+            <span className="technical-label">06 / Security model</span>
+            <h2>What each actor can and cannot do.</h2>
+            <dl className="kv">
+              <div><dt>Owner</dt><dd>deposit, withdraw free, create, edit, pause, revoke</dd></div>
+              <div><dt>Keeper</dt><dd>trigger only — cannot choose amount or recipient</dd></div>
+              <div><dt>Admin</dt><dd>no path to user reserves</dd></div>
+              <div><dt>Assistant</dt><dd>read and draft — no keys, cannot sign</dd></div>
+            </dl>
+          </section>
+
+          <section id="network">
+            <span className="technical-label">07 / Network</span>
+            <h2>Arc Testnet.</h2>
+            <dl className="kv">
+              <div><dt>Chain ID</dt><dd>{ARC_TESTNET_ID}</dd></div>
+              <div><dt>Gas token</dt><dd>USDC, native, 18 decimals</dd></div>
+              <div><dt>USDC ERC-20</dt><dd style={{ wordBreak: 'break-all' }}>{USDC_ERC20.address} · {USDC_ERC20.decimals} decimals</dd></div>
+              <div><dt>Explorer</dt><dd><a className="link" href={EXPLORER} target="_blank" rel="noreferrer">{EXPLORER.replace('https://', '')} ↗</a></dd></div>
+              <div><dt>Faucet</dt><dd><a className="link" href={FAUCET_URL} target="_blank" rel="noreferrer">{FAUCET_URL.replace('https://', '')} ↗</a></dd></div>
+            </dl>
+          </section>
+
+          <section id="status">
+            <span className="technical-label">08 / Build status</span>
+            <h2>What exists today.</h2>
+            <dl className="kv">
+              <div><dt>Web app</dt><dd className="t-success">built · reads Arc Testnet</dd></div>
+              <div><dt>Risk engine (client)</dt><dd className="t-success">built</dd></div>
+              <div><dt>Contracts</dt><dd className="t-warning">not deployed</dd></div>
+              <div><dt>Keeper</dt><dd className="t-warning">not running</dd></div>
+              <div><dt>Audit</dt><dd className="t-warning">none</dd></div>
+              <div><dt>Aave V4 · Morpho adapters</dt><dd>planned, unverified</dd></div>
+            </dl>
+            <p>Demo mode in the app uses the blueprint example and is labelled everywhere it appears. <Link className="link" href="/dashboard">Open the app →</Link></p>
+          </section>
+          <section id="faq">
+            <span className="technical-label">09 / FAQ</span>
+            <h2>Straight answers.</h2>
+            <div className="faq">
+              {FAQ.map(([q, a], i) => (
+                <details key={q} open={i === 0}>
+                  <summary><span className="n">Q.{String(i + 1).padStart(2, '0')}</span>{q}<span className="plus" aria-hidden>+</span></summary>
+                  <p>{a}</p>
+                </details>
+              ))}
+            </div>
+          </section>
+        </article>
+      </main>
+      <SiteFooter />
+    </div>
+  );
+}

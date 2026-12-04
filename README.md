@@ -1,9 +1,9 @@
-# ArcShield
+# Hedgora
 
 > Your collateral falls. Your debt adjusts. Automatically.
 
 Autonomous loan protection on Arc: a USDC reserve that repays debt according to a user-signed, on-chain-bounded policy.
-Specification: [ArcShield_Master_Blueprint.md](ArcShield_Master_Blueprint.md).
+Specification: [ArcShield_Master_Blueprint.md](ArcShield_Master_Blueprint.md) (written under the working name "ArcShield"; the product is Hedgora).
 
 **Status: frontend design implementation (phase 1, UI).** Contracts, keeper and indexer are not built yet. See [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 

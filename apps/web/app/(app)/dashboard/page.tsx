@@ -58,7 +58,7 @@ function DemoDashboard() {
       </div>
 
       <div className="grid-2-1">
-        <div className="chart-panel">
+        <div className="chart-panel running-light-border">
           <div className="card-header">
             <div><div className="card-title">Health factor · cirBTC/USDC</div><div className="card-sub">Illustrative scenario from the blueprint, not historical data</div></div>
             <DemoTag>Illustrative</DemoTag>

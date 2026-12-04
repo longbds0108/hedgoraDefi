@@ -6,23 +6,21 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { shortAddr, useApp } from '@/lib/app-state';
 import { explorerAddress } from '@/lib/chain';
 import { fmtAmt } from '@/lib/risk';
-import { ThemeToggle } from './landing-parts';
+import { BrandMark, NetworkStatus, ThemeToggle } from './landing-parts';
+import { CONTRACTS_DEPLOYED } from '@/lib/chain';
 import { Drawer } from './ui';
-import {
-  IActivityIcon, IAssistantIcon, IChevron, IChevronDown, ICollapse, ICopy, IDashboardIcon, IExternal, ILogo, IMarketsIcon,
-  IMenu, IPositionsIcon, IProtectionIcon, IRefresh, IReserveIcon, ISettingsIcon, ISimulatorIcon, IWallet,
-} from './nav-icons';
+import { IChevron, IChevronDown, ICopy, IExternal, IMenu, IRefresh, IWallet } from './nav-icons';
 
 export const NAV_GROUPS = [
-  { label: 'Overview', items: [['/dashboard', 'Dashboard', IDashboardIcon], ['/markets', 'Markets', IMarketsIcon], ['/positions', 'Positions', IPositionsIcon]] },
-  { label: 'Protection', items: [['/protection', 'Protection', IProtectionIcon], ['/reserve', 'Reserve', IReserveIcon], ['/simulator', 'Simulator', ISimulatorIcon]] },
-  { label: 'Intelligence', items: [['/assistant', 'Assistant', IAssistantIcon], ['/activity', 'Activity', IActivityIcon]] },
-  { label: 'System', items: [['/settings', 'Settings', ISettingsIcon]] },
+  { label: 'Overview', items: [['/dashboard', 'Dashboard', '01'], ['/markets', 'Markets', '02'], ['/positions', 'Positions', '03']] },
+  { label: 'Protection', items: [['/protection', 'Protection', '04'], ['/reserve', 'Reserve', '05'], ['/simulator', 'Simulator', '06']] },
+  { label: 'Intelligence', items: [['/assistant', 'Assistant', '07'], ['/activity', 'Activity', '08']] },
+  { label: 'System', items: [['/settings', 'Settings', '09']] },
 ] as const;
 
 function findCrumb(path: string) {
-  for (const g of NAV_GROUPS) for (const [href, label] of g.items) if (path.startsWith(href)) return { group: g.label, label };
-  return { group: 'App', label: '' };
+  for (const g of NAV_GROUPS) for (const [href, label, code] of g.items) if (path.startsWith(href)) return { group: g.label, label, code };
+  return { group: 'App', label: '', code: '00' };
 }
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
@@ -32,9 +30,9 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
       {NAV_GROUPS.map((g) => (
         <div className="nav-group" key={g.label}>
           <div className="nav-group-label">{g.label}</div>
-          {g.items.map(([href, label, Icon]) => (
+          {g.items.map(([href, label, code]) => (
             <Link key={href} href={href} className="nav-item" aria-current={path.startsWith(href) ? 'page' : undefined} title={label} onClick={onNavigate}>
-              <Icon size={18} /><span className="nav-label">{label}</span>
+              <span className="nav-code">{code}</span><span className="nav-label">{label}</span>
             </Link>
           ))}
         </div>
@@ -46,7 +44,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
 function SourcePill() {
   const { source, live } = useApp();
   if (source === 'demo') return <span className="badge badge-demo">Demo data</span>;
-  if (source === 'live') return <span className="badge badge-info"><span className={`status-dot ${live.status === 'error' ? 'is-warning' : ''}`} />Arc Testnet</span>;
+  if (source === 'live') return <span className="badge badge-info"><span className={`status-dot ${live.status === 'error' ? 'is-warning' : ''}`} />Wallet on Arc</span>;
   return null;
 }
 
@@ -113,19 +111,25 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { demo, setDemo, walletError } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  useEffect(() => { setCollapsed(localStorage.getItem('arcshield:sidebar') === 'collapsed'); }, []);
-  const toggle = () => setCollapsed((c) => { localStorage.setItem('arcshield:sidebar', c ? 'open' : 'collapsed'); return !c; });
+  useEffect(() => { setCollapsed(localStorage.getItem('hedgora:sidebar') === 'collapsed'); }, []);
+  const toggle = () => setCollapsed((c) => { localStorage.setItem('hedgora:sidebar', c ? 'open' : 'collapsed'); return !c; });
 
   return (
     <div className="app-shell" data-collapsed={collapsed}>
       <aside className="app-sidebar" aria-label="Sidebar">
         <div className="sidebar-brand">
-          <Link href="/" className="brand-mark" aria-label="ArcShield home"><ILogo /><span className="brand-text">ArcShield</span></Link>
+          <Link href="/" aria-label="Hedgora home"><BrandMark /></Link>
         </div>
         <NavList />
         <div className="sidebar-foot">
+          <div className="sidebar-status">
+            <div className="technical-label" style={{ marginBottom: 6 }}>[ System ]</div>
+            <NetworkStatus variant="inline" />
+            <div>Contracts · <span className={CONTRACTS_DEPLOYED ? 't-success' : 't-warning'}>{CONTRACTS_DEPLOYED ? 'deployed' : 'not deployed'}</span></div>
+            <div>Keeper · <span className="t-warning">not running</span></div>
+          </div>
           <button className="nav-item" style={{ width: '100%' }} onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed}>
-            <ICollapse size={18} /><span className="nav-label">Collapse</span>
+            <span className="nav-code">{collapsed ? '»' : '«'}</span><span className="nav-label">Collapse</span>
           </button>
         </div>
       </aside>
@@ -140,10 +144,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="app-topbar">
           <button className="icon-btn mobile-only" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><IMenu /></button>
           <nav className="breadcrumb" aria-label="Breadcrumb">
-            {crumb.group !== crumb.label && <><span className="desktop-only">{crumb.group}</span><IChevron size={14} className="desktop-only" /></>}
+            <span className="desktop-only t-primary">{crumb.code}</span>
+            {crumb.group !== crumb.label && <><span className="desktop-only">{crumb.group}</span><span className="desktop-only">/</span></>}
             <span aria-current="page">{crumb.label}</span>
           </nav>
           <div className="topbar-actions">
+            <span className="desktop-only"><NetworkStatus /></span>
             <span className="desktop-only"><SourcePill /></span>
             <ThemeToggle />
             <WalletMenu />
@@ -152,17 +158,18 @@ export function AppShell({ children }: { children: ReactNode }) {
         {walletError && <div className="page-container" style={{ paddingBottom: 0 }}><div className="notice notice-danger" role="alert">{walletError}</div></div>}
         <main id="main" style={{ flex: 1 }}>{children}</main>
       </div>
-      <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} title="ArcShield" side="left">
-        <div style={{ margin: '-24px -12px' }}><NavList onNavigate={() => setMobileOpen(false)} /></div>
+      <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} title="Hedgora" side="left">
+        <div style={{ margin: '-24px -12px' }}><NavList onNavigate={() => setMobileOpen(false)} /><div className="sidebar-status" style={{ padding: '8px 22px' }}><NetworkStatus variant="inline" /></div></div>
       </Drawer>
     </div>
   );
 }
 
 export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
+  const crumb = findCrumb(usePathname());
   return (
     <div className="page-header">
-      <div><h1>{title}</h1>{sub && <p>{sub}</p>}</div>
+      <div><span className="technical-label page-code">[ {crumb.code} / {crumb.group} ]</span><h1>{title}</h1>{sub && <p>{sub}</p>}</div>
       {actions && <div className="actions">{actions}</div>}
     </div>
   );

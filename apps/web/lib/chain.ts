@@ -27,20 +27,20 @@ export const EXPLORER = arcTestnet.blockExplorers.default.url;
 export const explorerAddress = (a: string) => `${EXPLORER}/address/${a}`;
 export const explorerTx = (h: string) => `${EXPLORER}/tx/${h}`;
 
-/** ArcShield deployment registry. Empty until a verified deployment exists — never invent addresses. */
+/** Hedgora deployment registry. Empty until a verified deployment exists — never invent addresses. */
 export const DEPLOYMENT = {
   protectionManager: (process.env.NEXT_PUBLIC_PROTECTION_MANAGER || '') as Address | '',
   reserveVault: (process.env.NEXT_PUBLIC_RESERVE_VAULT || '') as Address | '',
 };
 export const CONTRACTS_DEPLOYED = Boolean(DEPLOYMENT.protectionManager && DEPLOYMENT.reserveVault);
 export const NOT_DEPLOYED_REASON =
-  'ArcShield contracts are not deployed on Arc Testnet yet, so no transaction can be sent.';
+  'Hedgora contracts are not deployed on Arc Testnet yet, so no transaction can be sent.';
 
 export type IntegrationStatus = 'live' | 'testnet' | 'planned' | 'unknown';
-export const ECOSYSTEM: { name: string; role: string; status: IntegrationStatus; note: string }[] = [
-  { name: 'Arc', role: 'Settlement network', status: 'testnet', note: 'Chain 5042002 config verified' },
-  { name: 'Circle USDC', role: 'Reserve & gas asset', status: 'testnet', note: 'ERC-20 interface, 6 decimals' },
-  { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: 'ABI & markets not yet verified' },
-  { name: 'Chainlink', role: 'Oracle / automation', status: 'unknown', note: 'Arc write support unverified' },
-  { name: 'Morpho', role: 'Lending adapter', status: 'planned', note: 'Separate risk model' },
+export const ECOSYSTEM: { name: string; role: string; status: IntegrationStatus; note: string; logo: string; desc: string }[] = [
+  { name: 'Arc Network', role: 'Settlement network', status: 'testnet', note: 'Chain 5042002 config verified', logo: '/eco/arc.png', desc: 'Executes transactions, uses USDC as gas, fast finality.' },
+  { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: 'ABI & markets not yet verified', logo: '/eco/aave.png', desc: 'Loan, collateral and health factor data; debt repayment.' },
+  { name: 'Chainlink', role: 'Oracle / automation', status: 'unknown', note: 'Arc write support unverified', logo: '/eco/chainlink.png', desc: 'Price data and automation infrastructure.' },
+  { name: 'Circle USDC', role: 'Reserve & gas asset', status: 'testnet', note: 'ERC-20 interface, 6 decimals', logo: '/eco/usdc.png', desc: 'Borrowed asset, reserve liquidity and repayment.' },
+  { name: 'Morpho', role: 'Lending adapter', status: 'planned', note: 'Separate risk model', logo: '/eco/morpho.png', desc: 'Extends protection to more lending markets.' },
 ];

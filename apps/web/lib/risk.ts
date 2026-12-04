@@ -1,5 +1,5 @@
 /**
- * ArcShield Risk Engine (Blueprint §4) — deterministic, integer fixed-point (WAD = 1e18).
+ * Hedgora Risk Engine (Blueprint §4) — deterministic, integer fixed-point (WAD = 1e18).
  * Single-collateral illustrative model; real adapters must follow the protocol's own risk math.
  */
 import { formatUnits, parseUnits } from 'viem';

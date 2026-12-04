@@ -48,7 +48,7 @@ function DemoReserve() {
   return (
     <>
       <div className="grid-2-1">
-        <div className="card stack-lg">
+        <div className="card stack-lg running-light-border">
           <div className="between">
             <div className="stack-sm" style={{ gap: 4 }}>
               <span className="metric-label">Current reserve <DemoTag>demo</DemoTag></span>
@@ -134,7 +134,7 @@ function DemoReserve() {
           ...(mode === 'deposit' ? [['Allowance needed', amt ? `${fmtAmt(amt, 2)} USDC (exact)` : '—'] as [string, string]] : []),
           ['Network fee', 'Paid in native USDC, estimated at simulation'],
         ]} />
-        {mode === 'deposit' && <Notice tone="neutral">Approval and deposit are two separate signatures. ArcShield never requests an unlimited allowance.</Notice>}
+        {mode === 'deposit' && <Notice tone="neutral">Approval and deposit are two separate signatures. Hedgora never requests an unlimited allowance.</Notice>}
         {mode === 'withdraw' && res.allocated > 0n && <Notice tone="warning">Allocated funds ({fmtAmt(res.allocated)} USDC) stay locked for their policies. Withdrawing free balance does not reduce current protection, but leaves less room for new policies.</Notice>}
       </Modal>
 

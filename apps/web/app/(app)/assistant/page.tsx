@@ -26,7 +26,7 @@ export default function AssistantPage() {
           <p className="tiny muted">No conversations. History is stored only once the assistant service exists.</p>
         </aside>
 
-        <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 520 }} aria-label="Chat">
+        <section className="card running-light-border" style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 520 }} aria-label="Chat">
           <div className="between"><div className="row"><ISpark className="t-primary" /><span className="card-title">Assistant</span></div><span className="badge"><span className="status-dot is-idle" />Unavailable</span></div>
           <Notice tone="warning" title="Assistant backend is not connected">
             No model service is configured for this deployment, so we do not show answers that look like AI output. Deterministic calculations are available now in the <Link className="link" href="/simulator">Risk simulator</Link>, and policies can be drafted in the <Link className="link" href="/protection">Protection wizard</Link>.
@@ -63,7 +63,7 @@ export default function AssistantPage() {
               ['Debt', `${fmtAmt(v.p.debt.amount)} USDC`], ['Policy', v.policy ? `#${v.policy.id} · ${fmtHf(v.policy.trigger)} → ${fmtHf(v.policy.target)}` : 'None'],
             ]} />
             <p className="tiny muted">Only data you authorise would be shared with the assistant: no keys, no signing rights.</p>
-          </> : <p className="small muted">{source === 'live' ? 'No ArcShield positions to share. Contracts are not deployed.' : 'Connect a wallet or explore demo data to select a position as context.'}</p>}
+          </> : <p className="small muted">{source === 'live' ? 'No Hedgora positions to share. Contracts are not deployed.' : 'Connect a wallet or explore demo data to select a position as context.'}</p>}
         </aside>
       </div>
     </div>

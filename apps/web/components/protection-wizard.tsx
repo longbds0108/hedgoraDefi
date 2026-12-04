@@ -182,7 +182,7 @@ export function ProtectionWizard({ initialPositionId, editing, onClose }: { init
               <div><dt>Debt asset</dt><dd>USDC</dd></div>
               {editing && <div><dt>Version</dt><dd>v{editing.version} → v{editing.version + 1}</dd></div>}
             </div>
-            <Notice tone="warning">ArcShield cannot guarantee you avoid liquidation. Fast price moves, keeper or oracle outages, or an insufficient reserve can all leave the position exposed.</Notice>
+            <Notice tone="warning">Hedgora cannot guarantee you avoid liquidation. Fast price moves, keeper or oracle outages, or an insufficient reserve can all leave the position exposed.</Notice>
           </div>
         )}
 

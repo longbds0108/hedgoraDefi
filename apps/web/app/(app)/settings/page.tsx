@@ -12,7 +12,7 @@ export default function SettingsPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]>('General');
   const { theme, toggleTheme, demo, setDemo, address, chainId, switchNetwork, source } = useApp();
   const [tz, setTz] = useState('utc');
-  useEffect(() => { setTz(localStorage.getItem('arcshield:tz') || 'utc'); }, []);
+  useEffect(() => { setTz(localStorage.getItem('hedgora:tz') || 'utc'); }, []);
 
   return (
     <div className="page-container">
@@ -22,14 +22,14 @@ export default function SettingsPage() {
       </div>
 
       {tab === 'General' && (
-        <div className="card stack" role="tabpanel" style={{ maxWidth: 760 }}>
+        <div className="card stack running-light-border" role="tabpanel" style={{ maxWidth: 760 }}>
           <Row title="Dark theme" desc="Switch between dark and light semantic themes."><Switch checked={theme === 'dark'} onChange={toggleTheme} label="Dark theme" /></Row>
           <Row title="Demo mode" desc="Show clearly labelled simulated data from the blueprint example. Never mixed with live data."><Switch checked={demo} onChange={setDemo} label="Demo mode" /></Row>
           <Row title="Language" desc="Only English is available at the moment.">
             <select aria-label="Language" className="form-field" style={{ width: 180 }} value="en" disabled><option value="en">English</option></select>
           </Row>
           <Row title="Timezone" desc="Daily limits always use the UTC calendar day, whatever is shown here.">
-            <select aria-label="Timezone" className="form-field" style={{ width: 180 }} value={tz} onChange={(e) => { setTz(e.target.value); localStorage.setItem('arcshield:tz', e.target.value); }}>
+            <select aria-label="Timezone" className="form-field" style={{ width: 180 }} value={tz} onChange={(e) => { setTz(e.target.value); localStorage.setItem('hedgora:tz', e.target.value); }}>
               <option value="utc">UTC</option><option value="local">Browser local time</option>
             </select>
           </Row>
@@ -57,10 +57,10 @@ export default function SettingsPage() {
       )}
 
       {tab === 'Security' && (
-        <div className="card stack" role="tabpanel" style={{ maxWidth: 760 }}>
+        <div className="card stack running-light-border" role="tabpanel" style={{ maxWidth: 760 }}>
           <Notice tone="warning" title="Nothing to manage yet">{NOT_DEPLOYED_REASON} Policy authorisations and token allowances will appear here, each with a revoke action that requires your signature.</Notice>
           <Kv items={[['Policy authorisations', 'None on-chain'], ['USDC allowance to ReserveVault', 'None (no vault address)'], ['Keeper permissions', 'Bounded executeProtection only, by design']]} />
-          <p className="tiny muted">ArcShield never shows or stores private keys, seed phrases or RPC secrets.</p>
+          <p className="tiny muted">Hedgora never shows or stores private keys, seed phrases or RPC secrets.</p>
         </div>
       )}
 

@@ -75,17 +75,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const reqId = useRef(0);
 
   useEffect(() => {
-    const t = (localStorage.getItem('arcshield:theme') as 'dark' | 'light') || 'dark';
+    const t = (localStorage.getItem('hedgora:theme') as 'dark' | 'light') || 'dark';
     setTheme(t);
-    setDemoState(localStorage.getItem('arcshield:demo') === '1');
+    setDemoState(localStorage.getItem('hedgora:demo') === '1');
     setHasProvider(typeof window !== 'undefined' && !!window.ethereum);
   }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
 
   const toggleTheme = useCallback(() => {
-    setTheme((t) => { const n = t === 'dark' ? 'light' : 'dark'; localStorage.setItem('arcshield:theme', n); return n; });
+    setTheme((t) => { const n = t === 'dark' ? 'light' : 'dark'; localStorage.setItem('hedgora:theme', n); return n; });
   }, []);
-  const setDemo = useCallback((v: boolean) => { localStorage.setItem('arcshield:demo', v ? '1' : '0'); setDemoState(v); }, []);
+  const setDemo = useCallback((v: boolean) => { localStorage.setItem('hedgora:demo', v ? '1' : '0'); setDemoState(v); }, []);
 
   // Wallet events
   useEffect(() => {
@@ -98,7 +98,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // silent reconnect if already authorised
     eth.request({ method: 'eth_accounts' }).then((a) => {
       const list = a as string[];
-      if (list?.[0] && localStorage.getItem('arcshield:connected') === '1') {
+      if (list?.[0] && localStorage.getItem('hedgora:connected') === '1') {
         setAddress(list[0] as Address);
         eth.request({ method: 'eth_chainId' }).then((c) => setChainId(parseInt(c as string, 16)));
       }
@@ -114,14 +114,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const accts = (await eth.request({ method: 'eth_requestAccounts' })) as string[];
       setAddress((accts[0] as Address) ?? null);
       setChainId(parseInt((await eth.request({ method: 'eth_chainId' })) as string, 16));
-      localStorage.setItem('arcshield:connected', '1');
+      localStorage.setItem('hedgora:connected', '1');
     } catch (e: any) {
       setWalletError(e?.code === 4001 ? 'Connection request was rejected in the wallet.' : e?.message || 'Wallet connection failed.');
     } finally { setConnecting(false); }
   }, []);
 
   const disconnect = useCallback(() => {
-    localStorage.removeItem('arcshield:connected');
+    localStorage.removeItem('hedgora:connected');
     setAddress(null); setChainId(null);
     setLive({ status: 'idle', usdc: null, gas: null, block: null, at: null });
   }, []);

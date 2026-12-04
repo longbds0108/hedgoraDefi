@@ -4,20 +4,20 @@ import { useState } from 'react';
 
 type NodeId = 'U' | 'UI' | 'AI' | 'RPC' | 'O' | 'K' | 'PM' | 'V' | 'E' | 'R' | 'A' | 'L' | 'EV';
 const NW = 176, NH = 54;
-const N: Record<NodeId, { x: number; y: number; label: string; sub: string; chain: 'on' | 'off'; desc: string }> = {
-  U: { x: 24, y: 34, label: 'User wallet', sub: 'signs owner actions', chain: 'off', desc: 'Signs deposits, policy creation, edits, pause and revoke. Never signs keeper executions after the policy is authorised.' },
-  UI: { x: 24, y: 150, label: 'ArcShield app', sub: 'Next.js · viem', chain: 'off', desc: 'Reads state at a known block, previews and simulates calls, then asks the wallet to sign. Shows success only after a receipt.' },
-  AI: { x: 24, y: 266, label: 'AI assistant', sub: 'read-only', chain: 'off', desc: 'Reads authorised context and drafts policies. Holds no keys, cannot sign, cannot set recipients or raise limits.' },
-  RPC: { x: 252, y: 34, label: 'Arc RPC / indexer', sub: 'logs · confirmations', chain: 'off', desc: 'Indexes events by chainId + txHash + logIndex, tracks confirmations and reorgs.' },
-  O: { x: 252, y: 150, label: 'Verified price feed', sub: 'protocol-consistent', chain: 'off', desc: 'Price source consistent with the lending protocol. Stale, zero or mis-scaled prices are rejected on-chain.' },
-  K: { x: 252, y: 266, label: 'Keeper / CRE', sub: 'bounded trigger', chain: 'off', desc: 'Scans for HF ≤ trigger, simulates, submits executeProtection(id, version, deadline). Cannot choose amount or recipient.' },
-  PM: { x: 520, y: 34, label: 'Protection Manager', sub: 'policies · versions', chain: 'on', desc: 'Owns policy CRUD, status, version, per-execution and daily limits, cooldown and expiry.' },
-  V: { x: 520, y: 150, label: 'Reserve Vault', sub: 'free / allocated ledger', chain: 'on', desc: 'Owner-scoped USDC ledger. Spends only for that owner’s policy, never across users. Admin cannot sweep funds.' },
-  E: { x: 520, y: 266, label: 'Repay Executor', sub: 'atomic · nonReentrant', chain: 'on', desc: 'Re-reads state, re-validates every condition, computes repayment, calls the adapter and checks post-conditions — or reverts everything.' },
-  R: { x: 752, y: 34, label: 'Risk Engine', sub: 'oracle validation', chain: 'on', desc: 'Deterministic HF and repayment maths in integer fixed-point, using the protocol’s own risk parameters.' },
-  A: { x: 752, y: 150, label: 'Lending adapter', sub: 'allowlisted', chain: 'on', desc: 'Repays exactly the designated position. Exact approvals. No arbitrary transfers. Disabled if compromised.' },
-  L: { x: 752, y: 266, label: 'Lending market', sub: 'mock on testnet', chain: 'on', desc: 'Mock market on testnet, clearly labelled. Aave V4 only after ABI, position model and markets are verified.' },
-  EV: { x: 636, y: 368, label: 'Protection events', sub: 'proof of protection', chain: 'on', desc: 'ProtectionExecuted and friends emit actual amounts, HF and debt before/after — the evidence shown in Activity.' },
+const N: Record<NodeId, { x: number; y: number; code: string; label: string; sub: string; chain: 'on' | 'off'; desc: string }> = {
+  U: { code: 'OWNER_WALLET', x: 24, y: 34, label: 'User wallet', sub: 'signs owner actions', chain: 'off', desc: 'Signs deposits, policy creation, edits, pause and revoke. Never signs keeper executions after the policy is authorised.' },
+  UI: { code: 'CLIENT', x: 24, y: 150, label: 'Hedgora app', sub: 'Next.js · viem', chain: 'off', desc: 'Reads state at a known block, previews and simulates calls, then asks the wallet to sign. Shows success only after a receipt.' },
+  AI: { code: 'ASSISTANT', x: 24, y: 266, label: 'AI assistant', sub: 'read-only', chain: 'off', desc: 'Reads authorised context and drafts policies. Holds no keys, cannot sign, cannot set recipients or raise limits.' },
+  RPC: { code: 'INDEXER', x: 252, y: 34, label: 'Arc RPC / indexer', sub: 'logs · confirmations', chain: 'off', desc: 'Indexes events by chainId + txHash + logIndex, tracks confirmations and reorgs.' },
+  O: { code: 'ORACLE_FEED', x: 252, y: 150, label: 'Verified price feed', sub: 'protocol-consistent', chain: 'off', desc: 'Price source consistent with the lending protocol. Stale, zero or mis-scaled prices are rejected on-chain.' },
+  K: { code: 'KEEPER', x: 252, y: 266, label: 'Keeper / CRE', sub: 'bounded trigger', chain: 'off', desc: 'Scans for HF ≤ trigger, simulates, submits executeProtection(id, version, deadline). Cannot choose amount or recipient.' },
+  PM: { code: 'POLICY_LAYER', x: 520, y: 34, label: 'Protection Manager', sub: 'policies · versions', chain: 'on', desc: 'Owns policy CRUD, status, version, per-execution and daily limits, cooldown and expiry.' },
+  V: { code: 'USDC_RESERVE', x: 520, y: 150, label: 'Reserve Vault', sub: 'free / allocated ledger', chain: 'on', desc: 'Owner-scoped USDC ledger. Spends only for that owner’s policy, never across users. Admin cannot sweep funds.' },
+  E: { code: 'REPAY_EXECUTOR', x: 520, y: 266, label: 'Repay Executor', sub: 'atomic · nonReentrant', chain: 'on', desc: 'Re-reads state, re-validates every condition, computes repayment, calls the adapter and checks post-conditions — or reverts everything.' },
+  R: { code: 'RISK_ENGINE', x: 752, y: 34, label: 'Risk Engine', sub: 'oracle validation', chain: 'on', desc: 'Deterministic HF and repayment maths in integer fixed-point, using the protocol’s own risk parameters.' },
+  A: { code: 'ADAPTER', x: 752, y: 150, label: 'Lending adapter', sub: 'allowlisted', chain: 'on', desc: 'Repays exactly the designated position. Exact approvals. No arbitrary transfers. Disabled if compromised.' },
+  L: { code: 'LENDING_MARKET', x: 752, y: 266, label: 'Lending market', sub: 'mock on testnet', chain: 'on', desc: 'Mock market on testnet, clearly labelled. Aave V4 only after ABI, position model and markets are verified.' },
+  EV: { code: 'ONCHAIN_PROOF', x: 636, y: 368, label: 'Protection events', sub: 'proof of protection', chain: 'on', desc: 'ProtectionExecuted and friends emit actual amounts, HF and debt before/after — the evidence shown in Activity.' },
 };
 const EDGES: [NodeId, NodeId, boolean?][] = [
   ['U', 'UI'], ['UI', 'PM'], ['UI', 'V'], ['UI', 'RPC'], ['AI', 'UI'], ['AI', 'RPC'],
@@ -45,47 +45,54 @@ export function ArchitectureDiagram() {
   const [sel, setSel] = useState<NodeId>('E');
   const node = N[sel];
   return (
-    <div className="stack">
-      <div style={{ overflowX: 'auto' }} className="card" tabIndex={0} aria-label="Architecture diagram, scrollable">
-        <svg viewBox="0 0 952 440" className="chart-svg" style={{ minWidth: 760 }} role="group" aria-label="ArcShield data flow: off-chain components on the left, on-chain contracts on Arc on the right">
-          <rect x="500" y="10" width="444" height="424" rx="14" fill="var(--primary-soft)" stroke="var(--border)" strokeDasharray="4 4" />
-          <text x="516" y="28" style={{ fill: 'var(--primary)', letterSpacing: '0.1em' }}>ON-CHAIN · ARC</text>
-          <text x="24" y="20" style={{ letterSpacing: '0.1em' }}>OFF-CHAIN</text>
+    <div className="arch">
+      <div className="frame arch-canvas" tabIndex={0} aria-label="Architecture diagram, scrollable">
+        <span className="frame-label technical-label">[ Select a node ]</span>
+        <svg viewBox="0 0 952 440" className="chart-svg" style={{ minWidth: 760 }} role="group" aria-label="Hedgora data flow: off-chain components on the left, on-chain contracts on Arc on the right">
+          <defs>
+            <pattern id="onchain-grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="var(--grid)" /></pattern>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L9,5 L0,9" fill="none" stroke="var(--border-strong)" />
+            </marker>
+          </defs>
+          <rect x="500" y="10" width="444" height="424" fill="url(#onchain-grid)" stroke="var(--border-strong)" strokeDasharray="3 5" />
+          <text x="516" y="28" style={{ fill: 'var(--accent)', letterSpacing: '0.1em' }}>[ ON-CHAIN · ARC ]</text>
+          <text x="24" y="20" style={{ letterSpacing: '0.1em' }}>[ OFF-CHAIN ]</text>
           {EDGES.map(([a, b, hot]) => {
             const d = edgePath(a, b);
             const active = sel === a || sel === b;
             return (
               <g key={a + b}>
-                <path d={d} fill="none" stroke={active ? 'var(--primary)' : hot ? 'var(--border-strong)' : 'var(--border)'} strokeWidth={active ? 1.8 : 1.3} markerEnd="url(#arrow)" />
-                {hot && <circle r="3" fill="var(--primary)" className="flow-dot" style={{ offsetPath: `path('${d}')` }} />}
+                <path d={d} fill="none" stroke={active ? 'var(--accent)' : hot ? 'var(--border-strong)' : 'var(--border)'} strokeWidth="1" markerEnd="url(#arrow)"
+                  style={active ? { filter: 'drop-shadow(0 0 4px rgba(180,223,255,.6))' } : undefined} />
+                {hot && <rect x="-2.5" y="-2.5" width="5" height="5" fill="#e6f4ff" className="flow-dot" style={{ offsetPath: `path('${d}')` }} />}
               </g>
             );
           })}
-          <defs>
-            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M0,0 L10,5 L0,10 z" fill="var(--border-strong)" />
-            </marker>
-          </defs>
           {(Object.keys(N) as NodeId[]).map((id) => {
             const n = N[id];
+            const on = sel === id;
             return (
-              <g key={id} className="arch-node" data-active={sel === id} transform={`translate(${n.x},${n.y})`} tabIndex={0} role="button"
-                aria-pressed={sel === id} aria-label={`${n.label}: ${n.desc}`} style={{ cursor: 'pointer', outline: 'none' }}
+              <g key={id} className="arch-node" data-active={on} transform={`translate(${n.x},${n.y})`} tabIndex={0} role="button"
+                aria-pressed={on} aria-label={`${n.label}: ${n.desc}`} style={{ cursor: 'pointer', outline: 'none' }}
                 onClick={() => setSel(id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(id); } }} onMouseEnter={() => setSel(id)}>
-                <rect width={NW} height={NH} rx="10" fill={sel === id ? 'var(--elevated)' : 'var(--surface)'} stroke="var(--border-strong)" strokeWidth="1.3" />
-                <circle cx="16" cy="18" r="3.5" fill={n.chain === 'on' ? 'var(--primary)' : 'var(--muted)'} />
-                <text x="28" y="22" style={{ fill: 'var(--text)', fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 600 }}>{n.label}</text>
-                <text x="16" y="40" style={{ fontSize: 11 }}>{n.sub}</text>
+                <rect width={NW} height={NH} fill={on ? 'var(--elevated)' : 'var(--background)'} stroke={on ? 'var(--accent)' : 'var(--border-strong)'} />
+                {on && <path d={`M-4,6 V-4 H6 M${NW + 4},${NH - 6} V${NH + 4} H${NW - 6}`} fill="none" stroke="var(--accent)" />}
+                <rect x="12" y="13" width="5" height="5" fill={n.chain === 'on' ? 'var(--accent)' : 'none'} stroke={n.chain === 'on' ? 'none' : 'var(--muted)'} />
+                <text x="24" y="19" style={{ fill: on ? 'var(--accent)' : 'var(--muted)', fontSize: 9.5, letterSpacing: '0.08em' }}>{n.code}</text>
+                <text x="12" y="40" style={{ fill: 'var(--text)', fontFamily: 'var(--font-ui)', fontSize: 13.5, letterSpacing: '-0.01em' }}>{n.label}</text>
               </g>
             );
           })}
         </svg>
       </div>
-      <div className="inset row" style={{ alignItems: 'flex-start', minHeight: 76 }} aria-live="polite">
-        <span className={`badge ${node.chain === 'on' ? 'badge-info' : ''}`}>{node.chain === 'on' ? 'On-chain' : 'Off-chain'}</span>
-        <div><div style={{ fontWeight: 600 }}>{node.label}</div><div className="small secondary">{node.desc}</div></div>
+      <div className="arch-readout" aria-live="polite">
+        <span className="technical-label">[ {node.code} ]</span>
+        <h3>{node.label}</h3>
+        <span className="technical-label muted">{node.chain === 'on' ? 'On-chain · Arc' : 'Off-chain'} · {node.sub}</span>
+        <p>{node.desc}</p>
+        <p className="tiny muted" style={{ marginTop: 'auto' }}>Proposed design · not deployed</p>
       </div>
-      <p className="tiny muted">Illustrative design. Contract modules are a proposed interface, not a deployed ABI. Animated dots trace the automated protection path.</p>
     </div>
   );
 }

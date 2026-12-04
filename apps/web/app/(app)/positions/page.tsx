@@ -38,7 +38,7 @@ function DemoPositions() {
         <Metric label="Need attention" value={views.filter(attention).length} foot="Near trigger, no active policy" />
         <Metric label="USDC debt" value={fmtAmt(usdcDebt)} foot="Supported debt only" />
       </div>
-      <div className="card">
+      <div className="card running-light-border">
         <div className="card-header">
           <div className="chip-row" role="group" aria-label="Filter positions">
             {(['all', 'protected', 'attention', 'unsupported'] as const).map((f) => (
