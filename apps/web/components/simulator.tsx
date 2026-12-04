@@ -1,0 +1,223 @@
+'use client';
+
+import { useDeferredValue, useMemo, useState } from 'react';
+import { compute, fmtAmt, fmtHf, fmtPct, fmtUsd, toNum, toWad, w, type LimitReason, type RiskInputs } from '@/lib/risk';
+import { RiskCurve } from './charts';
+import { Notice } from './ui';
+import type { Position, Policy } from '@/lib/demo';
+
+type Form = Record<'quantity' | 'basePrice' | 'debt' | 'lt' | 'trigger' | 'target' | 'allocation' | 'maxPerExecution' | 'remainingDaily' | 'cooldownLeft', string>;
+
+const DEFAULTS: Form = {
+  quantity: '0.1', basePrice: '80000', debt: '4000', lt: '80', trigger: '1.30', target: '1.60',
+  allocation: '1500', maxPerExecution: '1000', remainingDaily: '1500', cooldownLeft: '0',
+};
+const PRESETS = [0, -5, -10, -20, -25, -30];
+
+const LIMIT_TEXT: Record<LimitReason, string> = {
+  target: 'Reaches target HF',
+  debt: 'Repays the full debt',
+  allocation: 'Clamped by reserve allocation',
+  'per-execution': 'Clamped by per-execution limit',
+  daily: 'Clamped by remaining daily limit',
+};
+
+function fromPosition(p: Position, pol?: Policy): Form {
+  return {
+    quantity: String(toNum(p.collateral.quantity)), basePrice: String(toNum(p.collateral.price)), debt: String(toNum(p.debt.amount)),
+    lt: String(toNum(p.lt) * 100), trigger: pol ? toNum(pol.trigger).toFixed(2) : '1.30', target: pol ? toNum(pol.target).toFixed(2) : '1.60',
+    allocation: pol ? String(toNum(pol.allocation)) : '0', maxPerExecution: pol ? String(toNum(pol.maxPerExecution)) : '1000',
+    remainingDaily: pol ? String(toNum(pol.dailyLimit - pol.spentToday)) : '1500', cooldownLeft: '0',
+  };
+}
+
+export function RiskSimulator({ variant = 'full', positions = [], policies = [] }: { variant?: 'landing' | 'full'; positions?: Position[]; policies?: Policy[] }) {
+  const [form, setForm] = useState<Form>(DEFAULTS);
+  const [drop, setDrop] = useState(-25);
+  const [customDrop, setCustomDrop] = useState('');
+  const [sourceId, setSourceId] = useState('hypothetical');
+  const deferred = useDeferredValue({ form, drop });
+
+  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const parsed = useMemo(() => {
+    const f = deferred.form;
+    const errs: Partial<Record<keyof Form, string>> = {};
+    const val = (k: keyof Form) => { const v = toWad(f[k]); if (v === null) errs[k] = 'Enter a valid non-negative number'; return v ?? 0n; };
+    const quantity = val('quantity'), basePrice = val('basePrice'), debt = val('debt'), ltPct = val('lt');
+    const trigger = val('trigger'), target = val('target'), allocation = val('allocation');
+    const maxPerExecution = val('maxPerExecution'), remainingDaily = val('remainingDaily'), cooldownLeft = val('cooldownLeft');
+    if (!errs.lt && (ltPct <= 0n || ltPct >= w('100'))) errs.lt = 'Must be between 0 and 100%';
+    if (!errs.trigger && trigger <= w('1')) errs.trigger = 'Trigger must be above 1.00';
+    if (!errs.target && target <= trigger) errs.target = 'Target must exceed trigger';
+    if (!errs.basePrice && basePrice === 0n) errs.basePrice = 'Price must be above 0';
+    const price = (basePrice * BigInt(100 + deferred.drop)) / 100n;
+    const inputs: RiskInputs = { quantity, price, debt, lt: ltPct / 100n, trigger, target, allocation, maxPerExecution, remainingDaily };
+    return { errs, inputs, basePrice, cooldownLeft };
+  }, [deferred]);
+
+  const hasErr = Object.keys(parsed.errs).length > 0;
+  const base = compute({ ...parsed.inputs, price: parsed.basePrice });
+  const res = compute(parsed.inputs);
+  const coolingDown = parsed.cooldownLeft > 0n && res.triggered;
+  const effRepay = coolingDown ? 0n : res.actualRepay;
+  const effPostDebt = parsed.inputs.debt - effRepay;
+  const effPostHf = coolingDown ? res.hf : res.postHF;
+
+  const stateLabel = hasErr ? { t: 'Invalid input', cls: 'badge-danger' }
+    : res.state === 'no-debt' ? { t: 'No debt', cls: '' }
+    : coolingDown ? { t: 'Cooldown — not eligible', cls: 'badge-warning' }
+    : res.state === 'healthy' ? { t: 'Above trigger — no action', cls: 'badge-success' }
+    : res.state === 'full' ? { t: 'Protected — target reached', cls: 'badge-success' }
+    : res.state === 'partial' ? { t: 'Partial protection', cls: 'badge-warning' }
+    : res.state === 'insufficient' ? { t: 'Insufficient reserve', cls: 'badge-danger' }
+    : { t: 'Liquidatable before repay', cls: 'badge-danger' };
+
+  const field = ({ k, label, suffix, hint }: { k: keyof Form; label: string; suffix?: string; hint?: string }) => (
+    <div className="field" key={k}>
+      <label className="field-label" htmlFor={`sim-${variant}-${k}`}>{label}</label>
+      <div className="input-group" data-invalid={!!parsed.errs[k]}>
+        <input id={`sim-${variant}-${k}`} inputMode="decimal" value={form[k]} onChange={set(k)} aria-invalid={!!parsed.errs[k]}
+          aria-describedby={parsed.errs[k] ? `sim-${variant}-${k}-err` : undefined} />
+        {suffix && <span className="suffix">{suffix}</span>}
+      </div>
+      {parsed.errs[k] ? <span className="field-error" id={`sim-${variant}-${k}-err`}>{parsed.errs[k]}</span> : hint ? <span className="field-hint">{hint}</span> : null}
+    </div>
+  );
+
+  const presetRow = (
+    <div className="field">
+      <span className="field-label">Collateral price shock</span>
+      <div className="row-wrap">
+        <div className="segmented" role="group" aria-label="Price shock presets">
+          {PRESETS.map((p) => <button key={p} aria-pressed={drop === p && !customDrop} onClick={() => { setDrop(p); setCustomDrop(''); }}>{p === 0 ? 'Now' : `${p}%`}</button>)}
+        </div>
+        {variant === 'full' && (
+          <div className="input-group" style={{ width: 120 }}>
+            <input aria-label="Custom price change percent" placeholder="Custom" value={customDrop} inputMode="numeric"
+              onChange={(e) => { const v = e.target.value; setCustomDrop(v); const n = parseInt(v, 10); if (!isNaN(n) && n > -100 && n <= 200) setDrop(n); }} />
+            <span className="suffix">%</span>
+          </div>
+        )}
+      </div>
+      <span className="field-hint mono">Scenario price {fmtUsd(parsed.inputs.price)} ({drop > 0 ? '+' : ''}{drop}%)</span>
+    </div>
+  );
+
+  const outputs = (
+    <div className="stack">
+      <div className="between">
+        <span className={`badge ${stateLabel.cls}`} role="status" aria-live="polite">{stateLabel.t}</span>
+        <span className="badge badge-demo">Estimate</span>
+      </div>
+      <div className="grid-2" style={{ gap: 12 }}>
+        <div className="inset"><div className="tiny muted">HF at scenario price</div><div className="mono" style={{ fontSize: 28 }}>{hasErr ? '—' : fmtHf(res.hf)}</div><div className="tiny muted mono">now {fmtHf(base.hf)}</div></div>
+        <div className="inset"><div className="tiny muted">HF after auto-repay</div><div className="mono t-primary" style={{ fontSize: 28 }}>{hasErr ? '—' : fmtHf(effPostHf)}</div><div className="tiny muted mono">target {form.target}</div></div>
+      </div>
+      <dl className="kv">
+        <div><dt>Trigger hit</dt><dd>{hasErr ? '—' : res.triggered ? 'Yes' : 'No'}</dd></div>
+        <div><dt>Needed to reach target</dt><dd>{fmtAmt(res.desiredRepay)} USDC</dd></div>
+        <div><dt>Allowed repayment</dt><dd className="t-primary">{fmtAmt(effRepay)} USDC</dd></div>
+        <div><dt>Remaining debt</dt><dd>{fmtAmt(effPostDebt)} USDC</dd></div>
+        <div><dt>Remaining allocation</dt><dd>{fmtAmt(parsed.inputs.allocation - effRepay)} USDC</dd></div>
+        {variant === 'full' && <div><dt>LTV at scenario</dt><dd>{fmtPct(res.ltv)}</dd></div>}
+        {variant === 'full' && <div><dt>Est. liquidation price</dt><dd>{res.liquidationPrice ? fmtUsd(res.liquidationPrice) : '—'}</dd></div>}
+      </dl>
+      {!hasErr && res.limitedBy && !coolingDown && res.triggered && <p className="tiny muted">{LIMIT_TEXT[res.limitedBy]}.</p>}
+      {res.state === 'partial' && !coolingDown && <Notice tone="warning" title="Partial protection">Limits cap the repayment below what the target needs. HF improves but does not reach {form.target}.</Notice>}
+      {res.state === 'liquidatable' && <Notice tone="danger" title="Liquidation race">HF is already below 1.00 at this price. The position may be liquidated before any repayment confirms.</Notice>}
+    </div>
+  );
+
+  if (variant === 'landing') {
+    return (
+      <div className="grid-2" style={{ gap: 24, alignItems: 'start' }}>
+        <div className="card stack">
+          {presetRow}
+          <div className="grid-3" style={{ gap: 12 }}>
+            {field({ k: 'quantity', label: 'Collateral', suffix: 'cirBTC' })}
+            {field({ k: 'basePrice', label: 'Price now', suffix: 'USD' })}
+            {field({ k: 'debt', label: 'Debt', suffix: 'USDC' })}
+            {field({ k: 'lt', label: 'Liq. threshold', suffix: '%' })}
+            {field({ k: 'trigger', label: 'Trigger HF' })}
+            {field({ k: 'target', label: 'Target HF' })}
+            {field({ k: 'allocation', label: 'Reserve', suffix: 'USDC' })}
+            {field({ k: 'maxPerExecution', label: 'Max / execution', suffix: 'USDC' })}
+            {field({ k: 'remainingDaily', label: 'Daily remaining', suffix: 'USDC' })}
+          </div>
+        </div>
+        <div className="card">{outputs}</div>
+      </div>
+    );
+  }
+
+  const scenarios = [-5, -10, -20, -30].map((d) => {
+    const r = compute({ ...parsed.inputs, price: (parsed.basePrice * BigInt(100 + d)) / 100n });
+    return { d, r };
+  });
+
+  return (
+    <div className="stack-lg">
+      <div className="grid-sim">
+        <div className="card stack">
+          <div className="card-header" style={{ marginBottom: 0 }}><div><div className="card-title">Scenario inputs</div><div className="card-sub">Nothing here sends a transaction.</div></div></div>
+          <div className="field">
+            <label className="field-label" htmlFor="sim-source">Start from</label>
+            <select id="sim-source" className="form-field" value={sourceId} onChange={(e) => {
+              const id = e.target.value; setSourceId(id);
+              const p = positions.find((x) => x.id === id);
+              setForm(p ? fromPosition(p, policies.find((q) => q.positionId === id && q.status === 'active')) : DEFAULTS);
+              setDrop(0); setCustomDrop('');
+            }}>
+              <option value="hypothetical">Hypothetical scenario</option>
+              {positions.filter((p) => p.supported).map((p) => <option key={p.id} value={p.id}>{p.collateral.symbol}/{p.debt.symbol} · {p.id} (demo)</option>)}
+            </select>
+          </div>
+          {presetRow}
+          <div className="grid-2" style={{ gap: 12 }}>
+            {field({ k: 'quantity', label: 'Collateral quantity' })}
+            {field({ k: 'basePrice', label: 'Current price', suffix: 'USD' })}
+            {field({ k: 'debt', label: 'Outstanding debt', suffix: 'USDC' })}
+            {field({ k: 'lt', label: 'Liquidation threshold', suffix: '%' })}
+          </div>
+          <hr className="divider" />
+          <div className="grid-2" style={{ gap: 12 }}>
+            {field({ k: 'trigger', label: 'Trigger HF', hint: 'Repay when HF ≤ this' })}
+            {field({ k: 'target', label: 'Target HF', hint: 'Repay up to this' })}
+            {field({ k: 'allocation', label: 'Reserve allocation', suffix: 'USDC' })}
+            {field({ k: 'maxPerExecution', label: 'Max per execution', suffix: 'USDC' })}
+            {field({ k: 'remainingDaily', label: 'Daily limit remaining', suffix: 'USDC' })}
+            {field({ k: 'cooldownLeft', label: 'Cooldown remaining', suffix: 'min', hint: '> 0 blocks execution' })}
+          </div>
+        </div>
+        <div className="stack">
+          <div className="card">{outputs}</div>
+          <div className="chart-panel">
+            <div className="card-header"><div><div className="card-title">HF versus collateral price</div><div className="card-sub">Estimated curve, before and after the allowed repayment</div></div></div>
+            <RiskCurve price={toNum(parsed.inputs.price)} quantity={toNum(parsed.inputs.quantity)} lt={toNum(parsed.inputs.lt)}
+              debt={toNum(parsed.inputs.debt)} postDebt={toNum(effPostDebt)} trigger={toNum(parsed.inputs.trigger)} target={toNum(parsed.inputs.target)} />
+          </div>
+        </div>
+      </div>
+      <div className="card">
+        <div className="card-header"><div><div className="card-title">Scenario comparison</div><div className="card-sub">Same policy, different price shocks. Cooldown not applied.</div></div></div>
+        <div className="data-table-wrapper">
+          <table className="data-table">
+            <thead><tr><th>Price change</th><th className="r">Price</th><th className="r">HF</th><th>Trigger</th><th className="r">Repay</th><th className="r">Post HF</th><th>Outcome</th></tr></thead>
+            <tbody>{scenarios.map(({ d, r }) => (
+              <tr key={d}>
+                <td className="mono">{d}%</td>
+                <td className="r mono">{fmtUsd((parsed.basePrice * BigInt(100 + d)) / 100n)}</td>
+                <td className="r mono">{fmtHf(r.hf)}</td>
+                <td>{r.triggered ? 'Hit' : '—'}</td>
+                <td className="r mono">{fmtAmt(r.actualRepay)}</td>
+                <td className="r mono">{fmtHf(r.postHF)}</td>
+                <td>{r.state === 'healthy' ? 'No action' : r.state === 'full' ? 'Target reached' : r.state === 'partial' ? 'Partial' : r.state === 'insufficient' ? 'Insufficient' : r.state === 'liquidatable' ? 'Liquidation risk' : 'No debt'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,138 @@
+/**
+ * ArcShield Risk Engine (Blueprint §4) — deterministic, integer fixed-point (WAD = 1e18).
+ * Single-collateral illustrative model; real adapters must follow the protocol's own risk math.
+ */
+import { formatUnits, parseUnits } from 'viem';
+
+export const WAD = 10n ** 18n;
+export const mulW = (a: bigint, b: bigint) => (a * b) / WAD;
+export const divW = (a: bigint, b: bigint) => (a * WAD) / b;
+const min = (...xs: bigint[]) => xs.reduce((m, x) => (x < m ? x : m));
+const max = (a: bigint, b: bigint) => (a > b ? a : b);
+
+/** Parse a user-typed decimal string to WAD. Returns null for empty/invalid/negative. */
+export function toWad(input: string | number): bigint | null {
+  const s = String(input).trim().replace(/,/g, '');
+  if (!/^\d*\.?\d+$|^\d+\.$/.test(s)) return null;
+  try {
+    return parseUnits(s.endsWith('.') ? s.slice(0, -1) : s, 18);
+  } catch {
+    return null;
+  }
+}
+export const w = (s: string | number) => toWad(s) ?? 0n;
+export const toNum = (x: bigint) => Number(formatUnits(x, 18)); // display/plotting only
+
+export interface RiskInputs {
+  quantity: bigint;        // collateral units
+  price: bigint;           // USD per unit
+  debt: bigint;            // USDC (assumed $1)
+  lt: bigint;              // liquidation threshold, fraction (0.8 = 0.8e18)
+  trigger: bigint;         // HF trigger
+  target: bigint;          // HF target
+  allocation: bigint;      // USDC allocated to the policy
+  maxPerExecution: bigint;
+  remainingDaily: bigint;
+}
+
+export type LimitReason = 'target' | 'debt' | 'allocation' | 'per-execution' | 'daily';
+export type ProtectionState =
+  | 'no-debt'
+  | 'healthy'
+  | 'full'           // triggered, target reachable within limits
+  | 'partial'        // triggered, limits clamp repay below target
+  | 'insufficient'   // triggered, nothing can be repaid
+  | 'liquidatable';  // HF already below 1.00
+
+export interface RiskResult {
+  collateralValue: bigint;
+  adjustedCollateral: bigint;
+  hf: bigint | null;
+  ltv: bigint | null;
+  triggered: boolean;
+  desiredRepay: bigint;
+  actualRepay: bigint;
+  limitedBy: LimitReason | null;
+  postDebt: bigint;
+  postHF: bigint | null;
+  liquidationPrice: bigint | null;
+  state: ProtectionState;
+}
+
+export function compute(i: RiskInputs): RiskResult {
+  const collateralValue = mulW(i.quantity, i.price);
+  const adjustedCollateral = mulW(collateralValue, i.lt);
+  const denomLiq = mulW(i.quantity, i.lt);
+  const liquidationPrice = i.debt > 0n && denomLiq > 0n ? divW(i.debt, denomLiq) : null;
+
+  if (i.debt === 0n) {
+    return { collateralValue, adjustedCollateral, hf: null, ltv: null, triggered: false, desiredRepay: 0n, actualRepay: 0n, limitedBy: null, postDebt: 0n, postHF: null, liquidationPrice, state: 'no-debt' };
+  }
+  const hf = divW(adjustedCollateral, i.debt);
+  const ltv = collateralValue > 0n ? divW(i.debt, collateralValue) : null;
+  const triggered = hf <= i.trigger;
+
+  let desiredRepay = 0n;
+  let actualRepay = 0n;
+  let limitedBy: LimitReason | null = null;
+  if (triggered && i.target > 0n) {
+    desiredRepay = max(0n, i.debt - divW(adjustedCollateral, i.target));
+    const caps: [bigint, LimitReason][] = [
+      [desiredRepay, 'target'],
+      [i.debt, 'debt'],
+      [i.allocation, 'allocation'],
+      [i.maxPerExecution, 'per-execution'],
+      [i.remainingDaily, 'daily'],
+    ];
+    actualRepay = min(...caps.map((c) => c[0]));
+    limitedBy = caps.find((c) => c[0] === actualRepay)![1];
+  }
+  const postDebt = i.debt - actualRepay;
+  const postHF = postDebt > 0n ? divW(adjustedCollateral, postDebt) : null;
+
+  let state: ProtectionState = 'healthy';
+  if (hf < WAD) state = 'liquidatable';
+  else if (triggered) state = actualRepay === 0n ? 'insufficient' : limitedBy === 'target' || limitedBy === 'debt' ? 'full' : 'partial';
+
+  return { collateralValue, adjustedCollateral, hf, ltv, triggered, desiredRepay, actualRepay, limitedBy, postDebt, postHF, liquidationPrice, state };
+}
+
+/** HF for an arbitrary price (plotting). */
+export function hfAtPrice(i: Pick<RiskInputs, 'quantity' | 'lt' | 'debt'>, price: bigint): bigint | null {
+  if (i.debt === 0n) return null;
+  return divW(mulW(mulW(i.quantity, price), i.lt), i.debt);
+}
+
+export interface PolicyLimits { trigger: bigint; target: bigint; maxPerExecution: bigint; dailyLimit: bigint; allocation: bigint; freeReserve: bigint; }
+export function validatePolicy(p: PolicyLimits): Partial<Record<keyof PolicyLimits, string>> {
+  const e: Partial<Record<keyof PolicyLimits, string>> = {};
+  if (p.trigger <= WAD) e.trigger = 'Trigger must be above 1.00 — at 1.00 the position is already liquidatable.';
+  if (p.target <= p.trigger) e.target = 'Target must be higher than the trigger.';
+  if (p.target > 5n * WAD) e.target = 'Target above 5.00 is outside the supported range.';
+  if (p.maxPerExecution <= 0n) e.maxPerExecution = 'Must be greater than 0.';
+  if (p.dailyLimit <= 0n) e.dailyLimit = 'Must be greater than 0.';
+  else if (p.dailyLimit < p.maxPerExecution) e.dailyLimit = 'Daily limit cannot be lower than the per-execution limit.';
+  if (p.allocation <= 0n) e.allocation = 'Allocate at least some USDC.';
+  else if (p.allocation > p.freeReserve) e.allocation = 'Exceeds free reserve balance — funds cannot be double-allocated.';
+  return e;
+}
+
+/* ---------- formatting ---------- */
+function fmtFixed(x: bigint, dp: number) {
+  const n = toNum(x);
+  return n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+}
+export const fmtUsd = (x: bigint, dp = 0) => `$${fmtFixed(x, dp)}`;
+export const fmtUsdc = (x: bigint, dp = 0) => `${fmtFixed(x, dp)} USDC`;
+export const fmtAmt = (x: bigint, dp = 0) => fmtFixed(x, dp);
+export const fmtHf = (x: bigint | null) => (x === null ? '∞' : toNum(x) >= 100 ? '>99' : fmtFixed(x, 2));
+export const fmtPct = (x: bigint | null, dp = 1) => (x === null ? '—' : `${fmtFixed(x * 100n, dp)}%`);
+
+export type RiskTier = 'safe' | 'watch' | 'risk' | 'critical' | 'none';
+export function riskTier(hf: bigint | null, trigger = w('1.3')): RiskTier {
+  if (hf === null) return 'none';
+  if (hf < w('1.05')) return 'critical';
+  if (hf <= trigger) return 'risk';
+  if (hf <= trigger + w('0.2')) return 'watch';
+  return 'safe';
+}
