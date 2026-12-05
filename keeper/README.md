@@ -44,6 +44,8 @@ The keeper is a background worker: it needs no domain and no open port, only the
 
 Deploy from the CLI (from `keeper/`, a linked Railway project): `railway up --detach`.
 
+**Pushes to `main` also deploy the keeper**: the Railway service is connected to this repository. A push that changes `keeper/` ships to the testnet keeper, so check `railway logs` for `round failed` after every push.
+
 **Render** ([render.com](https://render.com))
 1. New → Background Worker → connect this repository.
 2. Root Directory: `keeper`; Runtime: Docker (or Node with build `npm ci` and start `node keeper.mjs`).
