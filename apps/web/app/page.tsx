@@ -4,13 +4,7 @@ import { AnnotationList, HeroArt, HeroStrip, SiteFooter, SiteNav } from '@/compo
 import { PolicyLab, ReserveFlow, RiskStudy } from '@/components/landing-sections';
 import { LuminousCore } from '@/components/luminous-core';
 import { TokenIcon } from '@/components/ui';
-
-const SECURITY: [string, string][] = [
-  ['AUTHORIZATION', 'The keeper triggers. It cannot choose amount or recipient.'],
-  ['SPENDING_LIMITS', 'Per-execution, daily, cooldown and expiry — enforced on-chain.'],
-  ['ORACLE_VALIDATION', 'Stale or invalid prices revert the call.'],
-  ['REVOCABLE', 'Pause, edit or revoke at any time.'],
-];
+import { AppTour, BuildStatus, SecurityActors } from '@/components/landing-app';
 
 function Index({ n, label, title, lead }: { n: string; label: string; title: React.ReactNode; lead?: React.ReactNode }) {
   return (
@@ -41,7 +35,8 @@ export default function Landing() {
                   </h1>
                   <p className="hero-sub">Autonomous loan protection on Arc, powered by programmable risk policies and USDC or EURC reserves.</p>
                   <div className="hero-actions">
-                    <a href="#product" className="luminous-button">Explore protection</a>
+                    <Link href="/dashboard" className="luminous-button">Launch app</Link>
+                    <a href="#system" className="text-link">How it works ↓</a>
                   </div>
                 </div>
               </div>
@@ -105,10 +100,18 @@ export default function Landing() {
           </div>
         </section>
 
+        {/* ---------- 05 THE APP ---------- */}
+        <section className="ed-section technical-canvas" id="app">
+          <div className="landing-container">
+            <Index n="05" label="The app" title="Nine screens. One loan, fully watched." />
+            <AppTour />
+          </div>
+        </section>
+
         {/* ---------- 06 THE EVIDENCE ---------- */}
         <section className="ed-section" id="evidence">
           <div className="landing-container">
-            <Index n="05" label="The evidence" title="Every execution leaves a receipt." lead="Arc finality is deterministic: once the block commits, the receipt is final." />
+            <Index n="06" label="The evidence" title="Every execution leaves a receipt." lead="Arc finality is deterministic: once the block commits, the receipt is final." />
             <div className="evidence">
               <div className="state">
                 <div className="between"><span className="label">Before</span><span className="pair-icons"><TokenIcon symbol="cirBTC" size={30} /><TokenIcon symbol="USDC" size={30} /></span></div>
@@ -133,36 +136,32 @@ export default function Landing() {
         {/* ---------- 07 THE SECURITY ---------- */}
         <section className="ed-section technical-canvas" id="security">
           <div className="landing-container">
-            <Index n="06" label="The security" title="Bounded by design." />
-            <div className="sec-grid">
-              {SECURITY.map(([code, t], i) => (
-                <div key={code}>
-                  <span className="n">06.{i + 1}</span>
-                  <h3>{t}</h3>
-                </div>
-              ))}
-            </div>
+            <Index n="07" label="The security" title="Bounded by design." lead="Four roles. Each one can do exactly one job." />
+            <SecurityActors />
           </div>
         </section>
 
-        {/* ---------- 08 ACCESS ---------- */}
+        {/* ---------- 08 STATUS ---------- */}
+        <section className="ed-section" id="status">
+          <div className="landing-container">
+            <Index n="08" label="Status" title="Where it stands." lead="What runs today, what comes next, and what is only planned." />
+            <BuildStatus />
+          </div>
+        </section>
+
+        {/* ---------- 09 ACCESS ---------- */}
         <section className="access" id="access">
           <LuminousCore variant="access" />
           <div className="access-copy">
-            <span className="technical-label">07 / Access the system</span>
+            <span className="technical-label">09 / Access the system</span>
             <h2 className="editorial-heading">Hold the line.</h2>
             <div className="hero-actions" style={{ marginTop: 0, justifyContent: 'center' }}>
               <Link href="/dashboard" className="luminous-button">Launch app</Link>
+              <Link href="/simulator" className="text-link">Open the simulator →</Link>
             </div>
           </div>
         </section>
 
-        <div className="landing-container" style={{ paddingBlock: 40 }}>
-          <div className="disclosure" id="risk">
-            <span className="technical-label">Risk disclosure</span>
-            <p>Testnet-first design. Hedgora contracts are not audited and not deployed on Arc Mainnet or Testnet. Protection can fail and liquidation may still occur. Not financial advice. <Link className="link" href="/docs#faq">Details →</Link></p>
-          </div>
-        </div>
       </main>
       <SiteFooter />
     </div>

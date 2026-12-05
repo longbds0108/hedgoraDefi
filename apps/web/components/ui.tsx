@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IAlert, IClose, IInfo } from './icons';
 import { fmtHf, riskTier, type RiskTier } from '@/lib/risk';
-import type { PolicyStatus } from '@/lib/demo';
+import type { PolicyStatus } from '@/lib/types';
 import type { IntegrationStatus } from '@/lib/chain';
 
 const GLYPH: Record<string, string> = { cirBTC: '₿', WETH: 'Ξ', USDC: '$', EURC: '€', TBD: '?', BUIDL: 'B' };
@@ -74,7 +74,6 @@ const ISTAT: Record<IntegrationStatus, { cls: string; label: string }> = {
 export function IntegrationBadge({ status }: { status: IntegrationStatus }) {
   return <span className={`badge ${ISTAT[status].cls}`}>{ISTAT[status].label}</span>;
 }
-export const DemoTag = ({ children = 'Demo data' }: { children?: ReactNode }) => <span className="badge badge-demo">{children}</span>;
 
 export function Metric({ label, value, foot, icon, tag }: { label: string; value: ReactNode; foot?: ReactNode; icon?: ReactNode; tag?: ReactNode }) {
   return (

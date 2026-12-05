@@ -2,9 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { erc20Abi, type Address } from 'viem';
-import { NETWORKS, networkByChainId, type ArcNetwork, type NetworkId, type Stable } from './chain';
+import { NETWORKS, networkByChainId, type ArcNetwork, type NetworkId } from './chain';
 import { publicClient, setSelectedNetwork, useSelectedNetwork } from './network';
-import { demoActivity, demoPolicies, demoPositions, demoReserves, type ActivityEvent, type Policy, type Position, type ReserveLedger } from './demo';
 
 type Eip1193 = {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
@@ -13,7 +12,7 @@ type Eip1193 = {
 };
 declare global { interface Window { ethereum?: Eip1193 } }
 
-export type DataSource = 'demo' | 'disconnected' | 'wrong-network' | 'live';
+export type DataSource = 'disconnected' | 'wrong-network' | 'live';
 export type ReadStatus = 'idle' | 'loading' | 'ok' | 'error';
 
 interface LiveReads {
@@ -29,8 +28,6 @@ interface LiveReads {
 interface AppState {
   theme: 'dark' | 'light';
   toggleTheme: () => void;
-  demo: boolean;
-  setDemo: (v: boolean) => void;
   source: DataSource;
   /** Network selected in Hedgora (Mainnet or Testnet). */
   network: NetworkId;
@@ -48,14 +45,6 @@ interface AppState {
   switchNetwork: () => Promise<void>;
   live: LiveReads;
   refresh: () => void;
-  // demo-only mutable state (never written to chain)
-  positions: Position[];
-  policies: Policy[];
-  setPolicies: (fn: (p: Policy[]) => Policy[]) => void;
-  reserves: Record<Stable, ReserveLedger>;
-  setReserve: (asset: Stable, fn: (r: ReserveLedger) => ReserveLedger) => void;
-  activity: ActivityEvent[];
-  pushActivity: (e: ActivityEvent) => void;
   explorer: string;
 }
 
@@ -69,7 +58,6 @@ export const useApp = () => {
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [demo, setDemoState] = useState(false);
   const network = useSelectedNetwork();
   const net = NETWORKS[network];
   const [hasProvider, setHasProvider] = useState(false);
@@ -78,15 +66,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [connecting, setConnecting] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [live, setLive] = useState<LiveReads>({ status: 'idle', usdc: null, eurc: null, gas: null, block: null, at: null });
-  const [policies, setPoliciesState] = useState<Policy[]>(demoPolicies);
-  const [reserves, setReservesState] = useState(demoReserves);
-  const [activity, setActivity] = useState<ActivityEvent[]>(demoActivity);
   const reqId = useRef(0);
 
   useEffect(() => {
     const t = (localStorage.getItem('hedgora:theme') as 'dark' | 'light') || 'dark';
     setTheme(t);
-    setDemoState(localStorage.getItem('hedgora:demo') === '1');
+    localStorage.removeItem('hedgora:demo'); // demo mode was removed; drop the old flag
     setHasProvider(typeof window !== 'undefined' && !!window.ethereum);
   }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
@@ -94,7 +79,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const toggleTheme = useCallback(() => {
     setTheme((t) => { const n = t === 'dark' ? 'light' : 'dark'; localStorage.setItem('hedgora:theme', n); return n; });
   }, []);
-  const setDemo = useCallback((v: boolean) => { localStorage.setItem('hedgora:demo', v ? '1' : '0'); setDemoState(v); }, []);
 
   // Wallet events
   useEffect(() => {
@@ -154,7 +138,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [net]);
 
-  const source: DataSource = demo ? 'demo' : !address ? 'disconnected' : chainId !== net.chainId ? 'wrong-network' : 'live';
+  const source: DataSource = !address ? 'disconnected' : chainId !== net.chainId ? 'wrong-network' : 'live';
   const walletNetwork = networkByChainId(chainId);
   const setNetwork = useCallback((id: NetworkId) => setSelectedNetwork(id), []);
 
@@ -192,13 +176,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [source, refresh]);
 
   const value = useMemo<AppState>(() => ({
-    theme, toggleTheme, demo, setDemo, source, network, net, setNetwork, walletNetwork, hasProvider, address, chainId, connecting, walletError,
+    theme, toggleTheme, source, network, net, setNetwork, walletNetwork, hasProvider, address, chainId, connecting, walletError,
     connect, disconnect, switchNetwork, live, refresh,
-    positions: demoPositions, policies, setPolicies: (fn) => setPoliciesState(fn),
-    reserves, setReserve: (asset, fn) => setReservesState((r) => ({ ...r, [asset]: fn(r[asset]) })),
-    activity, pushActivity: (e) => setActivity((a) => [e, ...a]),
     explorer: net.explorer,
-  }), [theme, toggleTheme, demo, setDemo, source, network, net, setNetwork, walletNetwork, hasProvider, address, chainId, connecting, walletError, connect, disconnect, switchNetwork, live, refresh, policies, reserves, activity]);
+  }), [theme, toggleTheme, source, network, net, setNetwork, walletNetwork, hasProvider, address, chainId, connecting, walletError, connect, disconnect, switchNetwork, live, refresh]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

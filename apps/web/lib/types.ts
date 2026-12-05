@@ -1,0 +1,38 @@
+/**
+ * Domain types shared by the risk engine, simulator and (once contracts are deployed) live reads.
+ * There is no sample data in this app: positions, policies and reserves come from chain reads only.
+ */
+import type { Stable } from './chain';
+
+export type PolicyStatus = 'active' | 'paused' | 'expired' | 'revoked';
+
+export interface Position {
+  id: string;
+  protocol: string;
+  adapter: 'aave-v4' | 'morpho' | 'mock';
+  /** Oracle price of one collateral unit, quoted in the debt asset (USD for USDC debt, EUR for EURC debt). */
+  collateral: { symbol: string; color: string; quantity: bigint; price: bigint };
+  debt: { symbol: Stable; color: string; amount: bigint };
+  lt: bigint;
+  supported: boolean;
+  unsupportedReason?: string;
+  updatedBlock: string;
+}
+
+export interface Policy {
+  id: number;
+  positionId: string;
+  status: PolicyStatus;
+  version: number;
+  trigger: bigint;
+  target: bigint;
+  maxPerExecution: bigint;
+  dailyLimit: bigint;
+  spentToday: bigint;
+  cooldownMin: number;
+  expiry: string;
+  allocation: bigint;       // currently allocated (remaining)
+  lastExecution?: string;
+}
+
+export interface ReserveLedger { totalDeposited: bigint; totalWithdrawn: bigint; usedForRepayments: bigint }

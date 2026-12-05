@@ -1,29 +1,31 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useApp } from '@/lib/app-state';
 import { explorerAddress, notDeployedReason } from '@/lib/chain';
 import { fmtAmt } from '@/lib/risk';
-import { EmptyState, Kv, Modal, Notice } from './ui';
-import { IAlert, ICheck, IFlask, ILayers, IRefresh, IWallet } from './icons';
+import { EmptyState, Kv, Notice } from './ui';
+import { IAlert, ILayers, IRefresh, IWallet } from './icons';
 
 /**
- * Decides what a page may show. Demo → children (labelled). Live → `live` slot or the honest
- * "not deployed" state. Never substitutes demo numbers for live data.
+ * Decides what a page may show: wallet connect, network mismatch, or the honest live state.
+ * There is no sample data: when nothing can be read from chain, the page says so.
  */
-export function SourceGate({ children, live, what = 'your positions' }: { children: ReactNode; live?: ReactNode; what?: string }) {
-  const { source, connect, connecting, hasProvider, switchNetwork, setDemo, net, walletNetwork, setNetwork } = useApp();
-  if (source === 'demo') return <>{children}</>;
+export function SourceGate({ live, what = 'your positions' }: { live?: ReactNode; what?: string }) {
+  const { source, connect, connecting, hasProvider, switchNetwork, net, walletNetwork, setNetwork } = useApp();
   if (source === 'disconnected') {
     return (
-      <div className="card">
-        <EmptyState icon={<IWallet />} title="Connect a wallet"
-          body={<>Connect a wallet on {net.label} to load {what}. No balances are shown until real on-chain data is read.{!hasProvider && <><br />No browser wallet was detected.</>}</>}
-          action={<>
-            <button className="btn btn-primary" onClick={connect} disabled={connecting}>{connecting ? 'Connecting…' : 'Connect wallet'}</button>
-            <button className="btn btn-secondary" onClick={() => setDemo(true)}>Explore with demo data</button>
-          </>} />
+      <div className="grid-2-1">
+        <div className="card">
+          <EmptyState icon={<IWallet />} title="Connect a wallet"
+            body={<>Connect a wallet on {net.label} to load {what}. Nothing is shown until real on-chain data is read.{!hasProvider && <><br />No browser wallet was detected.</>}</>}
+            action={<>
+              <button className="btn btn-primary" onClick={connect} disabled={connecting}>{connecting ? 'Connecting…' : 'Connect wallet'}</button>
+              <Link className="btn btn-secondary" href="/simulator">Open simulator</Link>
+            </>} />
+        </div>
+        <DeploymentCard />
       </div>
     );
   }
@@ -37,12 +39,27 @@ export function SourceGate({ children, live, what = 'your positions' }: { childr
           action={<>
             <button className="btn btn-primary" onClick={switchNetwork}>Switch wallet to {net.label}</button>
             {walletNetwork && <button className="btn btn-secondary" onClick={() => setNetwork(walletNetwork.id)}>Use {walletNetwork.label} in Hedgora</button>}
-            <button className="btn btn-ghost" onClick={() => setDemo(true)}>Explore demo</button>
           </>} />
       </div>
     );
   }
   return <>{live ?? <NotDeployed what={what} />}</>;
+}
+
+/** Where Hedgora's own contracts stand on the selected network. */
+function DeploymentCard() {
+  const { net } = useApp();
+  return (
+    <div className="card stack-sm" style={{ alignSelf: 'start' }}>
+      <div className="card-title">Hedgora on {net.label}</div>
+      <Kv items={[
+        ['Protection Manager', net.deployment.protectionManager ? 'Configured' : 'Not deployed'],
+        ['Reserve Vault', net.deployment.reserveVault ? 'Configured' : 'Not deployed'],
+        ['Keeper', 'Not running'],
+      ]} />
+      <p className="tiny muted">{net.deployed ? 'Addresses are configured; reads appear once your wallet is connected.' : notDeployedReason(net)}</p>
+    </div>
+  );
 }
 
 export function LiveWalletCard() {
@@ -78,87 +95,21 @@ export function LiveWalletCard() {
 }
 
 export function NotDeployed({ what }: { what: string }) {
-  const { setDemo, net } = useApp();
+  const { net } = useApp();
   return (
     <div className="grid-2-1">
       <div className="card">
-        <EmptyState icon={<ILayers />} title="No Hedgora deployment found"
-          body={<>{notDeployedReason(net)} Without a verified Protection Manager, Reserve Vault and lending adapter, {what} cannot be read. Nothing is shown in their place.</>}
-          action={<><button className="btn btn-primary" onClick={() => setDemo(true)}>Explore with demo data</button><Link className="btn btn-secondary" href="/simulator">Open simulator</Link></>} />
+        {net.deployed ? (
+          <EmptyState icon={<ILayers />} title={`Reading ${what} is not built yet`}
+            body={<>Hedgora addresses are configured for {net.label}, but this screen does not read them yet. Nothing is shown in their place.</>}
+            action={<Link className="btn btn-secondary" href="/simulator">Open simulator</Link>} />
+        ) : (
+          <EmptyState icon={<ILayers />} title="No Hedgora deployment found"
+            body={<>{notDeployedReason(net)} Without a verified Protection Manager, Reserve Vault and lending adapter, {what} cannot be read. Nothing is shown in their place.</>}
+            action={<Link className="btn btn-secondary" href="/simulator">Open simulator</Link>} />
+        )}
       </div>
       <LiveWalletCard />
     </div>
   );
 }
-
-/* ---------- Transaction lifecycle (Blueprint §6) ---------- */
-export type TxStepKey = 'approve' | 'validate' | 'simulate' | 'sign' | 'submit' | 'confirm';
-const LABELS: Record<TxStepKey, string> = {
-  approve: 'Approve exact token allowance', validate: 'Validate inputs & chain', simulate: 'Simulate contract call',
-  sign: 'Awaiting wallet signature', submit: 'Submitted, waiting for receipt', confirm: 'Confirmed',
-};
-
-export function TxFlowModal({ open, onClose, title, call, needsApproval, onDemoDone }: {
-  open: boolean; onClose: () => void; title: string; call: [string, ReactNode][]; needsApproval?: boolean; onDemoDone: () => void;
-}) {
-  const { source, net } = useApp();
-  const steps: TxStepKey[] = [...(needsApproval ? ['approve' as const] : []), 'validate', 'simulate', 'sign', 'submit', 'confirm'];
-  const [i, setI] = useState(-1);
-  const [done, setDone] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => { if (open) { setI(-1); setDone(false); } return () => clearTimeout(timer.current); }, [open]);
-  const isDemo = source === 'demo';
-  const blocked = !isDemo && !net.deployed;
-
-  const run = () => {
-    if (!isDemo) return;
-    let k = 0; setI(0);
-    const next = () => {
-      k += 1;
-      if (k >= steps.length) { setDone(true); onDemoDone(); return; }
-      setI(k); timer.current = setTimeout(next, 520);
-    };
-    timer.current = setTimeout(next, 520);
-  };
-
-  const stateOf = (idx: number) => {
-    if (blocked) return steps[idx] === 'validate' ? 'done' : steps[idx] === 'simulate' ? 'blocked' : 'todo';
-    if (done || idx < i) return 'done';
-    if (idx === i) return 'active';
-    return 'todo';
-  };
-
-  return (
-    <Modal open={open} onClose={onClose} title={title} footer={
-      done ? <button className="btn btn-primary" onClick={onClose}>Close</button> : <>
-        <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        {blocked ? <button className="btn btn-primary" disabled aria-describedby="tx-blocked">Sign transaction</button>
-          : <button className="btn btn-primary" onClick={run} disabled={i >= 0}>{isDemo ? 'Run demo flow' : 'Sign transaction'}</button>}
-      </>}>
-      <div className="stack-sm">
-        <span className="tiny muted">Contract call preview</span>
-        <Kv items={call} />
-      </div>
-      <ol className="tx-steps" aria-label="Transaction progress">
-        {steps.map((s, idx) => {
-          const st = stateOf(idx);
-          const label = !isDemo ? LABELS[s] : s === 'confirm' ? 'Demo record created (not on-chain)' : s === 'sign' ? 'Signature (simulated in demo)' : s === 'submit' ? 'Broadcast (skipped in demo)' : s === 'approve' ? 'Approve exact allowance (simulated)' : LABELS[s];
-          return (
-            <li key={s} data-state={st}>
-              <span className="bullet">{st === 'done' ? <ICheck size={12} /> : st === 'blocked' ? '!' : idx + 1}</span>
-              <span>{label}</span>
-              <span className="tiny muted">{st === 'active' ? '…' : ''}</span>
-            </li>
-          );
-        })}
-      </ol>
-      <div aria-live="polite">
-        {blocked && <span id="tx-blocked"><Notice tone="warning" title="Simulation blocked">{notDeployedReason(net)}</Notice></span>}
-        {isDemo && !done && <Notice tone="neutral" title="Demo mode">Steps are simulated locally. No wallet prompt appears and no transaction is broadcast.</Notice>}
-        {isDemo && done && <Notice tone="info" title="Demo complete">Recorded in this browser session only. It has no transaction hash and nothing changed on-chain.</Notice>}
-      </div>
-    </Modal>
-  );
-}
-
-export function ComingSoonIcon() { return <IFlask />; }

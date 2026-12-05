@@ -11,7 +11,7 @@ const TABS = ['General', 'Wallet & Network', 'Security', 'Notifications', 'Devel
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]>('General');
-  const { theme, toggleTheme, demo, setDemo, address, chainId, switchNetwork, source, net, network, setNetwork, walletNetwork } = useApp();
+  const { theme, toggleTheme, address, chainId, switchNetwork, source, net, network, setNetwork, walletNetwork } = useApp();
   const [tz, setTz] = useState('utc');
   useEffect(() => { setTz(localStorage.getItem('hedgora:tz') || 'utc'); }, []);
 
@@ -25,7 +25,6 @@ export default function SettingsPage() {
       {tab === 'General' && (
         <div className="card stack" role="tabpanel" style={{ maxWidth: 760 }}>
           <Row title="Dark theme" desc="Switch between dark and light semantic themes."><Switch checked={theme === 'dark'} onChange={toggleTheme} label="Dark theme" /></Row>
-          <Row title="Demo mode" desc="Show clearly labelled simulated data from the blueprint example. Never mixed with live data."><Switch checked={demo} onChange={setDemo} label="Demo mode" /></Row>
           <Row title="Language" desc="Only English is available at the moment.">
             <select aria-label="Language" className="form-field" style={{ width: 180 }} value="en" disabled><option value="en">English</option></select>
           </Row>

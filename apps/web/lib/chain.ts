@@ -100,9 +100,9 @@ export const notDeployedReason = (net: ArcNetwork) =>
 
 export type IntegrationStatus = 'live' | 'testnet' | 'planned' | 'unknown';
 export const ECOSYSTEM: { name: string; role: string; status: IntegrationStatus; note: string; logo: string; desc: string }[] = [
-  { name: 'Arc Network', role: 'Settlement network', status: 'live', note: 'Mainnet 5042 · Testnet 5042002 verified', logo: '/eco/arc.png', desc: 'USDC as gas, ~0.5 s blocks, sub-second deterministic finality.' },
-  { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: 'ABI & markets not yet verified', logo: '/eco/aave.png', desc: 'Loan, collateral and health factor data; debt repayment.' },
-  { name: 'Chainlink', role: 'Oracle', status: 'unknown', note: 'Listed by Arc docs; feeds unverified', logo: '/eco/chainlink.png', desc: 'Price data. Listed oracle provider on Arc; feeds not yet verified.' },
-  { name: 'Circle USDC', role: 'Reserve & gas asset', status: 'live', note: 'USDC & EURC read on both networks', logo: '/eco/usdc.png', desc: 'USDC and EURC: borrowed asset, reserve liquidity and repayment.' },
+  { name: 'Arc Network', role: 'Settlement network', status: 'live', note: 'Mainnet 5042 · Testnet 5042002 verified', logo: '/eco/arc.png', desc: 'USDC as gas, ~0.5 s blocks and deterministic finality.' },
+  { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: 'ABI & markets unverified', logo: '/eco/aave.png', desc: 'Loan, collateral and health factor data; repays debt.' },
+  { name: 'Chainlink', role: 'Oracle', status: 'unknown', note: 'Arc-listed · feeds unverified', logo: '/eco/chainlink.png', desc: 'Price data behind health factors and triggers.' },
+  { name: 'Circle USDC', role: 'Reserve & gas asset', status: 'live', note: 'Read on both networks', logo: '/eco/usdc.png', desc: 'USDC and EURC for debt, reserves and repayment.' },
   { name: 'Morpho', role: 'Lending adapter', status: 'planned', note: 'Separate risk model', logo: '/eco/morpho.png', desc: 'Extends protection to more lending markets.' },
 ];

@@ -1,5 +1,5 @@
 import { compute, w, type RiskResult } from './risk';
-import type { Policy, Position } from './demo';
+import type { Policy, Position, ReserveLedger } from './types';
 
 export interface PositionView { p: Position; policy?: Policy; r: RiskResult }
 
@@ -20,7 +20,7 @@ export function policiesIn(asset: string, policies: Policy[], positions: Positio
   return policies.filter((p) => positions.find((x) => x.id === p.positionId)?.debt.symbol === asset);
 }
 
-export function reserveSummary(reserve: { totalDeposited: bigint; totalWithdrawn: bigint; usedForRepayments: bigint }, policies: Policy[]) {
+export function reserveSummary(reserve: ReserveLedger, policies: Policy[]) {
   const current = reserve.totalDeposited - reserve.totalWithdrawn - reserve.usedForRepayments;
   const allocated = policies.filter((p) => p.status === 'active' || p.status === 'paused').reduce((s, p) => s + p.allocation, 0n);
   return { current, allocated, free: current - allocated };

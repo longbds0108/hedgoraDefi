@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: 'Documentation — Hedgora', descript
 const FAQ: [string, string][] = [
   ['Does Hedgora guarantee my position will not be liquidated?', 'No. Hedgora reduces debt from your reserve when your policy conditions are met, but prices can move faster than a keeper can act, oracles or keepers can fail, your reserve can run out, and transactions can fail or be delayed. Treat it as a risk-reduction tool, not insurance.'],
   ['What happens if my reserve is not enough?', 'The contract repays the smaller of what the target requires and what your limits allow. That is shown as partial protection: your health factor improves but may not reach the target. If nothing is available, the execution is skipped and flagged as insufficient reserve.'],
-  ['Which markets are supported?', 'The testnet MVP uses a clearly labelled mock lending market. Aave V4 and Morpho are planned and will be enabled only after their ABIs, position models and markets are verified. USDC- and EURC-denominated debt can be protected, each from a reserve in the same currency. Other debt assets are not supported.'],
+  ['Which markets are supported?', 'None yet: no Hedgora contracts are deployed. The planned testnet MVP uses a clearly labelled mock lending contract. Aave V4 and Morpho are planned and will be enabled only after their ABIs, position models and markets are verified. USDC- and EURC-denominated debt can be protected, each from a reserve in the same currency. Other debt assets are not supported.'],
   ['What if the keeper, oracle or RPC goes down?', 'No keeper, no execution. The app reports monitoring status separately from policy status, so an active policy is never presented as being watched when it is not. Stale oracle data makes the contract refuse to execute.'],
 ];
 
@@ -127,11 +127,11 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
               <div><dt>Contracts</dt><dd className="t-warning">not deployed</dd></div>
               <div><dt>Keeper</dt><dd className="t-warning">not running</dd></div>
               <div><dt>Audit</dt><dd className="t-warning">none</dd></div>
-              <div><dt>EURC reserve & EURC debt</dt><dd>in the app and demo · same-asset repay · contracts not deployed</dd></div>
+              <div><dt>EURC reserve & EURC debt</dt><dd>modelled in the app · same-asset repay · contracts not deployed</dd></div>
               <div><dt>CCTP · Gateway · StableFX</dt><dd>researched, not integrated</dd></div>
               <div><dt>Aave V4 · Morpho adapters</dt><dd>planned, unverified</dd></div>
             </dl>
-            <p>Demo mode in the app uses the blueprint example and is labelled everywhere it appears. <Link className="link" href="/dashboard">Open the app →</Link></p>
+            <p>The app shows only real on-chain reads. Until contracts are deployed, screens say so instead of showing sample data. <Link className="link" href="/dashboard">Open the app →</Link></p>
           </section>
           <section id="architecture">
             <span className="technical-label">09 / Architecture</span>

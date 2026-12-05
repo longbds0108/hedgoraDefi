@@ -4,7 +4,7 @@ import { useDeferredValue, useMemo, useState } from 'react';
 import { compute, fmtAmt, fmtHf, fmtPct, fmtUsd, toNum, toWad, w, type LimitReason, type RiskInputs } from '@/lib/risk';
 import { RiskCurve } from './charts';
 import { Notice } from './ui';
-import type { Position, Policy } from '@/lib/demo';
+import type { Position, Policy } from '@/lib/types';
 
 type Form = Record<'quantity' | 'basePrice' | 'debt' | 'lt' | 'trigger' | 'target' | 'allocation' | 'maxPerExecution' | 'remainingDaily' | 'cooldownLeft', string>;
 
@@ -110,7 +110,7 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [] 
     <div className="stack">
       <div className="between">
         <span className={`badge ${stateLabel.cls}`} role="status" aria-live="polite">{stateLabel.t}</span>
-        <span className="badge badge-demo">Estimate</span>
+        <span className="badge badge-estimate">Estimate</span>
       </div>
       <div className="grid-2" style={{ gap: 12 }}>
         <div className="inset"><div className="label">Before · HF at scenario</div><div className="ed-num" style={{ margin: '8px 0 4px' }}>{hasErr ? '—' : fmtHf(res.hf)}</div><div className="tiny muted mono">now {fmtHf(base.hf)}</div></div>
@@ -172,7 +172,7 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [] 
               setDrop(0); setCustomDrop('');
             }}>
               <option value="hypothetical">Hypothetical scenario</option>
-              {positions.filter((p) => p.supported).map((p) => <option key={p.id} value={p.id}>{p.collateral.symbol}/{p.debt.symbol} · {p.id} (demo)</option>)}
+              {positions.filter((p) => p.supported).map((p) => <option key={p.id} value={p.id}>{p.collateral.symbol}/{p.debt.symbol} · {p.protocol}</option>)}
             </select>
           </div>
           {presetRow}

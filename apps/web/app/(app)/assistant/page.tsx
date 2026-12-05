@@ -1,21 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
 import { PageHeader } from '@/components/app-shell';
-import { HfValue, Kv, Notice, Pair } from '@/components/ui';
+import { Notice } from '@/components/ui';
 import { ISend, ISpark } from '@/components/icons';
 import { useApp } from '@/lib/app-state';
-import { viewPosition } from '@/lib/derive';
-import { fmtAmt, fmtHf, fmtUsd } from '@/lib/risk';
 
 const PROMPTS = ['Explain my health factor', 'Simulate a 20% BTC decline', 'Estimate the reserve I need', 'Draft a protection policy', 'Explain a failed transaction'];
 
 export default function AssistantPage() {
-  const { source, positions, policies } = useApp();
-  const views = source === 'demo' ? positions.filter((p) => p.supported).map((p) => viewPosition(p, policies)) : [];
-  const [ctx, setCtx] = useState(0);
-  const v = views[ctx];
+  const { source, net } = useApp();
 
   return (
     <div className="page-container">
@@ -29,7 +23,7 @@ export default function AssistantPage() {
         <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 520 }} aria-label="Chat">
           <div className="between"><div className="row"><ISpark className="t-primary" /><span className="card-title">Assistant</span></div><span className="badge"><span className="status-dot is-idle" />Unavailable</span></div>
           <Notice tone="warning" title="Assistant backend is not connected">
-            No model service is configured for this deployment, so we do not show answers that look like AI output. Deterministic calculations are available now in the <Link className="link" href="/simulator">Risk simulator</Link>, and policies can be drafted in the <Link className="link" href="/protection">Protection wizard</Link>.
+            No model service is configured for this deployment, so we do not show answers that look like AI output. Deterministic calculations are available now in the <Link className="link" href="/simulator">Risk simulator</Link>, and policy creation opens in <Link className="link" href="/protection">Protection</Link> once contracts are deployed.
           </Notice>
           <div style={{ flex: 1, display: 'grid', placeItems: 'center' }}>
             <div className="stack" style={{ justifyItems: 'center', textAlign: 'center', maxWidth: 460 }}>
@@ -51,19 +45,8 @@ export default function AssistantPage() {
 
         <aside className="card stack chat-context" aria-label="Position context">
           <div className="card-title">Context</div>
-          {v ? <>
-            {views.length > 1 && (
-              <select aria-label="Context position" className="form-field" value={ctx} onChange={(e) => setCtx(Number(e.target.value))}>
-                {views.map((x, i) => <option key={x.p.id} value={i}>{x.p.collateral.symbol}/{x.p.debt.symbol} · {x.p.id}</option>)}
-              </select>
-            )}
-            <Pair c={v.p.collateral} d={v.p.debt} sub={`${v.p.protocol} · demo`} />
-            <Kv items={[
-              ['Health factor', <HfValue key="h" hf={v.r.hf} trigger={v.policy?.trigger} />], ['Collateral', fmtUsd(v.r.collateralValue)],
-              ['Debt', `${fmtAmt(v.p.debt.amount)} ${v.p.debt.symbol}`], ['Policy', v.policy ? `#${v.policy.id} · ${fmtHf(v.policy.trigger)} → ${fmtHf(v.policy.target)}` : 'None'],
-            ]} />
-            <p className="tiny muted">Only data you authorise would be shared with the assistant: no keys, no signing rights.</p>
-          </> : <p className="small muted">{source === 'live' ? 'No Hedgora positions to share. Contracts are not deployed.' : 'Connect a wallet or explore demo data to select a position as context.'}</p>}
+          <p className="small muted">{source === 'live' ? `No Hedgora positions to share. Contracts are not deployed on ${net.label}.` : 'Connect a wallet to select a position as context.'}</p>
+          <p className="tiny muted">Only data you authorise would be shared with the assistant: no keys, no signing rights.</p>
         </aside>
       </div>
     </div>

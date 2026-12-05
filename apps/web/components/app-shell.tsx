@@ -42,13 +42,12 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
 
 function SourcePill() {
   const { source, live } = useApp();
-  if (source === 'demo') return <span className="badge badge-demo">Demo data</span>;
   if (source === 'live') return <span className="badge badge-info"><span className={`status-dot ${live.status === 'error' ? 'is-warning' : ''}`} />Wallet on Arc</span>;
   return null;
 }
 
 function WalletMenu() {
-  const { address, connect, connecting, disconnect, source, switchNetwork, live, refresh, demo, setDemo, net } = useApp();
+  const { address, connect, connecting, disconnect, source, switchNetwork, live, refresh, net } = useApp();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -69,7 +68,7 @@ function WalletMenu() {
   }
   return (
     <div style={{ position: 'relative' }} ref={ref}>
-      {source === 'wrong-network' && !demo && (
+      {source === 'wrong-network' && (
         <button className="btn btn-danger-outline btn-sm" onClick={switchNetwork} style={{ marginRight: 8 }}>Wrong network · Switch</button>
       )}
       <button className="wallet-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -80,7 +79,7 @@ function WalletMenu() {
           <div style={{ padding: '8px 10px 12px' }} className="stack-sm">
             <span className="tiny muted">Connected wallet</span>
             <span className="wallet-address small" style={{ wordBreak: 'break-all' }}>{address}</span>
-            {source === 'live' || (demo && live.status !== 'idle') ? (
+            {source === 'live' ? (
               <div className="kv tiny" style={{ marginTop: 4 }}>
                 <div><dt>USDC · also pays gas</dt><dd>{live.gas !== null ? fmtAmt(live.gas, 4) : '—'}</dd></div>
                 <div><dt>EURC</dt><dd>{live.eurc !== null ? fmtAmt(live.eurc, 2) : '—'}</dd></div>
@@ -95,7 +94,6 @@ function WalletMenu() {
           <a role="menuitem" className="menu-item" href={explorerAddress(net, address)} target="_blank" rel="noreferrer"><IExternal size={16} />View on explorer</a>
           {source === 'live' && <button role="menuitem" className="menu-item" onClick={refresh}><IRefresh size={16} />Refresh balances</button>}
           {source === 'wrong-network' && <button role="menuitem" className="menu-item" onClick={switchNetwork}><IChevron size={16} />Switch wallet to {net.label}</button>}
-          {demo && <button role="menuitem" className="menu-item" onClick={() => { setDemo(false); setOpen(false); }}><IChevron size={16} />Exit demo mode</button>}
           <hr className="divider" style={{ margin: '6px 0' }} />
           <button role="menuitem" className="menu-item t-danger" onClick={() => { disconnect(); setOpen(false); }}>Disconnect</button>
         </div>
@@ -107,7 +105,7 @@ function WalletMenu() {
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const crumb = findCrumb(path);
-  const { demo, setDemo, walletError } = useApp();
+  const { walletError } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => { setCollapsed(localStorage.getItem('hedgora:sidebar') === 'collapsed'); }, []);
@@ -133,13 +131,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <div className="app-main">
-        {demo && (
-          <div className="demo-banner" role="status">
-            <strong style={{ fontFamily: 'var(--font-data)', letterSpacing: '0.08em' }}>DEMO MODE</strong>
-            <span>Simulated data from the blueprint example. No transactions are sent and nothing is on-chain.</span>
-            <button className="link" onClick={() => setDemo(false)} style={{ color: 'inherit', textDecoration: 'underline' }}>Exit demo</button>
-          </div>
-        )}
         <header className="app-topbar">
           <button className="icon-btn mobile-only" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><IMenu /></button>
           <nav className="breadcrumb" aria-label="Breadcrumb">

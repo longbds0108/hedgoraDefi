@@ -82,7 +82,7 @@ export function NetworkSwitch() {
 }
 
 const NAV = [
-  ['01.', 'Product', '/#product'], ['02.', 'How it works', '/#system'], ['03.', 'Security', '/#security'], ['04.', 'Documentation', '/docs'],
+  ['01.', 'Product', '/#product'], ['02.', 'How it works', '/#system'], ['03.', 'The app', '/#app'], ['04.', 'Security', '/#security'], ['05.', 'Docs', '/docs'],
 ] as const;
 
 export function SiteNav() {
@@ -202,22 +202,37 @@ export function AnnotationList() {
 
 const STATUS = { testnet: 'Testnet', planned: 'Planned', unknown: 'Unverified', live: 'Live' } as const;
 
+const STRIP_COPIES = 3; // enough copies to cover very wide screens while the track loops
+
+function EcoCards({ live }: { live: string }) {
+  return ECOSYSTEM.map((e, i) => (
+    <li key={e.name} className="eco-card">
+      <img src={e.logo} alt="" width={40} height={40} />
+      <div className="eco-copy">
+        <span className="eco-head">
+          <span className="eco-name"><b>{e.name}</b><small>{e.role}</small></span>
+          <span className={`eco-state state-${e.status}`}>{STATUS[e.status]}</span>
+        </span>
+        <p>{e.desc}</p>
+        <span className={`eco-meta${i === 0 ? ' is-live' : ''}`}>{i === 0 ? live : e.note}</span>
+      </div>
+    </li>
+  ));
+}
+
+/** Ecosystem ticker under the hero: slow, continuous, right to left. Pauses on hover; static with reduced motion. */
 export function HeroStrip() {
   const sel = useSelectedNetwork();
   const net = useNetworkStatus(sel);
+  const live = `${NETWORKS[sel].short} block ${net.state === 'online' ? fmtBlock(net.block) : net.state === 'offline' ? 'unreachable' : '…'}`;
   return (
-    <ul className="hero-strip" aria-label="Ecosystem and integration status">
-      {ECOSYSTEM.map((e, i) => (
-        <li key={e.name}>
-          <img src={e.logo} alt="" width={36} height={36} />
-          <div className="eco-copy">
-            <span className="eco-head"><b>{e.name}</b><span className={`state-${e.status}`}>{STATUS[e.status]}</span></span>
-            <p>{e.desc}</p>
-            {i === 0 && <span className="eco-live">{NETWORKS[sel].short} block {net.state === 'online' ? fmtBlock(net.block) : net.state === 'offline' ? 'unreachable' : '…'}</span>}
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div className="hero-strip" role="region" aria-label="Ecosystem and integration status">
+      <div className="strip-track" style={{ ['--copies' as string]: STRIP_COPIES }}>
+        {Array.from({ length: STRIP_COPIES }, (_, k) => (
+          <ul key={k} className="strip-set" aria-hidden={k > 0 || undefined}><EcoCards live={live} /></ul>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -230,8 +245,8 @@ export function SiteFooter() {
             <BrandMark />
             <p style={{ maxWidth: 320 }}>Autonomous loan protection, powered by programmable risk policies and USDC or EURC reserves on Arc.</p>
           </div>
-          <div><h4>System</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/docs#architecture">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
-          <div><h4>Application</h4><ul><li><Link href="/dashboard">Dashboard</Link></li><li><Link href="/protection">Protection</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>
+          <div><h4>System</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/#app">The app</Link></li><li><Link href="/#status">Status</Link></li><li><Link href="/docs#architecture">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
+          <div><h4>Application</h4><ul><li><Link href="/dashboard">Dashboard</Link></li><li><Link href="/protection">Protection</Link></li><li><Link href="/reserve">Reserve</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>
           <div><h4>Network</h4><ul><li><a href="https://docs.arc.io" target="_blank" rel="noreferrer">Arc docs ↗</a></li><li><a href={NETWORKS.mainnet.explorer} target="_blank" rel="noreferrer">Mainnet explorer ↗</a></li><li><a href={NETWORKS.testnet.explorer} target="_blank" rel="noreferrer">Testnet explorer ↗</a></li><li><a href={NETWORKS.testnet.funding.url} target="_blank" rel="noreferrer">Testnet faucet ↗</a></li></ul></div>
         </div>
         <div className="footer-base">

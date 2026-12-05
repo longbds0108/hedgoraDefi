@@ -1,0 +1,178 @@
+'use client';
+
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { NETWORKS, NETWORK_IDS } from '@/lib/chain';
+import { fmtBlock, useNetworkStatus } from '@/lib/network';
+import { compute, fmtAmt, fmtHf, hfAtPrice, toNum, w } from '@/lib/risk';
+import { IArrowRight, IBolt, ILock, IShield, ISpark, IWallet } from './icons';
+
+/* ---------- Simulator preview: the simulator's own hypothetical scenario (0.1 cirBTC at $80,000, 4,000 USDC debt, LT 80%) ---------- */
+const SIM = (() => {
+  const quantity = w('0.1'), price = w('80000'), debt = w('4000'), lt = w('0.8');
+  const pts = Array.from({ length: 21 }, (_, i) => toNum(hfAtPrice({ quantity, lt, debt }, (price * BigInt(100 - i * 2)) / 100n) ?? 0n));
+  const shock = compute({ quantity, price: (price * 80n) / 100n, debt, lt, trigger: w('1.3'), target: w('1.6'),
+    allocation: w('1500'), maxPerExecution: w('1000'), remainingDaily: w('1500') });
+  return { pts, shock };
+})();
+
+function Spark({ pts }: { pts: number[] }) {
+  const W = 260, H = 70, lo = 0.8, hi = 1.8;
+  const x = (i: number) => (i / (pts.length - 1)) * W;
+  const y = (v: number) => H - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * H;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="tour-spark" aria-hidden>
+      <line x1="0" x2={W} y1={y(1.3)} y2={y(1.3)} className="trig" />
+      <line x1="0" x2={W} y1={y(1)} y2={y(1)} className="liq" />
+      <path d={pts.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')} />
+      <rect x={x(10) - 3} y={y(pts[10]) - 3} width="6" height="6" transform={`rotate(45 ${x(10)} ${y(pts[10])})`} />
+    </svg>
+  );
+}
+
+function NetRow({ id }: { id: 'testnet' | 'mainnet' }) {
+  const st = useNetworkStatus(id);
+  const n = NETWORKS[id];
+  return (
+    <div className="tour-net">
+      <span className={`status-dot ${st.state === 'online' ? 'is-monitoring' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />
+      <span>{n.label}</span>
+      <span className="tour-mono">{st.state === 'online' ? `#${fmtBlock(st.block)}` : st.state === 'offline' ? 'offline' : '…'}</span>
+    </div>
+  );
+}
+
+type Tag = 'live' | 'works' | 'pending';
+type Tile = { href: string; title: string; text: string; preview: ReactNode; tag: string; tone: Tag };
+const NEEDS = 'Needs deployment';
+
+const TILES: Tile[] = [
+  {
+    href: '/dashboard', title: 'Dashboard', tag: NEEDS, tone: 'pending',
+    text: 'Every loan, its health factor and your reserve on one screen.',
+    preview: (
+      <div className="tour-kpis is-empty">
+        {['Collateral', 'Worst HF', 'Protected'].map((l) => <div key={l}><span className="label">{l}</span><i className="tour-skel" /></div>)}
+        <span className="tour-empty-note">Filled from your wallet and Hedgora contracts. No sample numbers.</span>
+      </div>
+    ),
+  },
+  {
+    href: '/positions', title: 'Positions & markets', tag: NEEDS, tone: 'pending',
+    text: 'Health factor, LTV and liquidation price for each position, ranked by risk.',
+    preview: (
+      <ul className="tour-rows">
+        {([['safe', 'Safe', 'well above trigger'], ['watch', 'Watch', 'approaching trigger'], ['risk', 'At trigger', 'keeper may repay'], ['critical', 'Critical', 'near HF 1.00']] as const).map(([t, l, d]) => (
+          <li key={t} className="tour-tier-row"><span className={`tour-tier tier-${t}`}>{l}</span><span>{d}</span></li>
+        ))}
+      </ul>
+    ),
+  },
+  {
+    href: '/simulator', title: 'Risk simulator', tag: 'Works now', tone: 'works',
+    text: 'Shock the price and see the repayment before it happens.',
+    preview: (
+      <div className="tour-sim">
+        <Spark pts={SIM.pts} />
+        <div className="tour-sim-row"><span className="label">Hypothetical · −20%</span><span>HF <b>{fmtHf(SIM.shock.hf)}</b> → repay <b>{fmtAmt(SIM.shock.actualRepay)}</b> → <b className="t-success">{fmtHf(SIM.shock.postHF)}</b></span></div>
+      </div>
+    ),
+  },
+  {
+    href: '/activity', title: 'Activity', tag: NEEDS, tone: 'pending',
+    text: 'Every execution, skip and failure as a readable record.',
+    preview: (
+      <ol className="tour-log">
+        <li><span>exec</span>Protection executed<em>tx on explorer</em></li>
+        <li><span>skip</span>Keeper check, above trigger<em>no tx</em></li>
+        <li><span className="t-danger">fail</span>Reverted, stale price<em>receipt</em></li>
+      </ol>
+    ),
+  },
+  {
+    href: '/assistant', title: 'AI assistant', tag: 'Backend not connected', tone: 'pending',
+    text: 'Explains your risk and drafts policies. Read-only: it cannot sign.',
+    preview: (
+      <div className="tour-chat">
+        <span className="tour-bubble">Explain my health factor</span>
+        <span className="tour-bubble">Draft a protection policy</span>
+        <span className="tour-chat-note"><ISpark size={14} />Answers appear only once a model service is connected.</span>
+      </div>
+    ),
+  },
+  {
+    href: '/settings', title: 'Mainnet & Testnet', tag: 'Live', tone: 'live',
+    text: 'Pick a network; Hedgora reads your USDC and EURC there.',
+    preview: <div className="tour-nets">{NETWORK_IDS.map((id) => <NetRow key={id} id={id} />)}</div>,
+  },
+];
+
+export function AppTour() {
+  return (
+    <>
+      <div className="tour-grid">
+        {TILES.map((t) => (
+          <Link key={t.href} href={t.href} className="tour-tile">
+            <div className="tour-head">
+              <h3>{t.title}</h3>
+              <span className={`tour-tag is-${t.tone}`}>{t.tag}</span>
+            </div>
+            <div className="tour-preview">{t.preview}</div>
+            <p>{t.text}</p>
+            <span className="tour-go">{t.href}<IArrowRight size={14} /></span>
+          </Link>
+        ))}
+      </div>
+      <div className="tour-foot">
+        <p>Screens fill with real on-chain data once a wallet is connected and contracts are deployed. Until then they say so, with no sample numbers.</p>
+        <Link href="/simulator" className="text-link">Open the simulator →</Link>
+      </div>
+    </>
+  );
+}
+
+/* ---------- Security: who can do what ---------- */
+const ACTORS: { icon: ReactNode; who: string; can: string; cannot: string }[] = [
+  { icon: <IWallet size={22} />, who: 'You, the owner', can: 'Deposit, withdraw free balance, create, edit, pause and revoke policies.', cannot: 'Spend another owner’s reserve.' },
+  { icon: <IBolt size={22} />, who: 'The keeper', can: 'Call executeProtection when your health factor reaches the trigger.', cannot: 'Choose the amount or the recipient.' },
+  { icon: <ILock size={22} />, who: 'The admin', can: 'Allowlist lending adapters and pause the system in an emergency.', cannot: 'Reach any user reserve.' },
+  { icon: <ISpark size={22} />, who: 'The assistant', can: 'Read the context you share and draft a policy for you to review.', cannot: 'Hold keys, sign or raise a limit.' },
+];
+
+export function SecurityActors() {
+  return (
+    <>
+      <div className="actor-grid">
+        {ACTORS.map((a) => (
+          <div key={a.who} className="actor">
+            <span className="actor-icon">{a.icon}</span>
+            <h3>{a.who}</h3>
+            <p><span className="label">Can</span>{a.can}</p>
+            <p className="cannot"><span className="label">Cannot</span>{a.cannot}</p>
+          </div>
+        ))}
+      </div>
+      <p className="actor-foot"><IShield size={16} />Per-execution and daily caps, cooldown, expiry and oracle freshness are re-checked on-chain at every execution. Stale prices revert the call.</p>
+    </>
+  );
+}
+
+/* ---------- Build status ---------- */
+const STATUS_COLS: { state: 'built' | 'next' | 'planned'; title: string; items: string[] }[] = [
+  { state: 'built', title: 'Built', items: ['Web app: nine screens', 'Deterministic risk engine and simulator', 'Live wallet reads on Arc Mainnet and Testnet', 'USDC and EURC reserve model'] },
+  { state: 'next', title: 'Next', items: ['Contracts with Foundry tests', 'Arc Testnet deployment', 'Bounded keeper and event indexer'] },
+  { state: 'planned', title: 'Planned · unverified', items: ['Aave V4 and Morpho adapters', 'Circle Borrow (cirBTC) as a real market', 'CCTP deposits and Permit2 approvals'] },
+];
+
+export function BuildStatus() {
+  return (
+    <div className="status-grid">
+      {STATUS_COLS.map((c) => (
+        <div key={c.state} className={`status-col is-${c.state}`}>
+          <h3 data-count={String(c.items.length).padStart(2, '0')}><span className="status-mark" aria-hidden />{c.title}</h3>
+          <ul>{c.items.map((i) => <li key={i}>{i}</li>)}</ul>
+        </div>
+      ))}
+    </div>
+  );
+}
