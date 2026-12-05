@@ -4,6 +4,8 @@
 
 Loan protection on [Arc](https://docs.arc.io). You keep a USDC or EURC reserve and sign a policy with a trigger, a target and hard limits. When your loan's health factor falls to the trigger, a keeper repays part of the debt from that reserve. The contract enforces every limit, so the keeper cannot choose the amount or the recipient.
 
+**Live (testnet): https://hedgora.vercel.app**
+
 **Status: working on Arc Testnet, unaudited, not on Arc Mainnet.** The contracts are deployed and source-verified on Arc Testnet. The app reads and writes them, and a keeper script executes protection. Collateral, prices and the lending market on testnet are Hedgora's own mocks. Details: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 
 ## Repository

@@ -58,6 +58,13 @@ Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, 
 
 ---
 
+### Hosting (2026-12-05)
+- **App:** Vercel project `hedgora` → https://hedgora.vercel.app. Root Directory `apps/web`, nối GitHub `longbds0108/hedgoraDefi`, push lên `main` là tự deploy. Biến `DEEPSEEK_API_KEY` (Production + Preview) đặt trên Vercel.
+- **Keeper:** Railway project `vibrant-blessing` (id `aa7b9535-…`), service `hedgoraDefi`, Root Directory `keeper`, build bằng Dockerfile. Biến: `KEEPER_PRIVATE_KEY` (ví `0xeB54…0089`, chủ dự án tự đặt) và `REFRESH_MOCK_FEEDS`. Xem log: `railway logs --deployment` (máy đã `railway link`).
+- Thư mục gốc có `.vercel/` và `.env.local` (token OIDC của Vercel CLI); cả hai đã được gitignore.
+
+---
+
 ## 4. Bản đồ code (`apps/web`)
 
 | File | Vai trò |
