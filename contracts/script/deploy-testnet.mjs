@@ -5,7 +5,7 @@
  *   DEPLOYER_KEY=0x...      a fresh, throwaway key that pays gas and wires the system. Env only, never a file.
  *   ADMIN_ADDRESS=0x...     the new admin. Its key is never needed here: ownership is offered with
  *                           transferOwnership and becomes final when the admin calls acceptOwnership().
- *                           Optional: without it the deployer stays the interim owner, and script/handover.mjs
+ *                           Optional: without it the deployer stays the owner (testnet decision), and script/handover.mjs
  *                           offers ownership later.
  *   KEEPER_ADDRESS=0x...    optional: allowlisted keeper (only matters for keeperOnly policies)
  *   HOLD_FEEDS=1            optional: keep the mock feeds with the deployer (handover.mjs passes them to the keeper)
@@ -83,7 +83,7 @@ async function deploy(name, args, label = name) {
 const call = (c, fn, args, label) => sendRaw({ to: c.address, data: encodeFunctionData({ abi: c.abi, functionName: fn, args }) }, label ?? `${fn}`);
 
 const startBlock = Number(await pub.getBlockNumber());
-console.log(`deployer ${deployer.address}  admin ${admin ?? '(interim: deployer)'}  keeper ${keeper ?? '-'}  from block ${startBlock}`);
+console.log(`deployer ${deployer.address}  admin ${admin ?? '(deployer: testnet owner by decision)'}  keeper ${keeper ?? '-'}  from block ${startBlock}`);
 
 // ---- core ----
 const vault = await deploy('ReserveVault', [[USDC, EURC]]);
@@ -137,7 +137,7 @@ const manifest = {
   audited: false,
   admin: admin
     ? { address: admin, status: 'pending: admin must call acceptOwnership() on ProtectionManager', transferTx: txs.at(-1).tx }
-    : { address: null, interimOwner: deployer.address, status: 'not handed over yet: run script/handover.mjs with ADMIN_ADDRESS' },
+    : { address: null, interimOwner: deployer.address, status: 'Testnet: the deployer 0x6908…446B remains owner by decision; a mainnet deployment would use a new multisig.' },
   deployer: { address: deployer.address, note: 'throwaway key; owner only until the admin accepts, then no role. ReserveVault.deployer can only call bind(), already done.' },
   execution: 'permissionless by default; per-policy keeperOnly opt-in; optional executor tip (<= 50 bps, tipMax), paid from the policy allocation after the repayment is verified',
   keeper: keeper ? { address: keeper, allowlisted: true, mockFeedOwner: Boolean(feedsTo) } : null,

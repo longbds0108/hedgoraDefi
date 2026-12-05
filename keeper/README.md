@@ -29,8 +29,20 @@ The keeper is a background worker: it needs no domain and no open port, only the
 **Railway** ([railway.com](https://railway.com))
 1. New Project → Deploy from GitHub repo → pick this repository.
 2. Service → Settings → Root Directory: `keeper`. Railway builds the `Dockerfile` in that folder.
-3. Variables: `KEEPER_PRIVATE_KEY`, and optionally `REFRESH_MOCK_FEEDS` and the others in the table below.
+3. Variables (names only; values go in Railway's Variables tab, never in the repository):
+
+   | Name | Value | Secret |
+   |---|---|---|
+   | `KEEPER_PRIVATE_KEY` | the keeper wallet's key | yes |
+   | `PROTECTION_MANAGER` | `0x856577feD956Add245664498053CAE2E607CAB7D` (ProtectionManager v2) | no |
+   | `REFRESH_MOCK_FEEDS` | the two mock feed addresses, comma-separated, from `contracts/deployments/arc-testnet.json` | no |
+   | `ALERT_WEBHOOK_URL` | the alert receiver's URL (it carries a token) | yes |
+   | `ALERT_MIN_INTERVAL_MS` | optional, default `60000` | no |
+
+   Leave `PROTECTION_MANAGER` at v2. The keeper refuses to start with the deprecated v1 address (`0x9E9E…dCe8`), and logs `keeper started` with `chainId` and `manager` on every start. Do not set `HEALTH_PORT` on Railway: the service has no inbound port.
 4. Deploy. The JSON log lines appear under Deployments → Logs.
+
+Deploy from the CLI (from `keeper/`, a linked Railway project): `railway up --detach`.
 
 **Render** ([render.com](https://render.com))
 1. New → Background Worker → connect this repository.
@@ -45,7 +57,7 @@ docker run -d --name hedgora-keeper --restart unless-stopped --env-file .env hed
 docker logs -f hedgora-keeper
 ```
 
-After it starts, check for `watching Arc new blocks over WebSocket` and `round` JSON lines. If WebSocket is unavailable, the keeper reports and uses 1 s polling. In the app, the mock feed age on Positions should stay under 30 minutes.
+After it starts, check for the `keeper started` line (chainId 5042002 and the v2 manager), then `watching Arc new blocks over WebSocket` and `round` JSON lines. If WebSocket is unavailable, the keeper reports and uses 1 s polling. In the app, the mock feed age on Positions should stay under 30 minutes.
 
 ## Configuration
 
@@ -56,6 +68,7 @@ After it starts, check for `watching Arc new blocks over WebSocket` and `round` 
 | `PROTECTION_MANAGER` | testnet deployment | Manager address |
 | `ARC_WS_URL` | derived from `ARC_RPC_URL` | WebSocket endpoint for new-block subscriptions |
 | `INTERVAL_MS` | `1000` | Polling fallback interval; normal mode subscribes to blocks |
+| `ROUND_MIN_INTERVAL_MS` | `2000` | Minimum time between rounds. Blocks that arrive during the wait are skipped; the next round reads the newest block. Arc's public RPC refuses bursts of reads (about 10 to 20 `eth_call` a second) |
 | `MAX_TX_PER_ROUND` | `5` | Upper bound on transactions per round |
 | `MIN_GAS_USDC` | `0.5` | Warn when the keeper's USDC (gas) balance falls below this |
 | `ALERT_WEBHOOK_URL` | empty | Optional webhook receiving JSON alerts for round failures, low gas, and stale prices; never logged |
@@ -66,11 +79,11 @@ After it starts, check for `watching Arc new blocks over WebSocket` and `round` 
 | `STORK_ADAPTERS` | empty | Comma list `adapter:ASSET` (e.g. `0x…:BTCUSD`) of lending adapters priced by Stork |
 | `STORK_REST_URL` | `https://rest.jp.stork-oracle.network` | Stork REST endpoint |
 | `STORK_FEE_WEI` | `1` | Value sent per update (Stork's on-chain fee on Arc is 1 wei) |
-
-No Stork-priced market is deployed on Arc Testnet yet (no API key; see `docs/SOURCES.md`), so the Stork variables stay empty for now.
 | `RECEIPT_TIMEOUT_MS` | `60000` | How long to wait for a receipt before logging the execution as failed |
 | `HEALTH_PORT` | empty | Serve `GET /health` (includes latest block/source; 503 when stale or rounds fail) |
 | `KEEPER_ADDRESS` | empty | Dry-run only: report the gas balance of this address without a key |
+
+No Stork-priced market is deployed on Arc Testnet yet (no API key; see `docs/SOURCES.md`), so the Stork variables stay empty for now.
 
 ### Mock price feeds (testnet)
 
@@ -103,7 +116,7 @@ so a restart needs no local state.
 `npm test` starts a local anvil chain (Foundry), deploys the contracts from `../contracts/out` (`forge build` first) and
 runs the keeper as a child process: dry-run, `--once`, cooldown, two keepers in one block, daily limit, an RPC outage with
 recovery, a restart, a non-allowlisted key skipping a keeperOnly policy, a lost send response, and a non-allowlisted
-executor earning the capped tip on an open policy, a Stork price update fetched from a local stand-in for the Stork REST API and verified on chain, alert webhook delivery (low gas, round failure, URL never logged), and a refused WebSocket falling back to polling. 21 checks.
+executor earning the capped tip on an open policy, a Stork price update fetched from a local stand-in for the Stork REST API and verified on chain, alert webhook delivery (low gas, round failure, URL never logged), and a refused WebSocket falling back to polling, and a refusal to start with the deprecated v1 manager. 22 checks.
 
 ## Price-drop benchmark
 

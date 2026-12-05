@@ -14,35 +14,46 @@
 | ReserveVault | `0x4b3260A73561f4c3DeC8aCF415E87fC3c49b999C` |
 | RepayExecutor | `0x18E337AeA088dc39984596b8fAE5F0AD1c1242B8` |
 
+Owner: `0x6908c98155284A07b44a53e796592e602F7b446B`. Testnet: the deployer 0x6908…446B remains owner by decision; a mainnet deployment would use a new multisig.
+
 ## Proof on chain
 
-1. **Automatic repayment by the keeper (v1 contracts).** https://explorer.testnet.arc.io/tx/0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1. Debt 21 → 20 USDC, HF 1.52 → 1.60. v1 is deprecated. A keeper-run repayment on v2 is not recorded yet.
+1. **Automatic repayment by the keeper on v2: Not run.** It needs the mock feed owner key to drop the price, which is the trigger. The Railway keeper runs the v2 block-subscription build and is allowlisted, so it will execute the policy once the price moves. Record the transaction here after the run.
 2. **Permissionless execution with a tip (v2).** https://explorer.testnet.arc.io/tx/0x56d817e41d4f21f20bb8d87e111608ee3d2705fda3d50a337e5a4c6acb12a364. Executed by a wallet with no role: 0.77117 USDC repaid, 0.003855 USDC tip, HF 2.10 → 2.60.
 3. **CCTP top-up into the reserve.** Burn on Base Sepolia: https://sepolia.basescan.org/tx/0x636c674ca54575db281b7ed9641d62888405a73d6828eb583bfb2882858f4547. Mint on Arc: https://explorer.testnet.arc.io/tx/0xd4c9cee867d0cc763a3100fb4ef5aef5caad8b002bf5ff87d31c6e53c44dbde9. Deposit into the reserve: `0x48d5bc303027fc13ff80e2963e0e1536568ed456042263ac542366a7790c9ac7`.
+
+**History (superseded, v1 contracts, deprecated).** Automatic repayment by the keeper: https://explorer.testnet.arc.io/tx/0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1 (block 75751175). Debt 21 → 20 USDC, HF 1.52 → 1.60. v1 was replaced because its admin key was exposed.
+
+## Gas and tip economics (measured from receipts)
+
+- `executeProtection` on v2, tx `0x56d817e41d4f21f20bb8d87e111608ee3d2705fda3d50a337e5a4c6acb12a364`: gasUsed 290,752 × 25 gwei = 0.0072688 USDC.
+- v1 keeper execution, tx `0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1`: gasUsed 269,785 × 25 gwei = 0.006744625 USDC.
+- The v2 permissionless run above paid a 0.003855 USDC tip, which is below its gas cost. The policy form now defaults the tip cap to 0.01 USDC (at least the measured cost) and warns when a cap is set below the measured cost.
 
 ## Latency
 
 - Block time: 0.505 s average (measured on Arc Testnet).
-- Execution latency p50 / p95: **not measured yet.** The price-drop benchmark (`bench/`) has not been run on Arc Testnet.
+- Execution latency p50 / p95: **Not run.** The price-drop benchmark (`bench/`) has not been run on Arc Testnet, so there is no number.
+- The keeper runs at most one round every 2 s (`ROUND_MIN_INTERVAL_MS`), because Arc's public RPC refused bursts of reads at about one round per block. Execution latency is bounded by that interval.
 
 ## Tests (run 2026-12-06)
 
 | Suite | Result |
 |---|---|
-| Foundry, unit, fuzz at 1000 runs, invariants | 109 passed, 3 skipped (fork tests, gated) |
+| Foundry, unit, fuzz at 1000 runs, invariants | 109 passed, 0 failed, 3 skipped (fork tests, gated) |
 | Foundry fork tests (`FORK_TESTS=true`, network needed) | 6 passed (Stork on Arc Testnet; Morpho Blue and Aave V4 on Ethereum) |
-| Keeper e2e on anvil | 21 checks passed |
+| Keeper e2e on anvil | 22 checks passed |
 | Bench summary generator (fixture) | 5 checks passed |
-| Web unit tests | 10 passed |
+| Web unit tests (`npm test`) | 15 passed |
 | Web typecheck and production build | passed |
 
 ## Known limits
 
 - Unaudited. Testnet only.
 - Lending market and price feeds on testnet are Hedgora mocks; Arc Testnet has no fresh BTC feed. The feeds are owned by the keeper wallet.
-- Morpho Blue and Aave V4 adapters are built and tested but not deployed. Morpho Blue is on Arc Mainnet only; Aave V4 is not on Arc. The Stork adapter is built but not deployed (needs an API key).
-- The testnet keeper still runs the previous 15 s polling build, with no alert webhook. The block-subscription build is in the repo.
-- A tip can be smaller than the gas for a small repayment.
-- The admin is an interim deployer wallet until the admin handover is run.
+- Morpho Blue and Aave V4 adapters are built and tested but not deployed. Morpho Blue is on Arc Mainnet only; Aave V4 is not on Arc. The Stork adapter is built, not deployed (no API key).
+- `executeProtectionWithPrice` does not refund unused `msg.value` (deployed v2 code). A fix needs a new deployment, which this phase does not allow, so it is not changed.
+- The testnet keeper has no alert webhook configured yet.
+- A tip can be smaller than the gas (observed above: 0.003855 USDC against 0.0072688 USDC).
 
 Details: [README.md](README.md) (what is proven where), [docs/TESTNET_EVIDENCE.md](docs/TESTNET_EVIDENCE.md), [docs/SOURCES.md](docs/SOURCES.md).

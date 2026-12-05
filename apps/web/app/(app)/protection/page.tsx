@@ -13,6 +13,7 @@ import { STABLE_SIGN, explorerAddress } from '@/lib/chain';
 import { SKIP_TEXT, WAD, type PolicyLive, type PositionLive } from '@/lib/hedgora';
 import { usePortfolio } from '@/lib/portfolio';
 import { fmtAmt, fmtHf, splitBudget } from '@/lib/risk';
+import { DEFAULT_TIP_MAX_DISPLAY, measuredCostShort, tipGasWarning } from '@/lib/tip';
 
 const MAX_TARGET = 10n * WAD;
 const MAX_TIP_BPS = 50; // ProtectionManager.MAX_TIP_BPS
@@ -201,7 +202,8 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
     trigger: '1.30', target: '1.60', maxPer: plain(half, d), daily: plain(half * 2n, d), cooldown: '60', days: '30',
     alloc: plain(free < pos.debt ? free : pos.debt, d),
     // Small default tip so a third party has a reason to execute if the Hedgora keeper is down.
-    tipBps: '10', tipMax: '0.1', keeperOnly: false,
+    // The cap is at least the measured gas cost of one execution (lib/tip.ts), so a tip can cover it.
+    tipBps: '10', tipMax: DEFAULT_TIP_MAX_DISPLAY, keeperOnly: false,
   });
   const set = (k: Exclude<keyof typeof f, 'keeperOnly'>) => (v: string) => setF((s) => ({ ...s, [k]: v }));
 
@@ -223,6 +225,7 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
   if (tipBps === null || tipBps > MAX_TIP_BPS) e.tipBps = `Whole basis points, 0 to ${MAX_TIP_BPS}`;
   if (tipMax === null) e.tipMax = 'Enter a valid amount';
   else if (maxPer !== null && tipMax > maxPer) e.tipMax = 'At most the max per repayment';
+  const tipWarn = tipMax !== null && tipBps ? tipGasWarning(tipMax) : null;
   if (alloc === null) e.alloc = 'Enter a valid amount';
   else if (alloc > free) e.alloc = `More than your free ${stable} reserve (${fmtTok(free, d, 2)})`;
   const valid = Object.keys(e).length === 0;
@@ -273,7 +276,7 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
           <NumField label="Cooldown" value={f.cooldown} onChange={set('cooldown')} suffix="min" error={e.cooldown} hint="Minimum gap between repayments" />
           <NumField label="Expires in" value={f.days} onChange={set('days')} suffix="days" error={e.days} />
           <NumField label="Executor tip" value={f.tipBps} onChange={set('tipBps')} suffix="bps" error={e.tipBps} hint={`0 = no tip · max ${MAX_TIP_BPS} (0.50%)`} />
-          <NumField label="Tip cap per repayment" value={f.tipMax} onChange={set('tipMax')} suffix={stable} error={e.tipMax} hint="0 = no tip" />
+          <NumField label="Tip cap per repayment" value={f.tipMax} onChange={set('tipMax')} suffix={stable} error={e.tipMax} hint={tipWarn ? <span style={{ color: 'var(--warning)' }}>{tipWarn}</span> : `0 = no tip · measured execution cost ${measuredCostShort()}`} />
         </div>
         <label className="row tiny" style={{ gap: 8, alignItems: 'flex-start' }}>
           <input type="checkbox" checked={f.keeperOnly} onChange={(ev) => setF((s) => ({ ...s, keeperOnly: ev.target.checked }))} disabled={busy} />

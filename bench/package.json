@@ -1,0 +1,16 @@
+{
+  "name": "hedgora-bench",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Price-drop benchmark for Hedgora on Arc Testnet. Run through keeper/ (npm run bench).",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node test/summary.test.mjs"
+  },
+  "dependencies": {
+    "viem": "2.58.10"
+  }
+}

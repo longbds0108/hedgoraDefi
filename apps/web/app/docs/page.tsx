@@ -125,7 +125,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
               <div><dt>Web app</dt><dd className="t-success">built · reads Arc Mainnet or Testnet</dd></div>
               <div><dt>Risk engine (client)</dt><dd className="t-success">built</dd></div>
               <div><dt>Contracts</dt><dd className="t-warning">on Arc Testnet · unaudited · not on Mainnet</dd></div>
-              <div><dt>Keeper</dt><dd className="t-warning">testnet keeper on Railway, operator-run, polling every 15 s · the block-subscription build is in the repo, not yet deployed · execution is permissionless, so the keeper is not a single point of failure</dd></div>
+              <div><dt>Keeper</dt><dd className="t-warning">testnet keeper on Railway, operator-run, follows new Arc blocks over WebSocket with at most one round every 2 s · no alert webhook configured yet · execution is permissionless, so the keeper is not a single point of failure</dd></div>
               <div><dt>Audit</dt><dd className="t-warning">none</dd></div>
               <div><dt>EURC reserve & EURC debt</dt><dd>same-asset repay · on Arc Testnet</dd></div>
               <div><dt>CCTP V2 top-up</dt><dd className="t-success">in the app · one real Base Sepolia → Arc transfer recorded</dd></div>

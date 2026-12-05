@@ -60,4 +60,6 @@ After each phase, the driver invokes `bench/summary.mjs` to regenerate `summary.
 
 ## Run prerequisites
 
+`npm run bench` and `npm run bench:test` (from `keeper/`) install `bench/` dependencies first (`npm ci` in `bench/`, `viem` pinned to the keeper's version).
+
 No 40-run benchmark report is claimed until a configured live run completes. If feed-owner, keeper, independent-executor keys, or prepared policies are unavailable, the driver stops with a configuration error and does not produce success data. The fallback executor is independent of keeper code; it calls `quote()`, simulates, and invokes the permissionless contract method.

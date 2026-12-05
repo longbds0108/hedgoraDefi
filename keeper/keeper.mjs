@@ -32,6 +32,8 @@ const env = (k, d) => (process.env[k] ?? '').trim() || d;
 const RPC = env('ARC_RPC_URL', 'https://rpc.testnet.arc.io');
 const MANAGER = env('PROTECTION_MANAGER', '0x856577feD956Add245664498053CAE2E607CAB7D');
 const INTERVAL_MS = Number(env('INTERVAL_MS', '1000')); // fallback polling only; normal mode follows new blocks
+// Minimum time between two rounds. Arc's public RPC refuses bursts of reads; 2 s keeps a round at about 10 reads.
+const ROUND_MIN_INTERVAL_MS = Number(env('ROUND_MIN_INTERVAL_MS', '2000'));
 const MAX_TX_PER_ROUND = Number(env('MAX_TX_PER_ROUND', '5'));
 const MIN_GAS_USDC = Number(env('MIN_GAS_USDC', '0.5'));
 const RECEIPT_TIMEOUT_MS = Number(env('RECEIPT_TIMEOUT_MS', '60000'));
@@ -81,6 +83,14 @@ const feedAbi = parseAbi([
 ]);
 
 const log = (level, msg, extra = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), level, msg, ...extra }, (_, v) => (typeof v === 'bigint' ? v.toString() : v)));
+
+// ProtectionManager v1 was replaced on 2026-12-05 because its admin key was exposed. Never run against it.
+const DEPRECATED_V1_MANAGER = '0x9e9e5594e93eb5df6b1055ad0dca43180bd1dce8';
+if (!/^0x[0-9a-fA-F]{40}$/.test(MANAGER)) { log('error', 'PROTECTION_MANAGER is not an address', { manager: MANAGER }); process.exit(2); }
+if (MANAGER.toLowerCase() === DEPRECATED_V1_MANAGER) {
+  log('error', 'Refusing to run: PROTECTION_MANAGER is the deprecated v1 manager (exposed admin key). Use ProtectionManager v2 0x856577feD956Add245664498053CAE2E607CAB7D.', { manager: MANAGER });
+  process.exit(2);
+}
 const hf = (x) => (x === undefined || x === null ? null : x > 10n ** 30n ? 'inf' : Number(formatUnits(x, 18)).toFixed(4));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errText = (e) => (e?.shortMessage || e?.message || String(e)).split('\n')[0];
@@ -148,7 +158,7 @@ if (!DRY) {
 }
 log('info', 'keeper started', {
   chainId, rpc: RPC, manager: MANAGER, keeper: keeperAddress, allowlisted, mode: DRY ? 'dry-run' : ONCE ? 'once' : 'loop',
-  interval: INTERVAL_MS, maxTxPerRound: MAX_TX_PER_ROUND, minGasUsdc: MIN_GAS_USDC,
+  interval: INTERVAL_MS, roundMinInterval: ROUND_MIN_INTERVAL_MS, maxTxPerRound: MAX_TX_PER_ROUND, minGasUsdc: MIN_GAS_USDC,
   priceSource: MOCK_FEEDS.length ? 'mock feeds refreshed by this keeper (testnet)' : 'external (read only)', mockFeeds: MOCK_FEEDS,
   stork: STORK_ADAPTERS.size ? { adapters: [...STORK_ADAPTERS].map(([a, s]) => `${a}:${s}`), apiKey: STORK_API_KEY ? 'set' : 'missing' } : 'off',
 });
@@ -191,12 +201,22 @@ async function send(req) {
   }
 }
 
+// A feed's owner changes only on an ownership transfer, so it is read at most every 10 minutes (saves RPC reads).
+const feedOwnerCache = new Map();
+async function feedOwnerOf(feed) {
+  const hit = feedOwnerCache.get(feed);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.owner;
+  const owner = await pub.readContract({ address: feed, abi: feedAbi, functionName: 'owner' });
+  feedOwnerCache.set(feed, { owner, at: Date.now() });
+  return owner;
+}
+
 async function refreshFeeds(maxAge, now) {
   const out = [];
   for (const feed of MOCK_FEEDS) {
     try {
       const [owner, rd] = await Promise.all([
-        pub.readContract({ address: feed, abi: feedAbi, functionName: 'owner' }),
+        feedOwnerOf(feed),
         pub.readContract({ address: feed, abi: feedAbi, functionName: 'latestRoundData' }),
       ]);
       const age = now - Number(rd[3]);
@@ -454,15 +474,26 @@ if (HEALTH_PORT) {
 let stop = false;
 process.on('SIGINT', () => { stop = true; log('info', 'stopping after current block round'); });
 process.on('SIGTERM', () => { stop = true; });
-let processing = Promise.resolve();
 let lastSeenBlock = null;
 let unwatch = null;
 let watcherMode = 'websocket';
-const enqueue = (block) => {
-  if (stop || (lastSeenBlock !== null && block.number <= lastSeenBlock)) return;
-  lastSeenBlock = block.number;
-  processing = processing.then(async () => {
-    if (stop) return;
+// Rounds are throttled to at most one per ROUND_MIN_INTERVAL_MS. The Arc RPC refuses bursts of reads (about 10-20
+// eth_call a second on Arc Testnet, "Request exceeds defined limit"), and a round per 0.5 s block exceeds that.
+// Blocks that arrive while a round waits are skipped: the next round reads the newest block, and rounds never queue.
+let roundBusy = false;
+let roundTimer = null;
+let pendingBlock = null;
+let lastRoundStartedAt = 0;
+const scheduleRound = () => {
+  if (stop || roundBusy || roundTimer || !pendingBlock) return;
+  const wait = Math.max(0, lastRoundStartedAt + ROUND_MIN_INTERVAL_MS - Date.now());
+  roundTimer = setTimeout(async () => {
+    roundTimer = null;
+    const block = pendingBlock;
+    pendingBlock = null;
+    if (stop || !block) return;
+    roundBusy = true;
+    lastRoundStartedAt = Date.now();
     state.blockSource = watcherMode;
     state.lastRoundAt = new Date().toISOString();
     state.rounds++;
@@ -471,8 +502,17 @@ const enqueue = (block) => {
       recordRoundSuccess();
     } catch (e) {
       recordRoundFailure(e, block.number);
+    } finally {
+      roundBusy = false;
+      scheduleRound();
     }
-  });
+  }, wait);
+};
+const enqueue = (block) => {
+  if (stop || (lastSeenBlock !== null && block.number <= lastSeenBlock)) return;
+  lastSeenBlock = block.number;
+  pendingBlock = block;
+  scheduleRound();
 };
 const pollBlocks = async () => {
   watcherMode = 'polling';
@@ -502,6 +542,6 @@ try {
 } catch (e) { log('warn', 'WebSocket connection failed; switching to polling', { error: errText(e) }); }
 unwatch?.();
 if (!stop) await pollBlocks();
-await processing;
+while (roundBusy || roundTimer) await sleep(50);
 log('info', 'keeper stopped');
 process.exit(0);

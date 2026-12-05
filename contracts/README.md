@@ -37,7 +37,7 @@ FORK_TESTS=true forge test --match-path 'test/fork/*'   # needs network access t
 ```
 
 Deployment (Arc Testnet only): `script/deploy-testnet.mjs` (`DEPLOYER_KEY` from the environment, `ADMIN_ADDRESS` optional;
-without it the deployer is the interim owner), then `script/handover.mjs` hands the mock feeds to the keeper and starts
+without it the deployer stays the owner (testnet decision)), then `script/handover.mjs` hands the mock feeds to the keeper and starts
 `transferOwnership(ADMIN_ADDRESS)`; the admin finishes with `acceptOwnership()` from their own wallet. The admin's key is
 never needed by the scripts. `script/cctp-topup.mjs` moves testnet USDC to Arc with CCTP V2. Keys only in env vars or a
 Foundry keystore, never in files.

@@ -61,7 +61,7 @@ export default function Landing() {
             <Index n="02" label="How it works" title="Monitor. Trigger. Repay." />
             <ProtectionFlow />
             <dl className="arc-facts" aria-label="Why Arc">
-              <div><dt>~0.5 s</dt><dd>Block time, measured on Arc Testnet: 400 blocks in 202 s (2026-12-06). The testnet keeper polls every 15 s today; see the status section.</dd></div>
+              <div><dt>~0.5 s</dt><dd>Block time, measured on Arc Testnet: 400 blocks in 202 s (2026-12-06). The testnet keeper runs at most one round every 2 s; see the status section.</dd></div>
               <div><dt>&lt; 1 s</dt><dd>Finality, per docs.arc.io. The repayment is final once its block commits.</dd></div>
               <div><dt>USDC</dt><dd>Native gas. Fees are paid in dollars, not a volatile token.</dd></div>
             </dl>

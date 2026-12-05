@@ -39,7 +39,7 @@ jobs:
       - name: Install keeper dependencies
         working-directory: keeper
         run: npm ci
-      - name: Keeper e2e on anvil (21 checks)
+      - name: Keeper e2e on anvil (22 checks)
         working-directory: keeper
         run: npm test
       - name: Bench summary generator test

@@ -32,7 +32,7 @@ const IconRepay = () => (
 
 const STEPS: { n: string; title: string; text: string; icon: ReactNode; chip: ReactNode }[] = [
   {
-    n: '01', title: 'Monitor', text: 'A keeper checks each policy’s health factor on every new Arc block (about 0.5 s apart). The testnet keeper polls every 15 s until the block-subscription build is deployed.', icon: <IconMonitor />,
+    n: '01', title: 'Monitor', text: 'A keeper checks each policy’s health factor on new Arc blocks, at most once every 2 seconds, to stay within the RPC’s read limit. The testnet keeper follows blocks over WebSocket.', icon: <IconMonitor />,
     chip: <><span className="pair-icons"><TokenIcon symbol="cirBTC" size={22} /><TokenIcon symbol="USDC" size={22} /></span><span>HF <b>1.42</b></span></>,
   },
   {

@@ -413,6 +413,36 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
     '14 WebSocket refused: keeper switches to polling and keeps running rounds', { rounds: k.find('round').length });
 }
 
+// 15. the deprecated v1 ProtectionManager is refused at startup, before any RPC call or key use
+{
+  const k = runKeeper(['--dry-run'], { envExtra: { PROTECTION_MANAGER: '0x9E9E5594e93EB5DF6B1055aD0dca43180Bd1dCe8' } });
+  const code = await k.done;
+  ok(code === 2 && k.lines.some((l) => l.level === 'error' && String(l.msg).startsWith('Refusing to run: PROTECTION_MANAGER is the deprecated v1')) && k.find('keeper started').length === 0,
+    '15 keeper refuses the deprecated v1 manager at startup', { code });
+}
+
+// 16. rounds are throttled: a burst of blocks gives a few rounds, each on the newest block, never a queue
+{
+  const k = runKeeper([], { key: KEYS[1], envExtra: { ARC_WS_URL: 'ws://127.0.0.1:1', ROUND_MIN_INTERVAL_MS: '1500' } });
+  const mined = [];
+  const start = Date.now();
+  // 40 blocks in about 4 seconds: far more than one round every 1.5 s
+  while (Date.now() - start < 4000) {
+    await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'anvil_mine', params: ['0x1'] }) });
+    mined.push(Date.now());
+    await sleep(100);
+  }
+  await sleep(2500); // let the last scheduled round run
+  k.child.kill('SIGTERM');
+  await k.done;
+  const rounds = k.find('round');
+  const blocks = rounds.map((r) => Number(r.block));
+  const increasing = blocks.every((b, i) => i === 0 || b > blocks[i - 1]);
+  // the last round must read a block that the keeper has seen: never a block older than the newest completed one
+  ok(rounds.length >= 2 && rounds.length <= 5 && increasing,
+    '16 round throttle: a burst of blocks gives a few rounds, block numbers increase, nothing queues', { rounds: rounds.length, blocksMined: mined.length, blocks });
+}
+
 console.log(failures ? `\n${failures} check(s) failed` : '\nall keeper checks passed');
 anvil.kill();
 process.exit(failures ? 1 : 0);

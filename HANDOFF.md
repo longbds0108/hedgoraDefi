@@ -61,7 +61,7 @@ Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, 
 ### Hosting (2026-12-05)
 - **App:** Vercel project `hedgora` → https://hedgora.vercel.app. Root Directory `apps/web`, nối GitHub `longbds0108/hedgoraDefi`, push lên `main` là tự deploy. Biến `DEEPSEEK_API_KEY` (Production + Preview) đặt trên Vercel.
 - **Keeper:** Railway project `vibrant-blessing` (id `aa7b9535-…`), service `hedgoraDefi`, Root Directory `keeper`, build bằng Dockerfile. Biến: `KEEPER_PRIVATE_KEY` (ví `0xeB54…0089`, chủ dự án tự đặt) và `REFRESH_MOCK_FEEDS`. Xem log: `railway logs --deployment` (máy đã `railway link`).
-  - **Lưu ý (2026-12-06):** Railway đang chạy bản cũ: vòng lặp 15 s (`interval=15000`), không có WebSocket, không có `ALERT_WEBHOOK_URL`. Bản WebSocket + alert nằm trong repo (`keeper/keeper.mjs`) nhưng chưa deploy. Muốn deploy: `railway up --detach` từ `keeper/`, rồi kiểm tra log có dòng `watching Arc new blocks over WebSocket`. Đặt `ALERT_WEBHOOK_URL` là biến bí mật, không ghi giá trị vào repo.
+  - **Cập nhật (2026-12-06):** Railway chạy bản WebSocket (`railway up --detach` từ `keeper/`), có dòng `keeper started` với `chainId=5042002` và manager v2, và `watching Arc new blocks over WebSocket`. Số round tối đa 1 lần mỗi `ROUND_MIN_INTERVAL_MS` (2 s): bản đầu chạy một round mỗi block và bị RPC Arc từ chối (`Request exceeds defined limit.`), nên đã rollback về bản 15 s (commit `241e3f2`) rồi deploy lại bản đã throttle. Chưa đặt `ALERT_WEBHOOK_URL` (biến bí mật, không ghi giá trị vào repo).
 - Thư mục gốc có `.vercel/` và `.env.local` (token OIDC của Vercel CLI); cả hai đã được gitignore.
 
 ---
@@ -176,7 +176,7 @@ Không dùng được hoặc chưa xác minh:
 ```bash
 cd contracts && npm ci && forge build && FOUNDRY_FUZZ_RUNS=1000 forge test        # 109 đạt, 3 skip (fork)
 FORK_TESTS=true forge test --match-path 'test/fork/*'                             # 6 đạt, cần mạng
-cd ../keeper && npm ci && npm test && npm run bench:test                           # keeper 21 kiểm tra, bench 5 kiểm tra
+cd ../keeper && npm ci && npm test && npm run bench:test                           # keeper 22 kiểm tra, bench 5 kiểm tra
 cd ../apps/web && npm ci && npx tsc --noEmit --incremental false -p . && npm test && npm run build
 ```
 
@@ -265,7 +265,7 @@ const { chromium } = require('playwright');
     - Test: forge 109 đạt + 3 skip (fork), fork 6/6, keeper 17/17, web 10/10.
 15. Keeper nhiều block, bench, CI và trung thực hoá (2026-12-06):
     - Keeper (`keeper/keeper.mjs`): đăng ký block mới qua WebSocket, fallback polling `INTERVAL_MS` (mặc định 1 s); mỗi vòng đọc `quote()` của mọi policy qua Multicall3 và gửi tối đa một tx cho mỗi policy. Giữ nguyên: mô phỏng trước khi gửi, ký một lần và gửi lại đúng bytes, log JSON, `/health`. Alert webhook (`ALERT_WEBHOOK_URL`) cho lỗi vòng, gas thấp và giá cũ; URL không bao giờ vào log.
-    - Test keeper: 21 kiểm tra (thêm 13: webhook nhận `low-gas` và `round-failure`, token không lộ; 14: WebSocket bị từ chối thì chuyển sang polling).
+    - Test keeper: 22 kiểm tra (thêm 13: webhook nhận `low-gas` và `round-failure`, token không lộ; 14: WebSocket bị từ chối thì chuyển sang polling; 15: từ chối manager v1 lúc khởi động; 16: throttle round, block mới nhất thắng).
     - `bench/`: `price-drop.mjs` (driver), `independent-executor.mjs` (executor không phụ thuộc keeper), `summary.mjs` (sinh `summary.md` từ `runs.csv`), `test/summary.test.mjs` (5 kiểm tra trên fixture). **Chưa chạy live:** thiếu key feed owner (ví keeper), chưa có policy chuẩn bị, chưa có EURC. Xem `bench/README.md`.
     - `.github/workflows/ci.yml`: contracts (build, test 1000 fuzz runs), keeper (e2e anvil, bench test), web (typecheck, test, build). Dùng `actions/checkout@v4`, `actions/setup-node@v4`, `foundry-rs/foundry-toolchain@v1` (đều có tag). **Chưa chạy trên GitHub.**
     - `JUDGE.md` (một trang) và README mới: ràng buộc "đã chứng minh ở đâu", kiến trúc, vai trò, giới hạn.
@@ -282,14 +282,14 @@ const { chromium } = require('playwright');
 ## 11. Việc tiếp theo (theo thứ tự ưu tiên)
 
 **0. Việc cần làm ngay (2026-12-06)**
-1. Đẩy lên GitHub để CI chạy lần đầu (cần bạn yêu cầu push). Nếu đỏ, sửa; chỉ thêm badge sau khi xanh.
-2. Redeploy keeper trên Railway với bản WebSocket + alert (xem mục Hosting). Đặt `ALERT_WEBHOOK_URL` trong Railway.
+1. CI trên GitHub: xem tab Actions sau khi push. Nếu đỏ, sửa; chỉ thêm badge sau khi xanh.
+2. Keeper trên Railway đã chạy bản WebSocket (xem mục Hosting). Còn lại: đặt `ALERT_WEBHOOK_URL` trong Railway khi có URL.
 3. Bench live (`bench/`): cần (a) `BENCH_FEED_OWNER_PRIVATE_KEY` = khoá ví keeper, đặt trong file `.env` không commit hoặc biến môi trường trên máy; (b) EURC trên ví demo `0xd3cC…Eab7` (faucet Circle); (c) `bench/cases.json` với 30 + 10 policy đã chuẩn bị, có cap-binding cho cả USDC và EURC; (d) quyết định có tạm dừng Railway keeper trong pha automatic không, để cột `executor` sạch.
-4. Bàn giao admin: khi chủ dự án đưa `ADMIN_ADDRESS` (chỉ địa chỉ công khai), chạy `script/handover.mjs`; admin tự gọi `acceptOwnership()`.
+4. Admin (quyết định 2026-12-06): Testnet: the deployer 0x6908…446B remains owner by decision; a mainnet deployment would use a new multisig. `script/handover.mjs` giữ khối chặn v1 và không được chạy tới ví admin v1 đã lộ khoá.
 
 **A. Lõi sản phẩm (theo blueprint §5)**
 1. Contract Foundry: **v2 đã deploy lên Arc Testnet** (2026-12-05, lịch sử #14), địa chỉ trong `contracts/deployments/arc-testnet.json` và mặc định trong `TESTNET_CORE` (`lib/chain.ts`). Đoạn dưới mô tả lần deploy v1 (nay deprecated). Deploy bằng viem + solc-js 0.8.28 (máy chưa có Foundry), cùng thứ tự với `script/Deploy.s.sol`. Smoke test on-chain đạt (policy #1: HF 1.20 → trả 5 USDC → HF 1.60). `forge test` đạt 52/52 (thêm `test/Branches.t.sol`: vòng đời policy, giới hạn admin, bind vault, adapter gian lận); coverage nhánh: Manager 85%, Executor 100%, Vault 100%. Cả 10 hợp đồng đã verify source trên explorer.testnet.arc.io (exact match, gửi standard JSON input của solc-js; nếu deploy lại bằng forge thì dùng `forge verify-contract --verifier blockscout`).
-   - Xoay khoá admin: key của owner v1 bị lộ nên đã redeploy v2 bằng deployer mới; owner tạm thời là `0x6908c98155284A07b44a53e796592e602F7b446B` cho tới khi chủ dự án đưa `ADMIN_ADDRESS`, sau đó chạy `script/handover.mjs` và admin tự gọi `acceptOwnership()`.
+   - Xoay khoá admin: key của owner v1 bị lộ nên đã redeploy v2 bằng deployer mới; owner là `0x6908c98155284A07b44a53e796592e602F7b446B` (quyết định cho testnet). Mainnet sẽ dùng multisig mới.
    - Chain Arc Testnet có `requestsHash` trong block (Prague), nên `evm_version = cancun` chạy được.
 2. ~~Luồng đọc/ghi trong app~~ **xong** (xem mục 4 và lịch sử #12).
 3. Keeper block subscription, 1 s fallback, webhook hook, benchmark driver và independent executor đã được triển khai trong workspace. Railway hiện có thể vẫn chạy image cũ đến khi deploy lại. Chưa có webhook URL, prepared case file, hay báo cáo 40 vòng live. Execution permissionless mặc định; nhiều keeper cùng lúc được bảo vệ bằng simulation và contract cooldown/recheck. Activity vẫn dùng explorer API + RPC, chưa có indexer riêng.

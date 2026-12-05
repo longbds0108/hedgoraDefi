@@ -15,7 +15,7 @@
   "admin": {
     "address": null,
     "interimOwner": "0x6908c98155284A07b44a53e796592e602F7b446B",
-    "status": "not handed over yet: run script/handover.mjs with ADMIN_ADDRESS"
+    "status": "Testnet: the deployer 0x6908…446B remains owner by decision; a mainnet deployment would use a new multisig."
   },
   "deployer": {
     "address": "0x6908c98155284A07b44a53e796592e602F7b446B",

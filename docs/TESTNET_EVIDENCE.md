@@ -13,7 +13,7 @@ Arc Testnet explorer (Blockscout, full match). v1 is kept in `contracts/deployme
 
 | Check | Value |
 |---|---|
-| `ProtectionManager.owner()` | `0x6908c98155284A07b44a53e796592e602F7b446B`: fresh deployer, **interim owner** until the admin address is given; then `script/handover.mjs` calls `transferOwnership(ADMIN_ADDRESS)` and the admin calls `acceptOwnership()` |
+| `ProtectionManager.owner()` | `0x6908c98155284A07b44a53e796592e602F7b446B`: the deployer. Testnet: the deployer 0x6908…446B remains owner by decision; a mainnet deployment would use a new multisig. |
 | `pendingOwner()` | none yet |
 | `isKeeper` keeper `0xeB54…0089` / stranger `0xE48b…bfc6` / v1 deployer `0xF964…6a57` | true / false / false |
 | `isAdapter` for the four adapters (cirbtc-usdc, cirbtc-eurc, mock-usdc, mock-eurc) | true ×4 |
@@ -74,6 +74,19 @@ Minted on Arc: 4.999838 USDC, fee 0.000162 USDC (`MintAndWithdraw`). The browser
 typechecked and its page loads; a transfer signed through the browser wallet was **Not run** (no browser wallet with
 source-chain USDC in this environment). It uses the same contracts, arguments and Iris endpoints as the script run above.
 
+## Gas and tip economics: measured (2026-12-06)
+
+Read-only, from real receipts on `https://rpc.testnet.arc.io` (no key used).
+
+| Execution | Tx | Block | gasUsed | effectiveGasPrice | Cost in USDC (gas is native USDC, 18 dp) |
+|---|---|---|---|---|---|
+| v2, permissionless (no role) | `0x56d817e41d4f21f20bb8d87e111608ee3d2705fda3d50a337e5a4c6acb12a364` | 75763924 | 290,752 | 25 gwei | 0.0072688 |
+| v1, keeper (deprecated) | `0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1` | 75751175 | 269,785 | 25 gwei | 0.006744625 |
+
+- The v2 permissionless run paid a tip of 0.003855 USDC, below its gas cost of 0.0072688 USDC.
+- `apps/web/lib/tip.ts` holds the measured value. The policy form defaults the tip cap to 0.01 USDC (at least the cost, rounded up to 0.007269 USDC) and warns when a cap is set below the measured cost. Test: `apps/web/tests/tip.test.ts`.
+- Two samples only. Re-measure when the gas price changes.
+
 ## Oracle: Stork pull adapter: built, Not run on Arc Testnet
 
 `StorkPriceAdapter` verifies a signed Stork update inside `executeProtectionWithPrice` (14 Foundry tests with a local Stork
@@ -97,7 +110,7 @@ Fork tests are opt-in (`FORK_TESTS=true`); last run 6/6 passed.
 | Foundry (`forge test`) | 109 passed, 3 skipped (fork tests without `FORK_TESTS`), 0 failed |
 | Foundry fork tests (`FORK_TESTS=true`) | 6 passed |
 | Keeper (`node test/e2e.mjs`, anvil) | 21 / 21 passed (2026-12-05, after the alert and WebSocket checks were added) |
-| Web (`npm test`) | 10 / 10 passed |
+| Web (`npm test`) | 15 / 15 passed |
 
 # v1 deployment (deprecated), 2026-12-05
 
@@ -108,7 +121,7 @@ which only allowlisted keepers could execute.
 
 | Role | Address | Notes |
 |---|---|---|
-| Keeper (Railway, loop every 15 s) | `0xeB547BF08F04bcF8911dCCD0989175513a9E0089` | Dedicated keeper wallet, registered with `isKeeper`. Also owns the two mock price feeds. Key only in Railway variables. |
+| Keeper (Railway, rounds at most every 2 s, block subscription) | `0xeB547BF08F04bcF8911dCCD0989175513a9E0089` | Dedicated keeper wallet, registered with `isKeeper`. Also owns the two mock price feeds. Key only in Railway variables. |
 | Demo borrower | `0xd3cC8602718285d51C82D62c7D73c0143F69Eab7` | Throwaway testnet wallet created for this run. Policies #3 and #4. |
 | Admin (v1 ProtectionManager owner) | `0xF9642B695D4DDf58599c953a791F94c2e96b6a57` | v1 deployer, retired (see "Admin key"). Funded the demo wallet and market liquidity. |
 
@@ -241,7 +254,7 @@ The v1 owner key was exposed, so the whole system was redeployed as v2 with a fr
 
 Preparation (before the audience): a wallet with a mock position and a policy whose trigger sits just under the current HF,
 for example HF 1.78 with trigger 1.70, target 1.90, allocation 3, max 1 per run. The Railway keeper must be running
-(`railway logs` shows a `round` line every 15 s).
+(`railway logs` shows a `round` line about every 2 s).
 
 1. **0:00 Dashboard.** Show the position (debt, HF), the policy (trigger, target, allocation) and the reserve. Everything
    is read from chain at the block shown in the header.

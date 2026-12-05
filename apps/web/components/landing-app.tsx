@@ -159,8 +159,8 @@ export function SecurityActors() {
 
 /* ---------- Build status ---------- */
 const STATUS_COLS: { state: 'built' | 'next' | 'planned'; title: string; items: string[] }[] = [
-  { state: 'built', title: 'Built', items: ['Contracts on Arc Testnet, v2 (unaudited, all 14 source-verified)', 'Permissionless execution with an optional capped tip (≤ 0.5 %)', 'Test markets with Circle testnet cirBTC collateral; mcirBTC fallback', 'CCTP V2 top-up page: five source testnets, one transfer recorded', 'Testnet keeper on a dedicated wallet, polling every 15 s'] },
-  { state: 'next', title: 'Next', items: ['Block-subscription keeper and alert webhook: built and tested, not yet deployed', 'Price-drop benchmark on Arc Testnet (30 automatic and 10 fallback runs): not run yet', 'A fresh price feed on Arc (Stork adapter is built; needs an API key)', 'Morpho Blue and Aave V4 adapters: built, fork-tested, not deployed', 'Independent audit before any mainnet deploy'] },
+  { state: 'built', title: 'Built', items: ['Contracts on Arc Testnet, v2 (unaudited, all 14 source-verified)', 'Permissionless execution with an optional capped tip (≤ 0.5 %)', 'Test markets with Circle testnet cirBTC collateral; mcirBTC fallback', 'CCTP V2 top-up page: five source testnets, one transfer recorded', 'Testnet keeper on a dedicated wallet, following new blocks, at most one round every 2 s'] },
+  { state: 'next', title: 'Next', items: ['Keeper alert webhook: built and tested, not configured on the testnet keeper yet', 'Price-drop benchmark on Arc Testnet (30 automatic and 10 fallback runs): not run yet', 'A fresh price feed on Arc (Stork adapter is built; needs an API key)', 'Morpho Blue and Aave V4 adapters: built, fork-tested, not deployed', 'Independent audit before any mainnet deploy'] },
   { state: 'planned', title: 'Planned · unverified', items: ['Circle Borrow (cirBTC) as a real market', 'Permit2 approvals', 'Gateway deposits'] },
 ];
 
