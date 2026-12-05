@@ -21,7 +21,7 @@ import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
-import { createPublicClient, createWalletClient, defineChain, http, parseUnits } from 'viem';
+import { createPublicClient, createWalletClient, defineChain, encodePacked, http, keccak256, parseUnits, toHex } from 'viem';
 import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -30,8 +30,9 @@ const KEEPER = join(here, '..', 'keeper.mjs');
 const PORT = 18645, PROXY_PORT = 18646;
 const RPC = `http://127.0.0.1:${PORT}`;
 // anvil's default dev mnemonic: 0 admin/deployer, 1 keeper, 2 second keeper, 3 alice
-const KEYS = [0, 1, 2, 3].map((i) => `0x${Buffer.from(mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex: i }).getHdKey().privateKey).toString('hex')}`);
-const [admin, k1, k2, alice] = KEYS.map((k) => privateKeyToAccount(k));
+const KEYS = [0, 1, 2, 3, 4].map((i) => `0x${Buffer.from(mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex: i }).getHdKey().privateKey).toString('hex')}`);
+const [admin, k1, k2, alice, bob] = KEYS.map((k) => privateKeyToAccount(k));
+const storkSigner = privateKeyToAccount(`0x${'5707c'.padStart(64, '0')}`);
 const USD = 1_000_000n;
 
 let failures = 0;
@@ -96,7 +97,7 @@ const block = await pub.getBlock();
 const params = {
   adapter: adapter.address, positionId: `0x${alice.address.slice(2).toLowerCase().padStart(64, '0')}`,
   trigger: parseUnits('1.3', 18), target: parseUnits('1.6', 18), maxPerExecution: 200n * USD, dailyLimit: 500n * USD,
-  cooldown: 30, expiry: block.timestamp + 86_400n * 30n,
+  cooldown: 30, expiry: block.timestamp + 86_400n * 30n, tipBps: 0, tipMax: 0n, keeperOnly: false,
 };
 await tx(alice, manager, 'createPolicy', [params, 1_000n * USD]);
 const debt = () => read(market, 'debtOf', [alice.address]);
@@ -241,12 +242,18 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
     '8 restart inside cooldown: reads on-chain state, sends nothing', k.find('round')[0]?.skips);
 }
 
-// 9. an unregistered key is refused before any send
+// 9. a non-allowlisted address runs, but skips a policy that opted into keeperOnly
 {
   await tx(admin, manager, 'setKeeper', [k2.address, false]);
+  await tx(alice, manager, 'updatePolicy', [1n, { ...params, dailyLimit: 2_000n * USD, keeperOnly: true }]);
+  await warpFresh(31, 50_000n * 10n ** 8n); // HF 4,000 / 3,300 = 1.21
+  const nonce = await pub.getTransactionCount({ address: k2.address });
   const k = runKeeper(['--once'], { key: KEYS[2] });
   const code = await k.done;
-  ok(code === 2 && k.lines.some((l) => /not a registered keeper/.test(l.msg ?? '')), '9 unregistered keeper exits before sending', code);
+  ok(code === 0 && k.lines.some((l) => /not an allowlisted keeper/.test(l.msg ?? '')) && k.find('skipped: policy is keeperOnly and this address is not allowlisted').length === 1
+    && (await pub.getTransactionCount({ address: k2.address })) === nonce && (await debt()) === 3_300n * USD,
+    '9 non-allowlisted keeper starts, skips the keeperOnly policy, sends nothing', code);
+  await tx(alice, manager, 'updatePolicy', [1n, { ...params, dailyLimit: 2_000n * USD }]);
 }
 
 // 10. the node accepts a transaction but the answer is lost (504): the same signed bytes are re-sent,
@@ -272,6 +279,81 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
   const ex = k.find('executed')[0];
   ok(code === 0 && dropped === 1 && retry?.hash === ex?.tx && (await pub.getTransactionCount({ address: k1.address })) === nonce + 1,
     '10 lost send response: same hash re-sent, exactly one transaction (nonce +1)', { retried: retry?.hash, executed: ex?.tx });
+}
+
+// 11. permissionless with a tip: a non-allowlisted address executes an open policy and earns the capped tip.
+//     Allocation left 100: budget 100, amount + 0.5% tip > 100 -> amount 99.5, tip 0.4975 (same split as the contract).
+{
+  await tx(alice, manager, 'updatePolicy', [1n, { ...params, dailyLimit: 2_000n * USD, tipBps: 50, tipMax: 1n * USD }]);
+  await warpFresh(31, 50_000n * 10n ** 8n); // HF 4,000 / 3,100 = 1.29
+  const before = await read(usdc, 'balanceOf', [k2.address]);
+  const k = runKeeper(['--once'], { key: KEYS[2] });
+  const code = await k.done;
+  const ex = k.find('executed')[0];
+  const earned = (await read(usdc, 'balanceOf', [k2.address])) - before;
+  ok(code === 0 && ex?.repaid === '99.5 USDC' && ex?.tipEarned === '0.4975 USDC' && earned === 497_500n && (await debt()) === 3_000_500_000n,
+    '11 non-allowlisted executor repays 99.5 USDC and earns a 0.4975 USDC tip from the allocation', { repaid: ex?.repaid, tip: ex?.tipEarned, earned });
+}
+
+// 12. Stork-priced market: the stored price is stale, the keeper fetches a signed update from the (local stand-in for
+//     the) Stork REST API with its key, and executes with executeProtectionWithPrice in one transaction.
+{
+  const stork = await deploy('StorkHarness', [storkSigner.address]);
+  const feedS = await deploy('StorkPriceAdapter', [stork.address, 'BTCUSD']);
+  const marketS = await deploy('MockLendingMarket', [mbtc.address, usdc.address, feedS.address, parseUnits('0.8', 18)]);
+  const adapterS = await deploy('MockLendingAdapter', [marketS.address]);
+  await tx(admin, manager, 'setAdapter', [adapterS.address, true]);
+  await tx(admin, usdc, 'mint', [admin.address, 100_000n * USD]);
+  await tx(admin, usdc, 'approve', [marketS.address, 100_000n * USD]);
+  await tx(admin, marketS, 'supply', [100_000n * USD]);
+  const ASSET_ID = keccak256(toHex('BTCUSD'));
+  const signed = async (price, tsSec) => {
+    const ts = BigInt(tsSec) * 1_000_000_000n;
+    const root = keccak256(toHex('publishers')), alg = keccak256(toHex('median'));
+    const h = keccak256(encodePacked(['address', 'bytes32', 'uint256', 'int256', 'bytes32', 'bytes32'], [storkSigner.address, ASSET_ID, ts, price, root, alg]));
+    const sig = await storkSigner.signMessage({ message: { raw: h } });
+    // shaped like Stork's REST AggregatedSignedPrice (stork_signed_price)
+    return { timestamp: Number(ts), asset_id: 'BTCUSD', stork_signed_price: {
+      public_key: storkSigner.address, encoded_asset_id: ASSET_ID, price: price.toString(),
+      timestamped_signature: { signature: { r: sig.slice(0, 66), s: `0x${sig.slice(66, 130)}`, v: `0x${sig.slice(130, 132)}` }, timestamp: Number(ts), msg_hash: h },
+      publisher_merkle_root: root, calculation_alg: { type: 'median', version: 'v1', checksum: alg } } };
+  };
+  const { encodeUpdate, toInput } = await import('../stork.mjs');
+  const now0 = Number((await pub.getBlock()).timestamp);
+  const first = encodeUpdate(toInput('BTCUSD', await signed(80_000n * 10n ** 18n, now0)));
+  const h0 = await w(admin).writeContract({ address: feedS.address, abi: feedS.abi, functionName: 'updatePrice', args: [first], value: 1n });
+  await pub.waitForTransactionReceipt({ hash: h0 });
+  // bob: 0.1 BTC at 80,000, debt 4,000 -> HF 1.6, policy with a 1,000 cap
+  await tx(admin, mbtc, 'mint', [bob.address, 10_000_000n]);
+  await tx(bob, mbtc, 'approve', [marketS.address, 10_000_000n]);
+  await tx(bob, marketS, 'depositCollateral', [10_000_000n]);
+  await tx(bob, marketS, 'borrow', [4_000n * USD]);
+  await tx(admin, usdc, 'mint', [bob.address, 2_000n * USD]);
+  await tx(bob, usdc, 'approve', [vault.address, 2_000n * USD]);
+  await tx(bob, vault, 'deposit', [usdc.address, 2_000n * USD]);
+  const blk = await pub.getBlock();
+  await tx(bob, manager, 'createPolicy', [{ ...params, adapter: adapterS.address, positionId: `0x${bob.address.slice(2).toLowerCase().padStart(64, '0')}`,
+    maxPerExecution: 1_000n * USD, dailyLimit: 1_000n * USD, expiry: blk.timestamp + 86_400n * 30n }, 2_000n * USD]);
+  const bobId = (await read(manager, 'nextPolicyId')) - 1n;
+  await rpc('evm_increaseTime', [7200]); await rpc('evm_mine'); // stored Stork price now 2 h old
+  const stale = await read(manager, 'quote', [bobId]);
+  let auth = null;
+  const now1 = Number((await pub.getBlock()).timestamp);
+  const fresh = await signed(60_000n * 10n ** 18n, now1);
+  const api = createServer((req, res) => {
+    auth = req.headers.authorization ?? null;
+    if (auth !== 'Basic test-key' || !req.url.startsWith('/v1/prices/latest?assets=BTCUSD')) { res.writeHead(401); res.end(); return; }
+    res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ data: { BTCUSD: fresh } }));
+  });
+  await new Promise((r) => api.listen(PROXY_PORT + 2, r));
+  const k = runKeeper(['--once'], { key: KEYS[1], envExtra: { STORK_API_KEY: 'test-key', STORK_REST_URL: `http://127.0.0.1:${PROXY_PORT + 2}`, STORK_ADAPTERS: `${adapterS.address}:BTCUSD` } });
+  const code = await k.done;
+  api.close();
+  const ex = k.find('executed').find((e) => e.id === bobId.toString());
+  const [, answer] = await read(feedS, 'latestRoundData');
+  ok(stale.skip === 8 && auth === 'Basic test-key' && k.find('stork update makes the policy executable').length === 1 && ex?.repaid === '1000 USDC' && answer === 60_000n * 10n ** 18n && code === 0,
+    '12 stale Stork price: keeper fetches a signed update (key in header), executes with executeProtectionWithPrice', { skipBefore: stale.skip, repaid: ex?.repaid, tx: ex?.tx });
+  ok(!k.lines.some((l) => JSON.stringify(l).includes('test-key')), '12b the Stork key never appears in the keeper log');
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall keeper checks passed');

@@ -1,0 +1,191 @@
+{
+  "network": "arc-testnet",
+  "chainId": 5042002,
+  "deployedAt": "2026-12-05T02:48:15.154Z",
+  "compiler": "solc 0.8.28, optimizer 200 runs, evm cancun",
+  "audited": false,
+  "admin": "0xF9642B695D4DDf58599c953a791F94c2e96b6a57",
+  "keeper": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+  "keeperNote": "Dedicated keeper wallet since 2026-12-05. The deployer was removed as keeper. The keeper also owns both mock price feeds (testnet only) so it can refresh them.",
+  "core": {
+    "ReserveVault": "0x1fD0a4E126054C7dfeB3B53cAc9e1fe1F0bA1B16",
+    "ProtectionManager": "0x9E9E5594e93EB5DF6B1055aD0dca43180Bd1dCe8",
+    "RepayExecutor": "0xdb553cb591edf3cb2b8646b70d87609e4bfba501"
+  },
+  "tokens": {
+    "USDC": "0x3600000000000000000000000000000000000000",
+    "EURC": "0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a"
+  },
+  "testnetMocks": {
+    "MockCirBTC": "0x6e87ae09173a0837c4882a0340436c19cccafba9",
+    "MockFeedCirBtcUsd": "0x2ef955273c4bd0466afe19c452126b1a4799a941",
+    "MockFeedCirBtcEur": "0x6dc75269fec4bef8e004432d8d69fee51097e58e",
+    "MockMarketUSDC": "0xa571e6a78f48edc93465eb90f8dfa2d5d9053d48",
+    "MockMarketEURC": "0x71f6368842178803ae7e784d003f9c6f988ceb31",
+    "AdapterUSDC": "0x31ea6248d59407fbdcbaccb6c9cafa978ac0e700",
+    "AdapterEURC": "0x7418ca1b42e4ea65afb35c03bf311704a24653d6"
+  },
+  "transactions": [
+    {
+      "step": "deploy executor",
+      "hash": "0x9b738c81f565bbea82ef4e184d5dcbf88ef0084ddfeef9d3a0ab5f15b9ed81df"
+    },
+    {
+      "step": "bindExecutor",
+      "hash": "0x6f79a3d26bf4faedf6ef934b026b8202fe3e5dfdd8551667ddf1d50c3fa2c12b"
+    },
+    {
+      "step": "vault.bind",
+      "hash": "0xa7d9d3cb7760ebeed102588470fbbf634aee58c2ffd167898fde396bb4423886"
+    },
+    {
+      "step": "deploy mbtc",
+      "hash": "0x40da9d6db602b526813080228f3d172241e8cfcfa73caed80c3c3f8cbe812cca"
+    },
+    {
+      "step": "deploy feedUsd",
+      "hash": "0xf6e560bdf5cfdfccd58d1bb9c8e62babdf7dcfe041a7da22d662b62a15e8c3ae"
+    },
+    {
+      "step": "deploy feedEur",
+      "hash": "0x0661dc0bdb7e74e2d60ff4e7f9317a653ebc3fe239a8db075ff0091ccd3d2bbb"
+    },
+    {
+      "step": "deploy marketUsd",
+      "hash": "0x56b428a63af25b2f63b8b31499ae3ad1da716a626285f48b4ee4394a3aaf1c2c"
+    },
+    {
+      "step": "deploy marketEur",
+      "hash": "0x14470844d65aefe0407006e3fa2121dded1d81674f16a0b417126e3e27131752"
+    },
+    {
+      "step": "deploy adapterUsd",
+      "hash": "0x87693dc2cad6f9531239b73f027ff03229f37a129c1e0d7079dad21675754f96"
+    },
+    {
+      "step": "deploy adapterEur",
+      "hash": "0x69dd281b399944ce8d1ee3fa2e89805e18b73f3b4914febc64e640176eb8909a"
+    },
+    {
+      "step": "setAdapter USDC",
+      "hash": "0x935fefddd506b4f253a2f3d0fc86135b1c135ac4a31d50bd265270ed3b6f8d2c"
+    },
+    {
+      "step": "setAdapter EURC",
+      "hash": "0x16ed71057542bd9ff555b65f6e23b6a1ed9b56bafe8cbfafc3567f16ce27fe9b"
+    },
+    {
+      "step": "setKeeper deployer (temporary)",
+      "hash": "0x88352e4dc2da54bd0d488752405582b083c13f4e01a7c843f25f5a66069747e0"
+    }
+  ],
+  "verification": {
+    "explorer": "https://explorer.testnet.arc.io",
+    "status": "all 10 contracts fully verified (exact match, Blockscout v12)",
+    "method": "standard JSON input, solc v0.8.28+commit.7893614a, optimizer 200, evm cancun, license MIT",
+    "verifiedAt": "2026-12-05"
+  },
+  "deployBlock": 75668023,
+  "testnetOperations": [
+    {
+      "step": "supply mock USDC market 25 USDC (no supplier withdraw in the mock)",
+      "hash": "0x7de47c578aaa146e1e3fdda2d23aa957294f608e3d16106b7a9f9ab082324d46"
+    },
+    {
+      "step": "supply mock EURC market 50 EURC (no supplier withdraw in the mock)",
+      "hash": "0xc7f5f172ce38e32272020a4001e0784a00515a6af6f58f37eb6b850b95cd3e8b"
+    },
+    {
+      "step": "mock feed cirBTC/USD set to 80000",
+      "hash": "0xd868b2c68d8eabd498e96a81e350ad19c28e6307299d93f70eaf2b8318f77b96"
+    },
+    {
+      "step": "keeper/keeper.mjs --once executed policy #2: repaid 9 EURC, HF 1.287 -> 1.600",
+      "hash": "0x4335b382e34a5cbdad7603afee0d395bc728e2d01b29bcf2262a2d4eead73ad8"
+    },
+    {
+      "step": "setKeeper(0xeB54…0089, true)",
+      "hash": "0x3e552fc17cbb5a2c4da3d01b94af1bee96e1ab85b8846c2416fedd355a054aed"
+    },
+    {
+      "step": "setKeeper(deployer, false)",
+      "hash": "0x8a29b298f9dc088c0c9178845be38d60488ccf23168f23fa3db18c007f7f56c3"
+    },
+    {
+      "step": "MockFeedCirBtcUsd transferOwnership to keeper",
+      "hash": "0x14b54bbba2bc584116c6d3773d9d73d7e2a8b48f34c1585eb5471fc4133308b0"
+    },
+    {
+      "step": "MockFeedCirBtcEur transferOwnership to keeper",
+      "hash": "0x15879666439cb7e41e1c654c4f2218d5fc163ed6a7bb9c97d2eb26a8f3d548c8"
+    }
+  ],
+  "mockFeedOwner": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+  "demo": {
+    "date": "2026-12-05",
+    "evidence": "docs/TESTNET_EVIDENCE.md",
+    "demoWallet": "0xd3cC8602718285d51C82D62c7D73c0143F69Eab7",
+    "demoWalletNote": "Throwaway testnet wallet; key never in the repo.",
+    "policies": {
+      "3": "Railway keeper scenarios A-C (revoked after the run)",
+      "4": "full UI lifecycle (revoked)"
+    },
+    "railwayKeeperExecutions": [
+      {
+        "policy": 3,
+        "tx": "0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1",
+        "block": 75751175,
+        "amount": "1 USDC",
+        "limitedBy": "maxPerExecution",
+        "debt": "21 -> 20",
+        "hf": "1.5238 -> 1.6000",
+        "secondsAfterTrigger": 4
+      },
+      {
+        "policy": 3,
+        "tx": "0x4d01bd0a78f4b1dd490f1f798e70671b72bc0f030fc099317f2515c43b659658",
+        "block": 75751307,
+        "amount": "0.5 USDC",
+        "limitedBy": "dailyLimit",
+        "debt": "20 -> 19.5",
+        "hf": "1.6000 -> 1.6410"
+      },
+      {
+        "policy": 3,
+        "tx": "0x45e4b637d0daae02774d7ecf4906d1461643fe1a7a0a1de1a91eda7469ce48a3",
+        "block": 75751431,
+        "amount": "1.5 USDC",
+        "limitedBy": "allocation",
+        "debt": "19.5 -> 18",
+        "hf": "1.6410 -> 1.7778"
+      }
+    ],
+    "triggerTx": "0x019506d5b30b4eb8bf3a41df336159893957ad55e7b1b5ecae2fd068bb5328eb",
+    "pauseTx": "0x0a29908ae20d4652b7e43772331e31c5907963585c642aeaff7da62596ce9dc2",
+    "revokeTx": "0xc6ccac941a8397b77d952137b4300c23ce2c867af22b4a9a9f094db5c4cd6d9d",
+    "marketLiquidityAdded": {
+      "by": "admin",
+      "amount": "10 USDC",
+      "tx": "0x5ecb76dc8fbdd148d572a529986e71b0e7753f9621a4b032eebc1f104d81e4aa"
+    }
+  },
+  "adminKeyStatus": {
+    "checkedAtBlock": 75750848,
+    "owner": "0xF9642B695D4DDf58599c953a791F94c2e96b6a57",
+    "exposed": true,
+    "canStill": [
+      "setKeeper",
+      "setAdapter",
+      "setMaxOracleAge (1 s - 1 day)",
+      "pause/unpause"
+    ],
+    "cannot": [
+      "move reserves",
+      "change a policy's adapter, amounts or recipient",
+      "set mock prices (feeds owned by the keeper wallet)"
+    ],
+    "isKeeper": false,
+    "recommendation": "transferOwnership to a fresh operator wallet; never reuse for mainnet"
+  },
+  "deprecated": "Replaced by v2 on 2026-12-05: its admin key was exposed and execution was keeper-only."
+}

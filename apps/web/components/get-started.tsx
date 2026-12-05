@@ -35,13 +35,15 @@ export function GetStarted() {
 
   const steps: Step[] = [
     { key: 'faucet', title: 'Get testnet USDC and EURC', done: hasGas && hasStable,
-      body: 'USDC pays gas on Arc. The faucet sends both stablecoins for free.',
+      body: 'USDC pays gas on Arc. The faucet sends both stablecoins for free. Holding USDC on another testnet? Top up through CCTP.',
       action: <a className="btn btn-secondary btn-sm" href={net.funding.url} target="_blank" rel="noreferrer">Open faucet ↗</a> },
-    { key: 'mint', title: 'Mint test cirBTC', done: minted,
-      body: 'mcirBTC is a test token with no value, used as collateral.',
-      action: <Link className="btn btn-secondary btn-sm" href={`/positions?manage=${key}&op=mint`}>Mint</Link> },
+    { key: 'mint', title: 'Get cirBTC collateral', done: minted,
+      body: 'Circle\'s testnet cirBTC comes from the Circle faucet (Arc Testnet). No cirBTC? The fallback market takes mcirBTC, a test token you can mint.',
+      action: touched.market.collateral.mintable
+        ? <Link className="btn btn-secondary btn-sm" href={`/positions?manage=${key}&op=mint`}>Mint mcirBTC</Link>
+        : <a className="btn btn-secondary btn-sm" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> },
     { key: 'lock', title: 'Lock it as collateral', done: locked,
-      body: 'Deposit mcirBTC into the mock lending market.',
+      body: `Deposit ${touched.market.collateral.symbol} into the test lending market.`,
       action: <Link className="btn btn-secondary btn-sm" href={`/positions?manage=${key}&op=collateral`}>Add collateral</Link> },
     { key: 'borrow', title: 'Borrow a stablecoin', done: borrowed,
       body: 'Borrow close to your future trigger to see protection act sooner.',
@@ -52,8 +54,8 @@ export function GetStarted() {
     { key: 'policy', title: 'Create a protection policy', done: protectedPos,
       body: 'Set trigger, target and limits; allocate part of the reserve.',
       action: <Link className="btn btn-secondary btn-sm" href={`/protection?create=${key}`}>Create policy</Link> },
-    { key: 'keeper', title: 'See the keeper repay', done: keeperActed,
-      body: owner ? 'You own the mock price feeds: lower the price in the Price lab and watch the next keeper round.' : 'When the health factor reaches your trigger, the keeper repays from the allocation. Results appear in Activity.',
+    { key: 'keeper', title: 'See protection repay', done: keeperActed,
+      body: owner ? 'You own the mock price feeds: lower the price in the Price lab and watch the next keeper round.' : 'When the health factor reaches your trigger, the Hedgora keeper (or anyone) executes the policy and the contract repays from the allocation. Results appear in Activity.',
       action: owner ? <Link className="btn btn-secondary btn-sm" href="/positions#price-lab">Price lab</Link> : <Link className="btn btn-secondary btn-sm" href="/activity">Activity</Link> },
   ];
   const done = steps.filter((s) => s.done).length;

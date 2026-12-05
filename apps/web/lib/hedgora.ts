@@ -3,7 +3,7 @@
  * Nothing is estimated or filled in: a failed read is reported as an error, never replaced.
  */
 import {
-  BaseError, ContractFunctionRevertedError, UserRejectedRequestError, createPublicClient, decodeEventLog, erc20Abi, http,
+  BaseError, ChainMismatchError, ContractFunctionRevertedError, InternalRpcError, MethodNotFoundRpcError, MethodNotSupportedRpcError, ResourceUnavailableRpcError, UserRejectedRequestError, createPublicClient, decodeEventLog, erc20Abi, http,
   pad, toHex, type Address, type Hex, type PublicClient,
 } from 'viem';
 import { mockAdapterAbi, mockFeedAbi, mockMarketAbi, protectionManagerAbi, reserveVaultAbi } from './abi';
@@ -66,6 +66,10 @@ export interface PositionLive {
 export interface PolicyParams {
   adapter: Address; positionId: Hex; trigger: bigint; target: bigint;
   maxPerExecution: bigint; dailyLimit: bigint; cooldown: number; expiry: number;
+  /** Executor tip: basis points of the repayment (<= 50) and absolute cap; paid to whoever executes. */
+  tipBps: number; tipMax: bigint;
+  /** true: only allowlisted keepers may execute. false (default): anyone may. */
+  keeperOnly: boolean;
 }
 export interface PolicyLive {
   id: bigint; owner: Address; token: Address; stable: Stable | null;
@@ -73,7 +77,7 @@ export interface PolicyLive {
   lastExecutedAt: number; spentToday: bigint;
   params: PolicyParams;
   allocation: bigint; remainingDaily: bigint;
-  quote: { skip: Skip; hf: bigint; debt: bigint; desired: bigint; amount: bigint } | null;
+  quote: { skip: Skip; hf: bigint; debt: bigint; desired: bigint; amount: bigint; tip: bigint } | null;
   market: MarketRef | null;
 }
 export interface Portfolio {
@@ -151,13 +155,14 @@ export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Po
     const params: PolicyParams = {
       adapter: p.params.adapter, positionId: p.params.positionId, trigger: p.params.trigger, target: p.params.target,
       maxPerExecution: p.params.maxPerExecution, dailyLimit: p.params.dailyLimit, cooldown: Number(p.params.cooldown), expiry: Number(p.params.expiry),
+      tipBps: Number(p.params.tipBps), tipMax: p.params.tipMax, keeperOnly: p.params.keeperOnly,
     };
     return {
       id, owner: p.owner, token: p.token, stable: stableOf(net, p.token), status,
       expired: status !== 'revoked' && Number(blk.timestamp) >= params.expiry,
       version: Number(p.version), lastExecutedAt: Number(p.lastExecutedAt), spentToday: p.spentToday,
       params, allocation, remainingDaily,
-      quote: q ? { skip: SKIP[q.skip] ?? 'None', hf: q.hf, debt: q.debt, desired: q.desired, amount: q.amount } : null,
+      quote: q ? { skip: SKIP[q.skip] ?? 'None', hf: q.hf, debt: q.debt, desired: q.desired, amount: q.amount, tip: q.tip } : null,
       market: net.markets.find((m) => m.adapter.toLowerCase() === params.adapter.toLowerCase()) ?? null,
     };
   }));
@@ -280,18 +285,26 @@ const ERROR_TEXT: Record<string, (args: readonly unknown[]) => string> = {
   BadStatus: (a) => `Not allowed while the policy is ${STATUS[Number(a[0])] ?? 'in this state'}.`,
   InvalidParams: (a) => `Invalid policy parameter: ${String(a[0])}.`,
   NotExecutable: (a) => `Not executable: ${SKIP_TEXT[SKIP[Number(a[0])]] ?? 'skipped'}.`,
-  NotKeeper: () => 'Only a registered keeper can execute protection.',
+  NotKeeper: () => 'This policy is keeper-only: only allowlisted keepers may execute it.',
   EnforcedPause: () => 'Hedgora is paused by the admin. Withdrawals and revokes still work.',
   Unhealthy: () => 'The mock market refuses this: the position would fall below health factor 1.00.',
   InsufficientLiquidity: () => 'The mock market does not hold enough of this stablecoin to lend.',
   RepayTooLarge: () => 'That is more than the outstanding debt.',
   ERC20InsufficientBalance: () => 'Your wallet balance is too low for this amount.',
   ERC20InsufficientAllowance: () => 'The token allowance is too low. Approve again.',
+  OwnableUnauthorizedAccount: () => 'Only the owner of this contract can do this. For the mock price feeds that is the keeper wallet.',
 };
 
 export function explainError(e: unknown): string {
   if (e instanceof BaseError) {
     if (e.walk((x) => x instanceof UserRejectedRequestError)) return 'Rejected in the wallet. Nothing was sent.';
+    // MetaMask answers -32002 while another request (connect, switch or add network) is still open in its popup.
+    if (e.walk((x) => x instanceof ResourceUnavailableRpcError || (x as any)?.code === -32002))
+      return 'The wallet already has a request waiting. Open the wallet extension, approve or reject what is pending there (often a connect or network request), then try again. Nothing was sent.';
+    if (e.walk((x) => x instanceof ChainMismatchError)) return 'The wallet is on another network. Switch it to Arc Testnet and try again. Nothing was sent.';
+    // The public Arc RPC sometimes refuses eth_sendRawTransaction for a moment; the wallet relays that refusal.
+    if (e.walk((x) => x instanceof MethodNotFoundRpcError || x instanceof MethodNotSupportedRpcError || x instanceof InternalRpcError))
+      return 'The Arc RPC used by your wallet refused the transaction for a moment. Try again in a few seconds; check Activity or the explorer first if the wallet showed a hash. Nothing is sent twice by retrying a refused request.';
     const rev = e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null;
     const name = rev?.data?.errorName;
     if (name && ERROR_TEXT[name]) return ERROR_TEXT[name](rev?.data?.args ?? []);
@@ -301,5 +314,6 @@ export function explainError(e: unknown): string {
   }
   const any = e as any;
   if (any?.code === 4001) return 'Rejected in the wallet. Nothing was sent.';
+  if (any?.code === -32002) return 'The wallet already has a request waiting. Open the wallet extension, finish or reject it, then try again. Nothing was sent.';
   return any?.message ?? 'Transaction failed.';
 }

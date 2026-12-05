@@ -23,6 +23,9 @@ contract Handler is Test {
     address[] public actors;
     uint256[] public policyIds;
     uint256 public executions;
+    /// strangers who execute policies; they own nothing in Hedgora, so their balance is tips only
+    address[] public callers;
+    uint256 public tipsQuoted;
 
     constructor(
         ReserveVault vault_,
@@ -40,6 +43,12 @@ contract Handler is Test {
         adapter = adapter_;
         keeper = keeper_;
         actors = actors_;
+        callers.push(address(0xCA11E1));
+        callers.push(address(0xCA11E2));
+    }
+
+    function callerCount() external view returns (uint256) {
+        return callers.length;
     }
 
     function actorCount() external view returns (uint256) {
@@ -72,7 +81,7 @@ contract Handler is Test {
         vault.withdraw(address(usdc), bound(amount, 1, free));
     }
 
-    function createPolicy(uint256 seed, uint256 alloc, uint256 maxPer) external {
+    function createPolicy(uint256 seed, uint256 alloc, uint256 maxPer, uint16 tipBps, uint256 tipMax) external {
         address a = _actor(seed);
         bytes32 pos = adapter.positionIdOf(a);
         if (manager.livePolicyOf(address(adapter), pos) != 0) return;
@@ -86,7 +95,10 @@ contract Handler is Test {
             maxPerExecution: maxPer,
             dailyLimit: maxPer * 2,
             cooldown: 0,
-            expiry: uint64(block.timestamp + 365 days)
+            expiry: uint64(block.timestamp + 365 days),
+            tipBps: uint16(bound(tipBps, 0, 50)),
+            tipMax: bound(tipMax, 0, 50 * USD),
+            keeperOnly: false
         });
         vm.prank(a);
         policyIds.push(manager.createPolicy(p, bound(alloc, 0, free)));
@@ -108,9 +120,14 @@ contract Handler is Test {
     function execute(uint256 seed) external {
         if (policyIds.length == 0) return;
         uint256 pid = policyIds[seed % policyIds.length];
-        if (manager.quote(pid).skip != ProtectionManager.Skip.None) return;
-        vm.prank(keeper);
+        ProtectionManager.Quote memory q = manager.quote(pid);
+        if (q.skip != ProtectionManager.Skip.None) return;
+        // anyone may execute: alternate between the registered keeper and two strangers
+        uint256 pick = (seed >> 8) % 3;
+        if (pick == 0) vm.prank(keeper);
+        else vm.prank(callers[pick - 1]);
         manager.executeProtection(pid);
+        if (pick != 0) tipsQuoted += q.tip;
         executions++;
     }
 
@@ -158,6 +175,23 @@ contract InvariantTest is BaseTest {
             ledger += vault.allocatedBalance(actors[i], address(usdc));
         }
         assertEq(policies, ledger);
+    }
+
+    /// Strangers end up with exactly the tips quoted to them, never more.
+    function invariant_CallersReceiveOnlyQuotedTips() public view {
+        uint256 got;
+        for (uint256 i; i < handler.callerCount(); ++i) {
+            got += usdc.balanceOf(handler.callers(i));
+        }
+        assertEq(got, handler.tipsQuoted());
+    }
+
+    /// Repayments plus tips never exceed a policy's daily limit within a UTC day.
+    function invariant_SpentTodayWithinDailyLimit() public view {
+        for (uint256 i; i < handler.policyCount(); ++i) {
+            ProtectionManager.Policy memory pol = manager.policy(handler.policyIds(i));
+            if (pol.spentDay == block.timestamp / 1 days) assertLe(pol.spentToday, pol.params.dailyLimit);
+        }
     }
 
     /// The executor never keeps funds between calls.

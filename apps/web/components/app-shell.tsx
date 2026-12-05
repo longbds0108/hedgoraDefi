@@ -12,9 +12,9 @@ import { IChevron, IChevronDown, ICopy, IExternal, IMenu, IRefresh, IWallet } fr
 
 export const NAV_GROUPS = [
   { label: 'Overview', items: [['/dashboard', 'Dashboard', '01'], ['/markets', 'Markets', '02'], ['/positions', 'Positions', '03']] },
-  { label: 'Protection', items: [['/protection', 'Protection', '04'], ['/reserve', 'Reserve', '05'], ['/simulator', 'Simulator', '06']] },
-  { label: 'Intelligence', items: [['/assistant', 'Assistant', '07'], ['/activity', 'Activity', '08']] },
-  { label: 'System', items: [['/settings', 'Settings', '09']] },
+  { label: 'Protection', items: [['/protection', 'Protection', '04'], ['/reserve', 'Reserve', '05'], ['/topup', 'Top up (CCTP)', '06'], ['/simulator', 'Simulator', '07']] },
+  { label: 'Intelligence', items: [['/assistant', 'Assistant', '08'], ['/activity', 'Activity', '09']] },
+  { label: 'System', items: [['/settings', 'Settings', '10']] },
 ] as const;
 
 function findCrumb(path: string) {

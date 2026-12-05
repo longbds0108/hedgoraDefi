@@ -30,7 +30,7 @@ function PositionsLive() {
   const { data } = usePortfolio();
   const [open, setOpen] = useState<string | null>(null);
   const [initialOp, setInitialOp] = useState<Op | undefined>();
-  // Deep links from the getting-started guide: /positions?manage=mock-usdc&op=mint
+  // Deep links from the getting-started guide: /positions?manage=cirbtc-usdc&op=collateral
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const k = q.get('manage'), op = q.get('op') as Op | null;
@@ -44,8 +44,10 @@ function PositionsLive() {
       <TxPanel />
       {net.markets.some((m) => m.mock) && (
         <Notice tone="warning" title="Testnet mock market, not a real lending protocol">
-          Hedgora&apos;s own test market: mint test cirBTC (mcirBTC), lock it as collateral and borrow real Arc Testnet USDC or EURC.
-          No interest, no liquidations, and the price feed is set by the deployer. It exists so the protection flow can be tried end to end.
+          Hedgora&apos;s own test markets: lock Circle&apos;s testnet cirBTC (from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a>),
+          or mcirBTC, a test token anyone can mint, as collateral and borrow real Arc Testnet USDC or EURC.
+          No interest and no liquidations. The price comes from a testnet mock feed, because no fresh BTC oracle is published on Arc Testnet
+          (<Link className="link" href="/docs#sources">why</Link>). It exists so the protection flow can be tried end to end.
         </Notice>
       )}
       <div className="grid-2">{data!.positions.map((p) => <PositionCard key={p.market.key} p={p} onManage={() => setOpen(p.market.key)} />)}</div>
@@ -69,7 +71,7 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
   return (
     <div className="card stack">
       <div className="card-header" style={{ marginBottom: 0 }}>
-        <Pair c={{ symbol: 'cirBTC', color: '#f7931a' }} d={{ symbol: p.market.debt, color: '#2775ca' }} sub={<>{p.market.label}{p.market.mock ? ' · testnet' : ''}</>} />
+        <Pair c={{ symbol: p.market.collateral.symbol, color: '#f7931a' }} d={{ symbol: p.market.debt, color: '#2775ca' }} sub={<>{p.market.label}{p.market.mock ? ' · testnet' : ''}</>} />
         {empty ? <span className="badge">No position</span> : <RiskBadge hf={p.hf} trigger={policy?.params.trigger} showHf />}
       </div>
       {empty ? (
@@ -102,9 +104,13 @@ const OPS: [Op, string][] = [['mint', 'Get mcirBTC'], ['collateral', 'Add collat
 function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () => void; initialOp?: Op }) {
   const { net, address } = useApp();
   const { send, busy } = usePortfolio();
-  const [op, setOp] = useState<Op>(initialOp ?? (p.collateralWallet === 0n && p.collateral === 0n ? 'mint' : p.collateral === 0n ? 'collateral' : 'borrow'));
-  const [amt, setAmt] = useState('');
   const col = p.market.collateral;
+  const ops = OPS.filter(([o]) => o !== 'mint' || col.mintable);
+  const [op, setOp] = useState<Op>(() => {
+    const want = initialOp ?? (p.collateralWallet === 0n && p.collateral === 0n ? 'mint' : p.collateral === 0n ? 'collateral' : 'borrow');
+    return want === 'mint' && !col.mintable ? 'collateral' : want;
+  });
+  const [amt, setAmt] = useState('');
   const debt = p.market.debt;
   const dDec = net.tokens[debt].decimals;
   const debtAddr = net.tokens[debt].address;
@@ -129,7 +135,7 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
     op === 'borrow' ? hfAfter(p, value) : op === 'repay' ? hfAfter(p, -value) : op === 'collateral' ? hfAfter(p, 0n, colValue(value)) : op === 'withdraw' ? hfAfter(p, 0n, -colValue(value)) : undefined
   ) : undefined;
   const error = amt === '' ? null : value === null ? 'Enter a valid amount' : value === 0n ? 'Enter an amount above zero'
-    : value > max ? ({ mint: 'Up to 1 mcirBTC per mint', collateral: 'More than the mcirBTC in your wallet', withdraw: 'Would drop the position below HF 1.00', borrow: maxBorrowAtHf1 < p.liquidity ? 'Would drop the position below HF 1.00' : 'More than the market can lend', repay: p.debt < p.debtWallet ? 'More than the debt' : 'More than your wallet balance' }[op]) : null;
+    : value > max ? ({ mint: 'Up to 1 mcirBTC per mint', collateral: `More than the ${col.symbol} in your wallet`, withdraw: 'Would drop the position below HF 1.00', borrow: maxBorrowAtHf1 < p.liquidity ? 'Would drop the position below HF 1.00' : 'More than the market can lend', repay: p.debt < p.debtWallet ? 'More than the debt' : 'More than your wallet balance' }[op]) : null;
 
   const submit = async () => {
     if (!value || error || !address) return;
@@ -151,12 +157,18 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
   };
 
   return (
-    <Drawer open onClose={onClose} title={`cirBTC / ${debt} position`} sub={`${p.market.label} · ${net.label}`}
+    <Drawer open onClose={onClose} title={`${col.symbol} / ${debt} position`} sub={`${p.market.label} · ${net.label}`}
       footer={<button className="btn btn-primary btn-block" onClick={submit} disabled={busy || !value || !!error}>{busy ? 'Waiting for the current transaction…' : OPS.find((o) => o[0] === op)![1]}</button>}>
       <div className="stack">
         <div className="segmented" role="group" aria-label="Position action">
-          {OPS.map(([k, l]) => <button key={k} aria-pressed={op === k} onClick={() => { setOp(k); setAmt(''); }}>{l}</button>)}
+          {ops.map(([k, l]) => <button key={k} aria-pressed={op === k} onClick={() => { setOp(k); setAmt(''); }}>{l}</button>)}
         </div>
+        {!col.mintable && p.collateralWallet === 0n && p.collateral === 0n && (
+          <Notice tone="neutral" title="Get testnet cirBTC from Circle">
+            This market takes Circle&apos;s official testnet cirBTC (<a className="link" href={explorerAddress(net, col.address)} target="_blank" rel="noreferrer">{col.address.slice(0, 6)}…{col.address.slice(-4)} ↗</a>).
+            Request it from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> (choose Arc Testnet), or use the mcirBTC fallback market, where you can mint test collateral.
+          </Notice>
+        )}
         <AmountField label="Amount" value={amt} onChange={setAmt} symbol={sym} decimals={dec} max={max} maxLabel={op === 'borrow' || op === 'withdraw' ? 'Max at HF 1.00' : 'Max'}
           error={error} disabled={busy}
           hint={op === 'mint' ? 'mcirBTC is a test token with no value. Anyone can mint it on testnet.'

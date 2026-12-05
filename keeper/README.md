@@ -2,7 +2,9 @@
 
 A small Node service that watches every Hedgora policy and calls `executeProtection(id)` when the contract's own `quote(id)` says the policy is executable.
 
-The keeper only picks the moment. The contract re-checks everything on each call: policy status, expiry, cooldown, oracle freshness, the trigger, and the allocation, per-execution and daily limits. The contract also fixes the amount and pays only the position's own debt. A keeper that is not registered with `setKeeper` is refused on-chain.
+The keeper only picks the moment. The contract re-checks everything on each call: policy status, expiry, cooldown, oracle freshness, the trigger, and the allocation, per-execution and daily limits. The contract also fixes the amount and pays only the position's own debt.
+
+Execution is permissionless (ProtectionManager v2): anyone may run this keeper, so a policy keeps working if the Hedgora keeper is down. A policy that opted into `keeperOnly` is skipped unless the admin allowlisted this address with `setKeeper`. A policy may pay the caller a small tip (at most 0.5 % of the repayment, capped by the policy's `tipMax`), taken from its own allocation and counted in every limit, and paid only after the repayment is verified. The keeper logs it as `tipEarned`.
 
 > Arc Testnet only. The contracts are unaudited. The keeper refuses any other chain unless `ALLOW_NON_TESTNET=yes` is set, and that should only happen for an audited deployment.
 
@@ -49,13 +51,19 @@ After it starts, check that a `round` line appears every `INTERVAL_MS`. In the a
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `KEEPER_PRIVATE_KEY` | none | Key of a registered keeper. Not needed for `--dry-run`. |
+| `KEEPER_PRIVATE_KEY` | none | Key of the wallet that sends executions (any address; allowlisted only matters for keeperOnly policies). Not needed for `--dry-run`. |
 | `ARC_RPC_URL` | `https://rpc.testnet.arc.io` | RPC endpoint |
 | `PROTECTION_MANAGER` | testnet deployment | Manager address |
 | `INTERVAL_MS` | `15000` | Delay between rounds |
 | `MAX_TX_PER_ROUND` | `5` | Upper bound on transactions per round |
 | `MIN_GAS_USDC` | `0.5` | Warn when the keeper's USDC (gas) balance falls below this |
 | `REFRESH_MOCK_FEEDS` | empty | Testnet only, see below |
+| `STORK_API_KEY` | empty | Stork REST API key. With it, a policy skipped for `StalePrice` on a Stork-priced market is executed with `executeProtectionWithPrice`, pushing a fresh signed price in the same transaction. Secret: host settings only. |
+| `STORK_ADAPTERS` | empty | Comma list `adapter:ASSET` (e.g. `0x…:BTCUSD`) of lending adapters priced by Stork |
+| `STORK_REST_URL` | `https://rest.jp.stork-oracle.network` | Stork REST endpoint |
+| `STORK_FEE_WEI` | `1` | Value sent per update (Stork's on-chain fee on Arc is 1 wei) |
+
+No Stork-priced market is deployed on Arc Testnet yet (no API key; see `docs/SOURCES.md`), so the Stork variables stay empty for now.
 | `RECEIPT_TIMEOUT_MS` | `60000` | How long to wait for a receipt before logging the execution as failed |
 | `HEALTH_PORT` | empty | Serve `GET /health` (JSON state; 503 when the last good round is older than 4 intervals) |
 | `KEEPER_ADDRESS` | empty | Dry-run only: report the gas balance of this address without a key |
@@ -90,10 +98,11 @@ so a restart needs no local state.
 
 `npm test` starts a local anvil chain (Foundry), deploys the contracts from `../contracts/out` (`forge build` first) and
 runs the keeper as a child process: dry-run, `--once`, cooldown, two keepers in one block, daily limit, an RPC outage with
-recovery, a restart, an unregistered key and a lost send response. 13 checks.
+recovery, a restart, a non-allowlisted key skipping a keeperOnly policy, a lost send response, and a non-allowlisted
+executor earning the capped tip on an open policy, and a Stork price update fetched from a local stand-in for the Stork REST API and verified on chain. 17 checks.
 
 ## Operating notes
 
-- Use a dedicated keeper wallet that holds only gas money. The admin registers it with `setKeeper(address, true)` and removes the old one with `setKeeper(old, false)`. On the current testnet deployment the keeper is `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`; it also owns both mock price feeds.
+- Use a dedicated keeper wallet that holds only gas money. For keeperOnly policies the admin allowlists it with `setKeeper(address, true)` and removes an old one with `setKeeper(old, false)`. On the current testnet deployment the keeper is `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`; it also owns both mock price feeds.
 - Run more than one keeper for redundancy. When two send in the same block, the contract executes only the first; the second either sees the new state in its pre-send simulation and sends nothing, or reverts on-chain and pays a little gas.
 - The app cannot see whether a keeper is running, so it never shows the keeper as "running". Add your own uptime monitoring before relying on it: alert when no `round` line arrives for a minute, on `round failed` at level error, and on `keeper gas balance is low`; or poll `/health` with `HEALTH_PORT` set.

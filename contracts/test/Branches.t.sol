@@ -35,6 +35,21 @@ contract NoDebtChangeAdapter is ILendingAdapter {
     }
 }
 
+/// Lowers the debt by the amount minus `shortfall`, like a share-based market rounding in its own favour.
+contract ShortDebtAdapter is ILendingAdapter {
+    address internal immutable token;
+    uint256 internal immutable shortfall;
+    uint256 public debt = 1_000;
+    constructor(address token_, uint256 shortfall_) { token = token_; shortfall = shortfall_; }
+    function positionState(bytes32) external view returns (PositionState memory s) {
+        s.owner = address(1); s.debtToken = token; s.debt = debt; s.collateralValue = 2_000; s.lt = 0.8e18; s.priceUpdatedAt = block.timestamp;
+    }
+    function repay(bytes32, uint256 amount) external {
+        IERC20(token).transferFrom(msg.sender, address(this), amount);
+        debt -= amount - shortfall;
+    }
+}
+
 /// Edge cases and guards not covered by the scenario tests: policy lifecycle, admin bounds,
 /// vault binding, and adapters that misbehave.
 contract BranchesTest is BaseTest {
@@ -341,6 +356,22 @@ contract BranchesTest is BaseTest {
         usdc.mint(address(executor), 100);
         vm.prank(address(manager));
         vm.expectRevert(abi.encodeWithSelector(RepayExecutor.RepayNotApplied.selector, 1_000, 1_000, 100));
+        executor.repay(bad, bytes32(0), address(usdc), 100);
+    }
+
+    function test_Executor_AcceptsMarketRoundingUpToTheAllowance() public {
+        assertEq(executor.ROUNDING_ALLOWANCE(), 2);
+        ShortDebtAdapter ok = new ShortDebtAdapter(address(usdc), 2);
+        usdc.mint(address(executor), 100);
+        vm.prank(address(manager));
+        assertEq(executor.repay(ok, bytes32(0), address(usdc), 100), 902);
+    }
+
+    function test_Executor_RefusesShortfallBeyondTheAllowance() public {
+        ShortDebtAdapter bad = new ShortDebtAdapter(address(usdc), 3);
+        usdc.mint(address(executor), 100);
+        vm.prank(address(manager));
+        vm.expectRevert(abi.encodeWithSelector(RepayExecutor.RepayNotApplied.selector, 1_000, 903, 100));
         executor.repay(bad, bytes32(0), address(usdc), 100);
     }
 }

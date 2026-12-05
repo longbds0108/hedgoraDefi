@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { erc20Abi } from 'viem';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
@@ -32,7 +33,7 @@ function ReserveLive() {
       <div className="grid-2">{STABLES.map((s) => <ReserveCard key={s} token={s} />)}</div>
       <Notice tone="neutral" title={`${net.label} · unaudited contracts`}>
         Deposits go to the <a className="link" href={explorerAddress(net, net.deployment.reserveVault)} target="_blank" rel="noreferrer">Reserve Vault ↗</a>.
-        Only you can withdraw your free balance. Allocated funds can only be released back to you or spent by the Protection Manager to repay the debt of your own protected position.
+        Only you can withdraw your free balance. Holding USDC on Ethereum, Base, Arbitrum, OP Sepolia or Avalanche Fuji? <Link className="link" href="/topup">Top up through CCTP</Link>. Allocated funds can only be released back to you or spent by the Protection Manager to repay the debt of your own protected position.
       </Notice>
     </div>
   );
@@ -89,7 +90,7 @@ function ReserveCard({ token }: { token: Stable }) {
         {busy ? 'Waiting for the current transaction…' : mode === 'deposit' ? (value && r.allowance < value ? 'Approve and deposit' : 'Deposit') : 'Withdraw'}
       </button>
       {mode === 'deposit' && r.wallet === 0n && !net.realFunds && (
-        <p className="tiny muted">No testnet {token} in this wallet. The <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> sends USDC and EURC on Arc Testnet.</p>
+        <p className="tiny muted">No testnet {token} in this wallet. The <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> sends USDC and EURC on Arc Testnet.{token === 'USDC' && <> USDC on another testnet can be moved here with <Link className="link" href="/topup">CCTP top-up</Link>.</>}</p>
       )}
     </div>
   );

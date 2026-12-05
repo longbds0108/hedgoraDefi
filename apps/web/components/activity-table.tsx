@@ -51,6 +51,6 @@ function describe(i: ActivityItem, net: ArcNetwork): [string, string] {
     case 'PolicyUpdated': return ['Policy updated', `#${a.id} · version ${a.version}`];
     case 'PolicyStatusChanged': return ['Policy status', `#${a.id} → ${STATUS[Number(a.status)] ?? a.status}`];
     case 'AllocationChanged': return ['Allocation changed', `#${a.id} · now ${fmtTok(a.allocation, 6, 2)}`];
-    case 'ProtectionExecuted': { const t = tok(a.token); return ['Keeper repayment', `Policy #${a.id} · repaid ${fmtTok(a.amount, t.d, 6)} ${t.s} · debt ${fmtTok(a.debtBefore, t.d, 6)} → ${fmtTok(a.debtAfter, t.d, 6)} · HF ${fmtHf3(a.hfBefore)} → ${fmtHf3(a.hfAfter)} · keeper ${String(a.keeper).slice(0, 6)}…${String(a.keeper).slice(-4)}`]; }
+    case 'ProtectionExecuted': { const t = tok(a.token); const tip = typeof a.tip === 'bigint' && a.tip > 0n ? ` · tip ${fmtTok(a.tip, t.d, 6)} ${t.s}` : ''; return ['Protection repayment', `Policy #${a.id} · repaid ${fmtTok(a.amount, t.d, 6)} ${t.s} · debt ${fmtTok(a.debtBefore, t.d, 6)} → ${fmtTok(a.debtAfter, t.d, 6)} · HF ${fmtHf3(a.hfBefore)} → ${fmtHf3(a.hfAfter)} · executor ${String(a.keeper).slice(0, 6)}…${String(a.keeper).slice(-4)}${tip}`]; }
   }
 }

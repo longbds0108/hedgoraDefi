@@ -5,6 +5,7 @@ import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {ILendingAdapter} from "./interfaces/ILendingAdapter.sol";
+import {IPriceUpdatable} from "./interfaces/IPriceUpdatable.sol";
 import {ReserveVault} from "./ReserveVault.sol";
 import {RepayExecutor} from "./RepayExecutor.sol";
 
@@ -14,18 +15,27 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///
 /// Roles
 ///  - Owner of a policy: create, update, pause, resume, revoke, change allocation.
-///  - Keeper: executeProtection(id) only. Cannot choose the amount or the recipient.
+///  - Anyone: executeProtection(id). Execution is permissionless by default: the caller cannot choose the
+///    amount, the recipient or any limit. A policy may opt into keeperOnly, then only allowlisted keepers.
+///    The caller may earn the policy's optional tip, paid from the same allocation after the repayment.
+///    executeProtectionWithPrice(id, update) first hands a signed price update (e.g. Stork) to the policy's
+///    allowlisted adapter, which verifies it, then executes exactly like executeProtection.
 ///  - Admin: allowlist adapters and keepers, set the oracle freshness window (capped), emergency pause.
 ///           Cannot move any reserve: ReserveVault has no admin path to funds.
 ///
 /// Repayment amount (all in the debt token, WAD maths for ratios):
 ///   hf      = collateralValue * lt / debt
 ///   desired = debt - collateralValue * lt / target          (rounds up, so the target is reached)
-///   amount  = min(desired, debt, allocation, maxPerExecution, dailyLimit - spentToday)
+///   budget  = min(allocation, maxPerExecution, dailyLimit - spentToday)
+///   amount  = min(desired, debt, budget)
+///   tip     = min(amount * tipBps / 10_000, tipMax)
+///   if amount + tip > budget: amount = budget - tip(budget), tip = tip(amount)   (tip never breaks a cap)
 contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
     uint256 internal constant WAD = 1e18;
     uint256 public constant MAX_TARGET = 10e18;
     uint256 public constant MAX_ORACLE_AGE_CAP = 1 days;
+    /// @notice Highest executor tip a policy may set: 0.5 % of the repayment.
+    uint16 public constant MAX_TIP_BPS = 50;
 
     enum Status {
         None,
@@ -58,6 +68,9 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
         uint256 dailyLimit; // debt-token units, per UTC day
         uint32 cooldown; // seconds between executions
         uint64 expiry; // unix timestamp
+        uint16 tipBps; // executor tip, basis points of the repayment, <= MAX_TIP_BPS (0 = no tip)
+        uint256 tipMax; // absolute cap on the tip, debt-token units
+        bool keeperOnly; // true: only allowlisted keepers may execute; false (default): anyone
     }
 
     struct Policy {
@@ -76,7 +89,8 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
         uint256 hf;
         uint256 debt;
         uint256 desired;
-        uint256 amount;
+        uint256 amount; // repayment
+        uint256 tip; // paid to the caller, on top of amount, inside the same caps
     }
 
     ReserveVault public immutable vault;
@@ -109,7 +123,8 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
         uint256 hfBefore,
         uint256 hfAfter,
         uint256 debtBefore,
-        uint256 debtAfter
+        uint256 debtAfter,
+        uint256 tip
     );
 
     error NotKeeper();
@@ -124,11 +139,7 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
     error ExecutorAlreadyBound();
     error ExecutorMismatch();
     error ExecutorNotBound();
-
-    modifier onlyKeeper() {
-        if (!isKeeper[msg.sender]) revert NotKeeper();
-        _;
-    }
+    error EmptyPriceUpdate();
 
     constructor(ReserveVault vault_, address admin, uint256 maxOracleAge_) Ownable(admin) {
         vault = vault_;
@@ -256,23 +267,49 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
 
     // ======================= keeper =======================
 
-    function executeProtection(uint256 id) external onlyKeeper whenNotPaused nonReentrant returns (uint256 amount) {
+    /// @notice Permissionless unless the policy set keeperOnly. Returns the repayment (the tip is paid on top).
+    function executeProtection(uint256 id) external whenNotPaused nonReentrant returns (uint256 amount) {
+        return _execute(id, _executable(id));
+    }
+
+    /// @notice Same as executeProtection, after refreshing the price with a signed update in the same transaction.
+    ///         The update goes to the policy's adapter (allowlisted by the admin), which verifies it; msg.value pays the
+    ///         oracle's update fee. The freshness check (maxOracleAge) applies to the updated price as to any other.
+    function executeProtectionWithPrice(uint256 id, bytes calldata priceUpdate)
+        external
+        payable
+        whenNotPaused
+        nonReentrant
+        returns (uint256 amount)
+    {
+        if (priceUpdate.length == 0) revert EmptyPriceUpdate();
+        Policy storage pol = _executable(id);
+        IPriceUpdatable(pol.params.adapter).updatePrice{value: msg.value}(priceUpdate);
+        return _execute(id, pol);
+    }
+
+    function _executable(uint256 id) internal view returns (Policy storage pol) {
         if (address(executor) == address(0)) revert ExecutorNotBound();
-        Policy storage pol = _policies[id];
+        pol = _policies[id];
         if (pol.status != Status.Active) revert NotExecutable(Skip.NotActive);
+        if (pol.params.keeperOnly && !isKeeper[msg.sender]) revert NotKeeper();
+    }
+
+    function _execute(uint256 id, Policy storage pol) internal returns (uint256 amount) {
         ILendingAdapter adapter = ILendingAdapter(pol.params.adapter);
         ILendingAdapter.PositionState memory s = adapter.positionState(pol.params.positionId);
         Quote memory q = _quote(id, pol, s);
         if (q.skip != Skip.None) revert NotExecutable(q.skip);
         amount = q.amount;
+        uint256 tip = q.tip;
 
-        // effects
+        // effects: the tip counts toward the daily limit like the repayment
         uint64 today = uint64(block.timestamp / 1 days);
         if (pol.spentDay != today) {
             pol.spentDay = today;
             pol.spentToday = 0;
         }
-        pol.spentToday += amount;
+        pol.spentToday += amount + tip;
         pol.lastExecutedAt = uint64(block.timestamp);
 
         // interactions: reserve -> executor -> adapter -> market, then verify on the market
@@ -281,7 +318,10 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
         uint256 hfAfter = _hf(adapter.positionState(pol.params.positionId));
         if (hfAfter <= q.hf) revert HfNotImproved(q.hf, hfAfter);
 
-        emit ProtectionExecuted(id, msg.sender, pol.token, amount, q.hf, hfAfter, q.debt, debtAfter);
+        // the tip leaves only after the repayment is verified on the market
+        if (tip > 0) vault.payTip(pol.owner, pol.token, id, tip, msg.sender);
+
+        emit ProtectionExecuted(id, msg.sender, pol.token, amount, q.hf, hfAfter, q.debt, debtAfter, tip);
         emit AllocationChanged(id, vault.allocation(id));
     }
 
@@ -290,7 +330,7 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
     /// @notice What executeProtection would do now. Used by the keeper and the app to explain skips.
     function quote(uint256 id) external view returns (Quote memory) {
         Policy storage pol = _policies[id];
-        if (pol.status == Status.None) return Quote(Skip.NotActive, 0, 0, 0, 0);
+        if (pol.status == Status.None) return Quote(Skip.NotActive, 0, 0, 0, 0, 0);
         return _quote(id, pol, ILendingAdapter(pol.params.adapter).positionState(pol.params.positionId));
     }
 
@@ -336,18 +376,27 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
         uint256 maxDebtAtTarget = (s.collateralValue * s.lt) / p.target;
         q.desired = s.debt > maxDebtAtTarget ? s.debt - maxDebtAtTarget : 0;
 
-        uint256 amount = q.desired;
-        amount = _min(amount, s.debt);
-        amount = _min(amount, vault.allocation(id));
-        amount = _min(amount, p.maxPerExecution);
-        amount = _min(amount, remainingDaily(id));
+        uint256 budget = _min(_min(vault.allocation(id), p.maxPerExecution), remainingDaily(id));
+        uint256 amount = _min(_min(q.desired, s.debt), budget);
+        uint256 tip = _tipOf(p, amount);
+        if (amount + tip > budget) {
+            // tip(budget) >= tip(amount') because the tip grows with the amount, so amount' + tip' <= budget
+            amount = budget - _tipOf(p, budget);
+            tip = _tipOf(p, amount);
+        }
         q.amount = amount;
+        q.tip = amount == 0 ? 0 : tip;
         if (amount == 0) q.skip = Skip.NothingToRepay;
     }
 
     function _skip(Quote memory q, Skip reason) private pure returns (Quote memory) {
         q.skip = reason;
         return q;
+    }
+
+    function _tipOf(Params storage p, uint256 amount) internal view returns (uint256) {
+        if (p.tipBps == 0 || p.tipMax == 0) return 0;
+        return _min((amount * p.tipBps) / 10_000, p.tipMax);
     }
 
     function _hf(ILendingAdapter.PositionState memory s) internal pure returns (uint256) {
@@ -362,6 +411,7 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
         if (p.maxPerExecution == 0) revert InvalidParams("maxPerExecution");
         if (p.dailyLimit < p.maxPerExecution) revert InvalidParams("dailyLimit");
         if (p.expiry <= block.timestamp) revert InvalidParams("expiry");
+        if (p.tipBps > MAX_TIP_BPS) revert InvalidParams("tip");
     }
 
     function _owned(uint256 id) internal view returns (Policy storage pol) {

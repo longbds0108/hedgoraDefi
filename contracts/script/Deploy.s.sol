@@ -13,19 +13,29 @@ import {MockLendingAdapter} from "../src/mocks/MockLendingAdapter.sol";
 
 /// @notice Arc Testnet deployment: core contracts on real testnet USDC/EURC, plus clearly labelled mocks
 ///         (mock cirBTC collateral, owner-controlled price feeds, mock lending markets).
-/// Usage (Step 2):
-///   forge script script/Deploy.s.sol --rpc-url arc_testnet --account <keystore-name> --broadcast
+/// The deployer (a throwaway keystore) wires everything, then offers ownership to ADMIN_ADDRESS. The admin's key
+/// is never used here; the admin takes control by calling acceptOwnership() on ProtectionManager.
+/// Usage:
+///   ADMIN_ADDRESS=0x... KEEPER_ADDRESS=0x... ARC_TESTNET_USDC=0x3600000000000000000000000000000000000000 \
+///   ARC_TESTNET_EURC=0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a \
+///   forge script script/Deploy.s.sol --rpc-url arc_testnet --account <throwaway-keystore> --broadcast
+/// The public RPC sometimes refuses eth_sendRawTransaction for a moment; script/deploy-testnet.mjs re-sends the
+/// same signed bytes and is the script used for the live v2 deployment.
 contract Deploy is Script {
     uint256 internal constant ARC_TESTNET = 5042002;
+    address internal constant EXPOSED_V1_ADMIN = 0xF9642B695D4DDf58599c953a791F94c2e96b6a57;
 
     function run() external {
         require(block.chainid == ARC_TESTNET, "Arc Testnet only: mocks never go to mainnet");
         address usdc = vm.envAddress("ARC_TESTNET_USDC");
         address eurc = vm.envAddress("ARC_TESTNET_EURC");
         address keeper = vm.envOr("KEEPER_ADDRESS", address(0));
+        address admin = vm.envAddress("ADMIN_ADDRESS");
+        require(admin != EXPOSED_V1_ADMIN, "ADMIN_ADDRESS is the exposed v1 admin");
 
         vm.startBroadcast();
         (, address deployer,) = vm.readCallers();
+        require(deployer != admin && deployer != EXPOSED_V1_ADMIN, "use a fresh throwaway deployer");
 
         // ---- core ----
         address[] memory tokens = new address[](2);
@@ -47,7 +57,12 @@ contract Deploy is Script {
         MockLendingAdapter adapterEur = new MockLendingAdapter(marketEur);
         manager.setAdapter(address(adapterUsd), true);
         manager.setAdapter(address(adapterEur), true);
-        if (keeper != address(0)) manager.setKeeper(keeper, true);
+        if (keeper != address(0)) {
+            manager.setKeeper(keeper, true); // only consulted by keeperOnly policies
+            feedUsd.transferOwnership(keeper); // the keeper re-posts mock prices before they go stale
+            feedEur.transferOwnership(keeper);
+        }
+        manager.transferOwnership(admin); // pending until the admin calls acceptOwnership()
 
         vm.stopBroadcast();
 
@@ -63,6 +78,6 @@ contract Deploy is Script {
         console2.log("Mock market EURC              ", address(marketEur));
         console2.log("Adapter USDC                  ", address(adapterUsd));
         console2.log("Adapter EURC                  ", address(adapterEur));
-        console2.log("Admin (move to a multisig before mainnet)", deployer);
+        console2.log("Admin (pending: call acceptOwnership)", admin);
     }
 }

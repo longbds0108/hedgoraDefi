@@ -134,7 +134,7 @@ export function AppTour() {
 /* ---------- Security: who can do what ---------- */
 const ACTORS: { icon: ReactNode; who: string; can: string; cannot: string }[] = [
   { icon: <IWallet size={22} />, who: 'You, the owner', can: 'Deposit, withdraw free balance, create, edit, pause and revoke policies.', cannot: 'Spend another owner’s reserve.' },
-  { icon: <IBolt size={22} />, who: 'The keeper', can: 'Call executeProtection when your health factor reaches the trigger.', cannot: 'Choose the amount or the recipient.' },
+  { icon: <IBolt size={22} />, who: 'Any executor', can: 'Call executeProtection when your health factor reaches the trigger, and earn the tip you set (if any).', cannot: 'Choose the amount, the recipient or any limit.' },
   { icon: <ILock size={22} />, who: 'The admin', can: 'Allowlist lending adapters and pause the system in an emergency.', cannot: 'Reach any user reserve.' },
   { icon: <ISpark size={22} />, who: 'The assistant', can: 'Read the context you share and draft a policy for you to review.', cannot: 'Hold keys, sign or raise a limit.' },
 ];
@@ -159,9 +159,9 @@ export function SecurityActors() {
 
 /* ---------- Build status ---------- */
 const STATUS_COLS: { state: 'built' | 'next' | 'planned'; title: string; items: string[] }[] = [
-  { state: 'built', title: 'Built', items: ['Contracts on Arc Testnet (unaudited)', 'Reserve, policy and test-market flows in the app', 'Keeper script, run by the operator', 'Activity from contract events'] },
-  { state: 'next', title: 'Next', items: ['Verified price feeds on Arc', 'A dedicated keeper wallet with monitoring', 'Independent audit before any mainnet deploy'] },
-  { state: 'planned', title: 'Planned · unverified', items: ['Aave V4 and Morpho adapters', 'Circle Borrow (cirBTC) as a real market', 'CCTP deposits and Permit2 approvals'] },
+  { state: 'built', title: 'Built', items: ['Contracts on Arc Testnet (unaudited, source-verified)', 'Permissionless execution with an optional capped tip', 'Test markets with Circle testnet cirBTC collateral', 'CCTP V2 top-up from five testnets', 'Keeper on a dedicated wallet'] },
+  { state: 'next', title: 'Next', items: ['A fresh price feed on Arc (Stork adapter is built)', 'Morpho Blue and Aave V4 adapters are built and fork-tested: deploy where those protocols are live', 'Independent audit before any mainnet deploy'] },
+  { state: 'planned', title: 'Planned · unverified', items: ['Circle Borrow (cirBTC) as a real market', 'Permit2 approvals', 'Gateway deposits'] },
 ];
 
 export function BuildStatus() {

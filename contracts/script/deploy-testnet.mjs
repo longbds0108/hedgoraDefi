@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+/**
+ * Hedgora v2 deployment to Arc Testnet (chain 5042002). Run `forge build` first; bytecode comes from ./out.
+ *
+ *   DEPLOYER_KEY=0x...      a fresh, throwaway key that pays gas and wires the system. Env only, never a file.
+ *   ADMIN_ADDRESS=0x...     the new admin. Its key is never needed here: ownership is offered with
+ *                           transferOwnership and becomes final when the admin calls acceptOwnership().
+ *                           Optional: without it the deployer stays the interim owner, and script/handover.mjs
+ *                           offers ownership later.
+ *   KEEPER_ADDRESS=0x...    optional: allowlisted keeper (only matters for keeperOnly policies)
+ *   HOLD_FEEDS=1            optional: keep the mock feeds with the deployer (handover.mjs passes them to the keeper)
+ *   SUPPLY_USDC=10          optional: testnet liquidity, split over the two USDC markets, from the deployer
+ *   SUPPLY_EURC=0           optional: same for EURC
+ *
+ *   node script/deploy-testnet.mjs            deploy and write deployments/arc-testnet.json
+ *
+ * Markets: two take Circle's official testnet cirBTC as collateral (docs.arc.io contract-addresses; get it from
+ * faucet.circle.com), two take mcirBTC, a mintable test token kept as a fallback. Price feeds and lending markets are
+ * testnet mocks, labelled as such in the manifest. Real-protocol adapters (Morpho Blue, Aave V4) and the Stork price
+ * adapter are not deployed here: see docs/SOURCES.md for why.
+ * Every transaction is signed once and the same bytes are re-sent if the public RPC refuses it for a moment.
+ */
+import { readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  createPublicClient, createWalletClient, defineChain, encodeDeployData, encodeFunctionData, getAddress, http, keccak256, parseUnits,
+} from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const OUT = join(here, '..', 'out');
+const MANIFEST = join(here, '..', 'deployments', 'arc-testnet.json');
+const RPC = process.env.ARC_RPC_URL || 'https://rpc.testnet.arc.io';
+const CHAIN_ID = 5042002;
+// Official Arc Testnet addresses (docs.arc.io/arc/references/contract-addresses, see docs/SOURCES.md)
+const USDC = '0x3600000000000000000000000000000000000000';
+const EURC = '0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a';
+const CIRBTC = '0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF';
+// v1 admin whose key was exposed: refused as the new admin.
+const EXPOSED_V1_ADMIN = '0xF9642B695D4DDf58599c953a791F94c2e96b6a57';
+
+const need = (k) => { const v = (process.env[k] || '').trim(); if (!v) { console.error(`${k} is required`); process.exit(2); } return v; };
+const key = need('DEPLOYER_KEY');
+const admin = process.env.ADMIN_ADDRESS ? getAddress(process.env.ADMIN_ADDRESS) : null;
+const keeper = process.env.KEEPER_ADDRESS ? getAddress(process.env.KEEPER_ADDRESS) : null;
+if (admin === getAddress(EXPOSED_V1_ADMIN)) { console.error('ADMIN_ADDRESS is the exposed v1 admin. Use a new address.'); process.exit(2); }
+const deployer = privateKeyToAccount(key.startsWith('0x') ? key : `0x${key}`);
+if (admin && deployer.address === admin) { console.error('The deployer must not be the admin: the admin key is never used by this script.'); process.exit(2); }
+if (deployer.address === getAddress(EXPOSED_V1_ADMIN)) { console.error('Do not deploy v2 with the exposed v1 key.'); process.exit(2); }
+
+const chain = defineChain({ id: CHAIN_ID, name: 'Arc Testnet', nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
+const pub = createPublicClient({ chain, transport: http(RPC, { retryCount: 3 }) });
+const wal = createWalletClient({ account: deployer, chain, transport: http(RPC, { retryCount: 0 }) });
+if ((await pub.getChainId()) !== CHAIN_ID) { console.error('Not Arc Testnet'); process.exit(2); }
+
+const art = (name) => JSON.parse(readFileSync(join(OUT, `${name}.sol`, `${name}.json`), 'utf8'));
+const txs = [];
+async function sendRaw(req, label) {
+  const prep = await wal.prepareTransactionRequest({ account: deployer, chain, ...req });
+  const raw = await wal.signTransaction(prep);
+  const hash = keccak256(raw);
+  for (let i = 0; ; i++) {
+    try { await wal.request({ method: 'eth_sendRawTransaction', params: [raw] }); break; }
+    catch (e) {
+      const m = `${e.shortMessage || e.message} ${e.details || ''}`;
+      if (/already known|nonce too low/i.test(m)) break;
+      if (i < 8 && /not supported|timeout|fetch failed|50[234]|rate/i.test(m)) { await new Promise((r) => setTimeout(r, 1500 * (i + 1))); continue; }
+      throw e;
+    }
+  }
+  const r = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
+  if (r.status !== 'success') throw new Error(`${label} reverted: ${hash}`);
+  txs.push({ label, tx: hash, block: Number(r.blockNumber) });
+  console.log(`${label.padEnd(44)} ${hash}${r.contractAddress ? `  -> ${r.contractAddress}` : ''}`);
+  return r;
+}
+async function deploy(name, args, label = name) {
+  const a = art(name);
+  const r = await sendRaw({ data: encodeDeployData({ abi: a.abi, bytecode: a.bytecode.object, args }) }, `deploy ${label}`);
+  return { address: getAddress(r.contractAddress), abi: a.abi };
+}
+const call = (c, fn, args, label) => sendRaw({ to: c.address, data: encodeFunctionData({ abi: c.abi, functionName: fn, args }) }, label ?? `${fn}`);
+
+const startBlock = Number(await pub.getBlockNumber());
+console.log(`deployer ${deployer.address}  admin ${admin ?? '(interim: deployer)'}  keeper ${keeper ?? '-'}  from block ${startBlock}`);
+
+// ---- core ----
+const vault = await deploy('ReserveVault', [[USDC, EURC]]);
+const manager = await deploy('ProtectionManager', [vault.address, deployer.address, 3600n]);
+const executor = await deploy('RepayExecutor', [manager.address]);
+await call(manager, 'bindExecutor', [executor.address]);
+await call(vault, 'bind', [manager.address, executor.address], 'vault.bind');
+
+// ---- testnet mocks ----
+const mbtc = await deploy('MockERC20', ['Mock cirBTC (testnet)', 'mcirBTC', 8], 'MockCirBTC');
+const feedUsd = await deploy('MockPriceFeed', [8, 80_000n * 10n ** 8n], 'MockFeed cirBTC/USD');
+const feedEur = await deploy('MockPriceFeed', [8, 74_000n * 10n ** 8n], 'MockFeed cirBTC/EUR');
+const LT = parseUnits('0.8', 18);
+const markets = [];
+for (const [key, collateral, collSym, debtSym, debt, feed, label] of [
+  ['cirbtc-usdc', CIRBTC, 'cirBTC', 'USDC', USDC, feedUsd, 'cirBTC (Circle) / USDC'],
+  ['cirbtc-eurc', CIRBTC, 'cirBTC', 'EURC', EURC, feedEur, 'cirBTC (Circle) / EURC'],
+  ['mock-usdc', mbtc.address, 'mcirBTC', 'USDC', USDC, feedUsd, 'mcirBTC (fallback) / USDC'],
+  ['mock-eurc', mbtc.address, 'mcirBTC', 'EURC', EURC, feedEur, 'mcirBTC (fallback) / EURC'],
+]) {
+  const market = await deploy('MockLendingMarket', [collateral, debt, feed.address, LT], `MockMarket ${label}`);
+  const adapter = await deploy('MockLendingAdapter', [market.address], `Adapter ${label}`);
+  await call(manager, 'setAdapter', [adapter.address, true], `setAdapter ${label}`);
+  markets.push({ key, collateral: collSym, collateralAddress: getAddress(collateral), debt: debtSym, market, adapter, feed });
+}
+if (keeper) await call(manager, 'setKeeper', [keeper, true], 'setKeeper (keeperOnly policies)');
+const feedsTo = keeper && !process.env.HOLD_FEEDS ? keeper : null;
+if (feedsTo) {
+  await call(feedUsd, 'transferOwnership', [feedsTo], 'feed cirBTC/USD owner -> keeper');
+  await call(feedEur, 'transferOwnership', [feedsTo], 'feed cirBTC/EUR owner -> keeper');
+}
+const erc20 = [{ type: 'function', name: 'approve', stateMutability: 'nonpayable', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [{ type: 'bool' }] }];
+for (const [sym, token] of [['USDC', USDC], ['EURC', EURC]]) {
+  const total = parseUnits(process.env[`SUPPLY_${sym}`] || (sym === 'USDC' ? '10' : '0'), 6);
+  if (total === 0n) continue;
+  for (const m of markets.filter((x) => x.debt === sym)) {
+    const amt = total / 2n;
+    await call({ address: token, abi: erc20 }, 'approve', [m.market.address, amt], `approve ${sym} -> ${m.key}`);
+    await call(m.market, 'supply', [amt], `supply ${sym} liquidity ${m.key}`);
+  }
+}
+
+// ---- hand over: the admin must call acceptOwnership() to take control ----
+if (admin) await call(manager, 'transferOwnership', [admin], 'transferOwnership -> admin (pending)');
+
+const deployBlock = txs[0].block;
+const manifest = {
+  version: 2,
+  network: 'arc-testnet', chainId: CHAIN_ID, deployedAt: new Date().toISOString(), deployBlock,
+  compiler: { solc: '0.8.28', optimizer: true, runs: 200, evmVersion: 'cancun', tool: 'forge build + script/deploy-testnet.mjs' },
+  audited: false,
+  admin: admin
+    ? { address: admin, status: 'pending: admin must call acceptOwnership() on ProtectionManager', transferTx: txs.at(-1).tx }
+    : { address: null, interimOwner: deployer.address, status: 'not handed over yet: run script/handover.mjs with ADMIN_ADDRESS' },
+  deployer: { address: deployer.address, note: 'throwaway key; owner only until the admin accepts, then no role. ReserveVault.deployer can only call bind(), already done.' },
+  execution: 'permissionless by default; per-policy keeperOnly opt-in; optional executor tip (<= 50 bps, tipMax), paid from the policy allocation after the repayment is verified',
+  keeper: keeper ? { address: keeper, allowlisted: true, mockFeedOwner: Boolean(feedsTo) } : null,
+  core: { ProtectionManager: manager.address, ReserveVault: vault.address, RepayExecutor: executor.address },
+  tokens: { USDC: { address: USDC, decimals: 6 }, EURC: { address: EURC, decimals: 6 }, cirBTC: { address: CIRBTC, decimals: 8, source: 'Circle testnet cirBTC, docs.arc.io contract-addresses' } },
+  testnetMocks: {
+    note: 'TESTNET MOCKS: the price feeds and lending markets are Hedgora mocks, not real protocols or oracles. cirBTC markets use Circle\'s official testnet cirBTC as collateral; mcirBTC markets use a mintable test token (fallback).',
+    MockCirBTC: mbtc.address, MockFeedCirBtcUsd: feedUsd.address, MockFeedCirBtcEur: feedEur.address,
+    markets: markets.map((m) => ({ key: m.key, collateral: m.collateral, collateralAddress: m.collateralAddress, debt: m.debt, market: m.market.address, adapter: m.adapter.address, feed: m.feed.address })),
+  },
+  notDeployed: {
+    StorkPriceAdapter: 'ready, not deployed: Stork BTCUSD on Arc Testnet is 166.7 days old and fresh signed updates need a Stork API key (docs/SOURCES.md)',
+    MorphoBlueAdapter: 'ready, not deployed: Morpho Blue has no Arc Testnet deployment (it is on Arc Mainnet)',
+    AaveV4Adapter: 'ready, not deployed: Aave V4 has no Arc deployment',
+  },
+  transactions: txs,
+  verification: 'pending',
+  previous: 'deployments/arc-testnet-v1.json (deprecated)',
+};
+if (existsSync(MANIFEST)) {
+  const old = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+  if (!old.version || old.version < 2) {
+    old.deprecated = `Replaced by v2 on ${manifest.deployedAt.slice(0, 10)}: its admin key was exposed and execution was keeper-only.`;
+    writeFileSync(join(here, '..', 'deployments', 'arc-testnet-v1.json'), JSON.stringify(old, null, 2) + '\n');
+  }
+}
+writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
+console.log(`\nmanifest written: ${MANIFEST}\n${admin ? `Next: the admin calls acceptOwnership() on ${manager.address}` : 'Next: script/handover.mjs with ADMIN_ADDRESS (and KEEPER_ADDRESS for the feeds)'}`);

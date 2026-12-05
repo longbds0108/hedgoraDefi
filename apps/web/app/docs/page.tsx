@@ -9,13 +9,13 @@ export const metadata: Metadata = { title: 'Documentation — Hedgora', descript
 const FAQ: [string, string][] = [
   ['Does Hedgora guarantee my position will not be liquidated?', 'No. Hedgora reduces debt from your reserve when your policy conditions are met, but prices can move faster than a keeper can act, oracles or keepers can fail, your reserve can run out, and transactions can fail or be delayed. Treat it as a risk-reduction tool, not insurance.'],
   ['What happens if my reserve is not enough?', 'The contract repays the smaller of what the target requires and what your limits allow. That is shown as partial protection: your health factor improves but may not reach the target. If nothing is available, the execution is skipped and flagged as insufficient reserve.'],
-  ['Which markets are supported?', 'On Arc Testnet, a clearly labelled mock lending market (mock cirBTC collateral, owner-set mock prices). It is not a real protocol. Aave V4 and Morpho are planned and will be enabled only after their ABIs, position models and markets are verified. USDC- and EURC-denominated debt can be protected, each from a reserve in the same currency. Other debt assets are not supported.'],
-  ['What if the keeper, oracle or RPC goes down?', 'No keeper, no execution. The app reports monitoring status separately from policy status, so an active policy is never presented as being watched when it is not. Stale oracle data makes the contract refuse to execute.'],
+  ['Which markets are supported?', 'On Arc Testnet, Hedgora\'s own clearly labelled test lending market. Its main markets take Circle\'s testnet cirBTC (from the Circle faucet) as collateral; fallback markets take mcirBTC, a test token anyone can mint. Prices come from mock feeds, because no fresh oracle feed exists on Arc Testnet. It is not a real protocol. Adapters for Morpho Blue and Aave V4 are written and tested (unit tests and mainnet-fork tests) but not deployed: Morpho Blue is only on Arc Mainnet and Aave V4 is not on Arc. USDC- and EURC-denominated debt can be protected, each from a reserve in the same currency. Other debt assets are not supported.'],
+  ['What if the keeper, oracle or RPC goes down?', 'Execution is permissionless: if Hedgora’s keeper is down, anyone (another bot, or you from the explorer) can call executeProtection, and an optional tip pays them for it. If nobody calls it, nothing executes. The app reports monitoring status separately from policy status, so an active policy is never presented as being watched when it is not. Stale oracle data makes the contract refuse to execute.'],
 ];
 
 const TOC = [
   ['overview', '01 Overview'], ['risk-model', '02 Risk model'], ['policy', '03 Policy parameters'], ['reserve', '04 Reserve ledger'],
-  ['execution', '05 Execution flow'], ['security', '06 Security model'], ['network', '07 Networks'], ['status', '08 Build status'], ['architecture', '09 Architecture'], ['faq', '10 FAQ'],
+  ['execution', '05 Execution flow'], ['security', '06 Security model'], ['network', '07 Networks'], ['status', '08 Build status'], ['sources', '09 Sources'], ['architecture', '10 Architecture'], ['faq', '11 FAQ'],
 ] as const;
 
 export default function Docs() {
@@ -37,7 +37,7 @@ export default function Docs() {
           <section id="overview">
             <span className="technical-label">01 / Overview</span>
             <h2>A reserve, a policy, a bounded trigger.</h2>
-            <p>You hold a lending position with volatile collateral and USDC or EURC debt. You deposit the same stablecoin into a reserve you own and sign a policy: a trigger health factor, a target health factor and spending limits. When the position’s health factor falls to the trigger, a keeper may call the executor. The executor re-reads state, re-validates every condition, repays the computed amount from your allocation and emits an event with the before and after state.</p>
+            <p>You hold a lending position with volatile collateral and USDC or EURC debt. You deposit the same stablecoin into a reserve you own and sign a policy: a trigger health factor, a target health factor and spending limits. When the position’s health factor falls to the trigger, anyone may call executeProtection (Hedgora runs a keeper, and a policy can opt into keeper-only). The executor re-reads state, re-validates every condition, repays the computed amount from your allocation and emits an event with the before and after state.</p>
           </section>
 
           <section id="risk-model">
@@ -74,10 +74,10 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
             <span className="technical-label">05 / Execution flow</span>
             <h2>Atomic or nothing.</h2>
             <ol className="timeline">
-              <li data-tone="info"><span className="t-title">Keeper observes HF ≤ trigger</span><span className="t-meta">simulates first, submits executeProtection(id, version, deadline)</span></li>
+              <li data-tone="info"><span className="t-title">Keeper (or anyone) observes HF ≤ trigger</span><span className="t-meta">simulates first, submits executeProtection(id), or executeProtectionWithPrice(id, update) to push a signed oracle update in the same transaction</span></li>
               <li data-tone="info"><span className="t-title">Executor re-reads state</span><span className="t-meta">policy status, version, cooldown, expiry, oracle freshness</span></li>
-              <li data-tone="info"><span className="t-title">Computes repayment</span><span className="t-meta">min(desired, debt, allocation, perExec, dailyLeft)</span></li>
-              <li data-tone="info"><span className="t-title">Repays through an allowlisted adapter</span><span className="t-meta">exact approval, post-condition: debt decreased by the amount</span></li>
+              <li data-tone="info"><span className="t-title">Computes repayment</span><span className="t-meta">min(desired, debt, allocation, perExec, dailyLeft), minus the optional executor tip</span></li>
+              <li data-tone="info"><span className="t-title">Repays through an allowlisted adapter</span><span className="t-meta">exact approval, post-condition: debt decreased by the amount (up to 2 base units of protocol rounding allowed)</span></li>
               <li data-tone="success"><span className="t-title">Emits ProtectionExecuted</span><span className="t-meta">amounts, HF before/after, limits consumed</span></li>
             </ol>
           </section>
@@ -87,7 +87,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
             <h2>What each actor can and cannot do.</h2>
             <dl className="kv">
               <div><dt>Owner</dt><dd>deposit, withdraw free, create, edit, pause, revoke</dd></div>
-              <div><dt>Keeper</dt><dd>trigger only — cannot choose amount or recipient</dd></div>
+              <div><dt>Executor (anyone)</dt><dd>trigger only: cannot choose amount, recipient or limits; earns the policy&apos;s optional tip (≤ 0.5 %, capped). A policy can opt into keeper-only.</dd></div>
               <div><dt>Admin</dt><dd>no path to user reserves</dd></div>
               <div><dt>Assistant</dt><dd>read and draft — no keys, cannot sign</dd></div>
             </dl>
@@ -96,7 +96,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
           <section id="network">
             <span className="technical-label">07 / Network</span>
             <h2>Arc Mainnet and Testnet.</h2>
-            <p>Hedgora can read either network; pick one from the network menu. Both share the same rules: USDC is the gas token (native 18 decimals and the 6-decimal ERC-20 interface are one balance), ~0.5 s blocks, deterministic sub-second finality with no reorgs (Malachite BFT), a 20 Gwei minimum base fee, CCTP domain {CCTP_DOMAIN_ARC}, and no native oracle (third-party providers: Chainlink, Chronicle, Pyth, RedStone, Stork). Hedgora contracts are deployed on neither.</p>
+            <p>Hedgora can read either network; pick one from the network menu. Both share the same rules: USDC is the gas token (native 18 decimals and the 6-decimal ERC-20 interface are one balance), ~0.5 s blocks, deterministic sub-second finality with no reorgs (Malachite BFT), a 20 Gwei minimum base fee, CCTP domain {CCTP_DOMAIN_ARC}, and no native oracle (third-party providers: Chainlink, Chronicle, Pyth, RedStone, Stork). Hedgora contracts are deployed on Arc Testnet only, not on Arc Mainnet.</p>
             <div className="doc-net-grid">
               {NETWORK_IDS.map((id) => {
                 const n = NETWORKS[id];
@@ -115,7 +115,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
                 );
               })}
             </div>
-            <p>Token metadata was read on-chain (symbol and decimals) and every infrastructure address checked for bytecode on both networks on 2026-12-04. None of the Circle infrastructure (CCTP, Gateway, StableFX, Permit2, Multicall3) is integrated yet.</p>
+            <p>Token metadata was read on-chain (symbol and decimals) and every infrastructure address checked for bytecode on both networks on 2026-12-04. The app's <Link className="link" href="/topup">Top up</Link> page uses Circle CCTP V2 to bring testnet USDC to Arc. Gateway, StableFX and Permit2 are not integrated.</p>
           </section>
 
           <section id="status">
@@ -125,23 +125,38 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
               <div><dt>Web app</dt><dd className="t-success">built · reads Arc Mainnet or Testnet</dd></div>
               <div><dt>Risk engine (client)</dt><dd className="t-success">built</dd></div>
               <div><dt>Contracts</dt><dd className="t-warning">on Arc Testnet · unaudited · not on Mainnet</dd></div>
-              <div><dt>Keeper</dt><dd className="t-warning">not running</dd></div>
+              <div><dt>Keeper</dt><dd className="t-warning">running on Arc Testnet (hosted on Railway, operator-run) · execution is permissionless, so it is not a single point of failure</dd></div>
               <div><dt>Audit</dt><dd className="t-warning">none</dd></div>
               <div><dt>EURC reserve & EURC debt</dt><dd>same-asset repay · on Arc Testnet</dd></div>
-              <div><dt>CCTP · Gateway · StableFX</dt><dd>researched, not integrated</dd></div>
-              <div><dt>Aave V4 · Morpho adapters</dt><dd>planned, unverified</dd></div>
+              <div><dt>CCTP V2 top-up</dt><dd className="t-success">in the app · one real Base Sepolia → Arc transfer recorded</dd></div>
+              <div><dt>Gateway · StableFX</dt><dd>researched, not integrated</dd></div>
+              <div><dt>Stork price adapter</dt><dd className="t-warning">built and tested · not deployed (no fresh Stork feed on testnet, no API key)</dd></div>
+              <div><dt>Morpho Blue · Aave V4 adapters</dt><dd className="t-warning">built, unit- and fork-tested · not deployed (no Arc Testnet deployment of either)</dd></div>
             </dl>
             <p>The app shows only real on-chain reads. Until contracts are deployed, screens say so instead of showing sample data. <Link className="link" href="/dashboard">Open the app →</Link></p>
           </section>
+          <section id="sources">
+            <span className="technical-label">09 / Sources</span>
+            <h2>Where every external address comes from.</h2>
+            <p>Each Arc address Hedgora uses was taken from official documentation and checked on chain. The full list, with the check made for each, is in <a className="link" href="https://github.com/longbds0108/hedgoraDefi/blob/main/docs/SOURCES.md" target="_blank" rel="noreferrer">docs/SOURCES.md ↗</a>.</p>
+            <dl className="kv">
+              <div><dt>USDC · EURC · cirBTC</dt><dd>docs.arc.io contract addresses · symbol and decimals read on chain</dd></div>
+              <div><dt>CCTP V2 (TokenMessengerV2, MessageTransmitterV2, Arc domain 26)</dt><dd>docs.arc.io and developers.circle.com · attestations from Circle&apos;s Iris sandbox</dd></div>
+              <div><dt>Stork on Arc</dt><dd>docs.stork.network · contract read on chain: its BTCUSD value was 166.7 days old, so it cannot price a loan</dd></div>
+              <div><dt>Morpho Blue</dt><dd>deployed on Arc Mainnet only · no code at that address on Arc Testnet</dd></div>
+              <div><dt>Aave V4</dt><dd>deployed on Ethereum · no Arc deployment found</dd></div>
+              <div><dt>Price feeds on testnet</dt><dd className="t-warning">Hedgora mock feeds, labelled as mocks: no fresh BTC feed exists on Arc Testnet</dd></div>
+            </dl>
+          </section>
           <section id="architecture">
-            <span className="technical-label">09 / Architecture</span>
+            <span className="technical-label">10 / Architecture</span>
             <h2>Off-chain triggers. On-chain truth.</h2>
             <p>Thirteen components across one trust boundary. Select a node to read its responsibility.</p>
             <ArchitectureDiagram />
           </section>
 
           <section id="faq">
-            <span className="technical-label">10 / FAQ</span>
+            <span className="technical-label">11 / FAQ</span>
             <h2>Straight answers.</h2>
             <div className="faq">
               {FAQ.map(([q, a], i) => (

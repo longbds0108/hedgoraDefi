@@ -1,18 +1,118 @@
 # Arc Testnet acceptance evidence
 
-Run on 2026-12-05 against the live deployment on Arc Testnet (chain 5042002). Every transaction below can be opened on
-`https://explorer.testnet.arc.io/tx/<hash>`. "Local" means a test that ran on this machine (Foundry, anvil or a browser against
-the local build); "Arc Testnet" means a transaction that is on chain.
+Every transaction below can be opened on `https://explorer.testnet.arc.io/tx/<hash>` (Base Sepolia ones on
+`https://sepolia.basescan.org/tx/<hash>`). "Local" means a test that ran on this machine; "Arc Testnet" means a transaction
+that is on chain. Nothing here is estimated: where something did not run, it says "Not run" and why.
 
-## Who did what
+# v2 deployment (current), 2026-12-05
+
+Manifest: `contracts/deployments/arc-testnet.json`, deploy block 75,762,973. All 14 contracts are source-verified on the
+Arc Testnet explorer (Blockscout, full match). v1 is kept in `contracts/deployments/arc-testnet-v1.json`, marked deprecated.
+
+## Roles (read on chain at block 75,765,307)
+
+| Check | Value |
+|---|---|
+| `ProtectionManager.owner()` | `0x6908c98155284A07b44a53e796592e602F7b446B`: fresh deployer, **interim owner** until the admin address is given; then `script/handover.mjs` calls `transferOwnership(ADMIN_ADDRESS)` and the admin calls `acceptOwnership()` |
+| `pendingOwner()` | none yet |
+| `isKeeper` keeper `0xeB54…0089` / stranger `0xE48b…bfc6` / v1 deployer `0xF964…6a57` | true / false / false |
+| `isAdapter` for the four adapters (cirbtc-usdc, cirbtc-eurc, mock-usdc, mock-eurc) | true ×4 |
+| `executor()` / `vault()` | `0x18E337…42B8` / `0x4b3260…999C`, matching the manifest, the app and the keeper |
+| Mock feed owners (cirBTC/USD, cirBTC/EUR) | keeper wallet `0xeB54…0089`: handover txs `0xa5f61b09083ca4692210442be89b70467110aac96e1eef8f46a210824f1a7dda`, `0xab60bbd644d9b296cfa9b8fdd25050b5d2bd418bc92f531fa1eba468e13fe61b` |
+| `maxOracleAge` / `paused` | 3600 s / false |
+
+The deployer was funded from the demo wallet (`0xedd5a899dc297ec54d6bdeb2173d552767610119e1e4201e545163f5bc792ab3`). Its key
+lives only on the operator's machine, outside the repository.
+
+## Permissionless execution with a tip: Pass (Arc Testnet)
+
+Position on the **Circle cirBTC** market (`cirbtc-usdc`): 0.00014991 Circle testnet cirBTC (`0xf0C4…32BF`) as collateral,
+4 USDC borrowed. Policy #1: trigger 2.20, target 2.60, max 1 USDC per run, 3 per day, tip 50 bps capped at 0.01 USDC,
+open to anyone (`keeperOnly = false`).
+
+| Step | Transaction | Block |
+|---|---|---|
+| Circle cirBTC to the demo wallet | `0xc109a9b81bfdf1dc53da0bc13f508c69ca80b01f4aeade0f245383f2a7859fb9` | 75763897 |
+| Approve cirBTC to the market | `0x922092f55e7508b7c369d0be16c7480adcee7669ba2da1019f89f67498a929db` | 75763900 |
+| Deposit 0.00014991 cirBTC | `0xdb1cd2239afb779a214d7618fbb0a211487a9c9b661df75d12bf8c5fbdb7db2c` | 75763904 |
+| Borrow 4 USDC | `0xe2603422674a7baeba783727586f2ac8ff1fc29610ac5fd8f5b2751b53e41725` | 75763908 |
+| Create policy #1 | `0xaec33a53200e8fe02ae6ee5e2e876860b28095943809796aad4158a4b7602377` | 75763912 |
+| Mock feed cirBTC/USD 80,000 → 70,000 (testnet mock, by the feed owner) | `0x0e01605ea0307a356918e8b5daa9a40a59a42270281e6ebb166694b3ca80ed78` | 75763915 |
+| Gas (0.2 USDC) to a fresh wallet with no role | `0xae225038ac63b541addde494a981d35b7d17236235168b7e821fb9714d8dd08c` | 75763920 |
+| **That wallet (`isKeeper` false) calls `executeProtection(1)`** | `0x56d817e41d4f21f20bb8d87e111608ee3d2705fda3d50a337e5a4c6acb12a364` | 75763924 |
+| Mock feed back to 80,000 | `0x02afae2303429b69f8b3bd35a86ad9db81bcd6a3c8fdddeab0d6a5077eb8050c` | 75763928 |
+
+`ProtectionExecuted(1)`: executor `0xE48b17663253dD6Fb43D4865CA0Ee001a57Bfbc6`, repaid 0.77117 USDC, tip 0.003855 USDC
+(50 bps of the repayment, under the 0.01 cap), debt 4 → 3.22883, HF 2.09874 → 2.6000006.
+
+Caveat: at this size the tip did not cover gas. The executing wallet's USDC changed by −0.003414 overall (tip received
+minus gas paid). Tips are meant for larger positions; the cap protects the borrower, not the executor's margin.
+
+After the run the Railway keeper watches policy #1 every 15 s on v2 (`railway logs`, 16:17–16:23 UTC: `policies=1
+skips={"AboveTrigger":1}`, HF 2.9714 at 80,000, debt 3.22883).
+
+## Circle cirBTC as collateral: Pass (Arc Testnet)
+
+The two main markets take Circle's testnet cirBTC (`0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF`, 8 dp, from
+faucet.circle.com). The deposit above (`0xdb1cd223…db2c`) moved real Circle cirBTC into the Hedgora test market. The mcirBTC
+markets stay as a labelled fallback for wallets without cirBTC.
+
+## CCTP V2 top-up, Base Sepolia → Arc → reserve: Pass (testnets)
+
+Run with `contracts/script/cctp-topup.mjs` (the same calls as the app's Top up page), fast transfer of 5 USDC to the demo wallet:
+
+| Step | Chain | Transaction | Block |
+|---|---|---|---|
+| Approve USDC to TokenMessengerV2 | Base Sepolia | `0xfabf221522976e409a9b76a0ec1a5010addfaff301878018fe90700b6fc756dc` | 67826501 |
+| `depositForBurn` (domain 6 → 26, maxFee 0.000164) | Base Sepolia | `0x636c674ca54575db281b7ed9641d62888405a73d6828eb583bfb2882858f4547` | 67826510 |
+| Circle attestation (Iris sandbox) | off-chain | complete 6 s after the burn | |
+| `receiveMessage` on MessageTransmitterV2 | Arc Testnet | `0xd4c9cee867d0cc763a3100fb4ef5aef5caad8b002bf5ff87d31c6e53c44dbde9` | 75763817 |
+| Approve USDC to ReserveVault | Arc Testnet | `0x9800ecd93bc252377cf1a7d0a5f0020870afb8093325eb3b7dbd62b4242b5bb3` | 75763820 |
+| `ReserveVault.deposit` 4.999838 USDC | Arc Testnet | `0x48d5bc303027fc13ff80e2963e0e1536568ed456042263ac542366a7790c9ac7` | 75763823 |
+
+Minted on Arc: 4.999838 USDC, fee 0.000162 USDC (`MintAndWithdraw`). The browser flow on `/topup` was built and
+typechecked and its page loads; a transfer signed through the browser wallet was **Not run** (no browser wallet with
+source-chain USDC in this environment). It uses the same contracts, arguments and Iris endpoints as the script run above.
+
+## Oracle: Stork pull adapter: built, Not run on Arc Testnet
+
+`StorkPriceAdapter` verifies a signed Stork update inside `executeProtectionWithPrice` (14 Foundry tests with a local Stork
+harness; 3 fork tests against the real Stork contract on Arc Testnet; keeper tests 12/12b against a local REST stand-in).
+**Not deployed and not run live:** Stork's REST API needs an API key (it answers 401 without one) and Stork's on-chain
+BTCUSD on Arc Testnet is 166.7 days old, so there is no fresh signed price to verify. Markets keep the labelled mock feeds.
+
+## Morpho Blue and Aave V4 adapters: ready, not deployed
+
+| Adapter | Tests | Why not deployed |
+|---|---|---|
+| `MorphoBlueAdapter` | 6 unit tests (mock Morpho with real share maths) + 1 Ethereum-mainnet fork test against Morpho Blue `0xBBBB…FFCb`: repaid 999 USDC, tip 0.999 | Morpho Blue is deployed on Arc Mainnet (`0x34CD…7fCD`) only; no code on Arc Testnet |
+| `AaveV4Adapter` | 7 unit tests + 2 Ethereum-mainnet fork tests against the Aave V4 Main Spoke `0x94e7…c485` | No Aave V4 deployment on Arc |
+
+Fork tests are opt-in (`FORK_TESTS=true`); last run 6/6 passed.
+
+## Test suites (local)
+
+| Suite | Result |
+|---|---|
+| Foundry (`forge test`) | 109 passed, 3 skipped (fork tests without `FORK_TESTS`), 0 failed |
+| Foundry fork tests (`FORK_TESTS=true`) | 6 passed |
+| Keeper (`node test/e2e.mjs`, anvil) | 17 / 17 passed |
+| Web (`npm test`) | 10 / 10 passed |
+
+# v1 deployment (deprecated), 2026-12-05
+
+Kept for the record. These transactions ran against the v1 contracts in `contracts/deployments/arc-testnet-v1.json`,
+which only allowlisted keepers could execute.
+
+### Who did what
 
 | Role | Address | Notes |
 |---|---|---|
 | Keeper (Railway, loop every 15 s) | `0xeB547BF08F04bcF8911dCCD0989175513a9E0089` | Dedicated keeper wallet, registered with `isKeeper`. Also owns the two mock price feeds. Key only in Railway variables. |
 | Demo borrower | `0xd3cC8602718285d51C82D62c7D73c0143F69Eab7` | Throwaway testnet wallet created for this run. Policies #3 and #4. |
-| Admin (ProtectionManager owner) | `0xF9642B695D4DDf58599c953a791F94c2e96b6a57` | Old deployer. Its key is known to be exposed (testnet only); see "Admin key" below. Funded the demo wallet and market liquidity. |
+| Admin (v1 ProtectionManager owner) | `0xF9642B695D4DDf58599c953a791F94c2e96b6a57` | v1 deployer, retired (see "Admin key"). Funded the demo wallet and market liquidity. |
 
-## A. Automatic repayment by the Railway keeper: Pass (Arc Testnet)
+### A. Automatic repayment by the Railway keeper: Pass (Arc Testnet)
 
 Demo position: 0.0005 mcirBTC at 80,000 USD (value 40 USDC), LT 0.80. Policy #3: trigger 1.70, target 1.90, max 1 USDC per
 run, 1.5 USDC per UTC day, cooldown 60 s, allocation 3 USDC.
@@ -40,7 +140,7 @@ Railway log lines for the two executions (`railway logs`):
 The earlier policy #2 repayment (`0x4335b382…3ad8`, 9 EURC, 46 → 37) was sent with `keeper.mjs --once` from a workstation.
 It proves the contract path; the rows above are the proof for the Railway loop.
 
-## B. Budget limits: Pass (Arc Testnet and local)
+### B. Budget limits: Pass (Arc Testnet and local)
 
 | Limit | Evidence | Numbers |
 |---|---|---|
@@ -53,7 +153,7 @@ Local: Foundry `test_ClampedByMaxPerExecution`, `test_ClampedByAllocation`, `tes
 `test_Amount_MaxPerExecutionBindsAndHfStaysBelowTarget`, `testFuzz_AmountWithinEveryBound`,
 `testFuzz_Amount_RoundingNeverUndershootsTarget`; keeper anvil test steps 3 and 6.
 
-## C. Pause and revoke: Pass (Arc Testnet)
+### C. Pause and revoke: Pass (Arc Testnet)
 
 | Step | Transaction | Observation |
 |---|---|---|
@@ -63,7 +163,7 @@ Local: Foundry `test_ClampedByMaxPerExecution`, `test_ClampedByAllocation`, `tes
 | Revoke #3 | `0xc6ccac941a8397b77d952137b4300c23ce2c867af22b4a9a9f094db5c4cd6d9d` | allocation 2 → 0, free 1 → 3 (`AllocationChanged(3, 0)`) |
 | Withdraw free reserve | `0x38165f2cc046987cdeb0ccbd170e492d7a4cf203386b79ca5740beb3bff9c452` | 3 USDC back to the wallet, free 0 |
 
-## Full policy lifecycle through the UI: Pass (Arc Testnet, local build, demo wallet)
+### Full policy lifecycle through the UI: Pass (Arc Testnet, local build, demo wallet)
 
 Browser (Playwright) against the local build, signing with the demo wallet. Policy #4 on the USDC mock market:
 
@@ -82,7 +182,7 @@ Browser (Playwright) against the local build, signing with the demo wallet. Poli
 
 After each step the test read the policy from chain (status, version, trigger, allocation) and it matched.
 
-## D. Recoverable errors
+### D. Recoverable errors
 
 | Case | Where | Result | Evidence |
 |---|---|---|---|
@@ -96,7 +196,7 @@ After each step the test read the policy from chain (status, version, trigger, a
 | Two keepers in the same block | Local (anvil) | Pass | debt repaid once; the second transaction reverts on-chain (cooldown) |
 | Oracle stale | Local (Foundry, keeper log, UI) | Pass local, Not Run on Arc Testnet | `test_Oracle_AgeExactlyAtMaxIsFresh_OneSecondMoreIsStale`, `test_StalePriceReverts`. On testnet the keeper refreshes the mock feeds, so a stale price was not produced on purpose. |
 
-## Wallet and page checks: Pass (local build)
+### Wallet and page checks: Pass (local build)
 
 30 browser checks: every page opened from the sidebar with no wallet (connect prompts, no page errors), wrong network,
 account switch (previous wallet's data cleared at once, header shows the new account), wallet-side disconnect, reload,
@@ -104,7 +204,7 @@ in-app disconnect followed by a wallet account switch (does not reconnect), acti
 before/after and no duplicates between explorer and RPC, simulator starting from the live position, reserve free and
 allocated shown separately, assistant status.
 
-## Assistant: Pass
+### Assistant: Pass
 
 | Case | Result |
 |---|---|
@@ -113,7 +213,7 @@ allocated shown separately, assistant status.
 | Fresh wallet shared | `x-hedgora-snapshot: empty`; answer says there is no position and points to the first steps, no invented numbers |
 | Snapshot read fails | the model is told not to guess; the page labels the answer "could not be read" |
 
-## Roles read on chain (block 75750848)
+### Roles read on chain (block 75750848)
 
 | Check | Value |
 |---|---|
@@ -125,15 +225,11 @@ allocated shown separately, assistant status.
 | Mock feed owners | both `0xeB54…0089` (keeper wallet) |
 | `maxOracleAge` / `paused` | 3600 s / false |
 
-### Admin key
+#### Admin key
 
-The old deployer still owns ProtectionManager. Anyone holding its exposed key could: register or remove keepers, enable or
-disable adapters, change `maxOracleAge` (1 s to 1 day), pause and unpause. It cannot move reserves (the vault has no admin
-path), cannot change a policy's adapter, amount rules or recipient, and does not own the mock feeds. Worst case on testnet is
-disruption of the demo. Recommended before any further public demo: `transferOwnership` to a fresh admin wallet the operator
-controls (two-step; that wallet must call `acceptOwnership`). A mainnet deployment must use new keys and a multisig.
+The v1 owner key was exposed, so the whole system was redeployed as v2 with a fresh deployer and a separate admin (see v2 above). v1 is deprecated; its contracts are left on chain untouched.
 
-## Blocked or not done
+### Blocked or not done
 
 | Item | What is missing |
 |---|---|
@@ -141,7 +237,7 @@ controls (two-step; that wallet must call `acceptOwnership`). A mainnet deployme
 | Real oracle on Arc Testnet | None usable: Stork BTCUSD on testnet last updated 166.7 days ago (read on chain); Chainlink, Pyth, RedStone, Chronicle publish no Arc Testnet BTC feed address in their or Arc's documentation. |
 | Real lending market on Arc Testnet | No official Aave, Morpho or Circle lending deployment with addresses in Arc's documentation. Circle's testnet cirBTC (`0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF`) exists, but nothing to borrow against it with verifiable addresses. |
 
-## Two-minute demo (from a prepared position)
+### Two-minute demo (from a prepared position)
 
 Preparation (before the audience): a wallet with a mock position and a policy whose trigger sits just under the current HF,
 for example HF 1.78 with trigger 1.70, target 1.90, allocation 3, max 1 per run. The Railway keeper must be running

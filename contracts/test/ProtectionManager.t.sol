@@ -33,7 +33,7 @@ contract ProtectionManagerTest is BaseTest {
 
         vm.expectEmit(true, true, true, true, address(manager));
         emit ProtectionManager.ProtectionExecuted(
-            id, keeper, address(usdc), 1_000 * USD, 1.2e18, 1.6e18, 4_000 * USD, 3_000 * USD
+            id, keeper, address(usdc), 1_000 * USD, 1.2e18, 1.6e18, 4_000 * USD, 3_000 * USD, 0
         );
         uint256 paid = _execute(id);
 
@@ -127,7 +127,12 @@ contract ProtectionManagerTest is BaseTest {
 
     // ------------------------------------------------------------------ roles
 
+    /// Execution is open by default (see Permissionless.t.sol); a keeperOnly policy still refuses other callers.
     function test_OnlyKeeperCanExecute() public {
+        ProtectionManager.Params memory p = _params(adapterUsd, alice);
+        p.keeperOnly = true;
+        vm.prank(alice);
+        manager.updatePolicy(id, p);
         feedUsd.setPrice(60_000e8);
         vm.prank(alice);
         vm.expectRevert(ProtectionManager.NotKeeper.selector);

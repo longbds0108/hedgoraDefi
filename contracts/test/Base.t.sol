@@ -100,7 +100,10 @@ abstract contract BaseTest is Test {
             maxPerExecution: 1_000 * USD,
             dailyLimit: 1_500 * USD,
             cooldown: 1 hours,
-            expiry: uint64(block.timestamp + 90 days)
+            expiry: uint64(block.timestamp + 90 days),
+            tipBps: 0,
+            tipMax: 0,
+            keeperOnly: false
         });
     }
 

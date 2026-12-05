@@ -23,6 +23,20 @@ export function toWad(input: string | number): bigint | null {
 export const w = (s: string | number) => toWad(s) ?? 0n;
 export const toNum = (x: bigint) => Number(formatUnits(x, 18)); // display/plotting only
 
+/**
+ * ProtectionManager v2 split of one execution's budget between repayment and executor tip.
+ * budget = min(allocation, maxPerExecution, remainingDaily); amount = min(desired, debt, budget);
+ * tip = min(amount * tipBps / 10_000, tipMax); if amount + tip > budget, amount = budget - tip(budget).
+ * All values in the same unit (token base units, or WAD consistently).
+ */
+export function splitBudget(desired: bigint, debt: bigint, budget: bigint, tipBps: number, tipMax: bigint): { amount: bigint; tip: bigint } {
+  const tipOf = (x: bigint) => (tipBps === 0 || tipMax === 0n ? 0n : min((x * BigInt(tipBps)) / 10_000n, tipMax));
+  let amount = min(desired, debt, budget);
+  let tip = tipOf(amount);
+  if (amount + tip > budget) { amount = budget - tipOf(budget); tip = tipOf(amount); }
+  return { amount, tip: amount === 0n ? 0n : tip };
+}
+
 export interface RiskInputs {
   quantity: bigint;        // collateral units
   price: bigint;           // USD per unit
@@ -33,6 +47,9 @@ export interface RiskInputs {
   allocation: bigint;      // reserve of the same asset allocated to the policy
   maxPerExecution: bigint;
   remainingDaily: bigint;
+  /** Optional executor tip (v2), basis points and absolute cap (WAD). */
+  tipBps?: number;
+  tipMax?: bigint;
 }
 
 export type LimitReason = 'target' | 'debt' | 'allocation' | 'per-execution' | 'daily';
@@ -52,6 +69,7 @@ export interface RiskResult {
   triggered: boolean;
   desiredRepay: bigint;
   actualRepay: bigint;
+  tip: bigint;
   limitedBy: LimitReason | null;
   postDebt: bigint;
   postHF: bigint | null;
@@ -76,7 +94,7 @@ export function compute(i: RiskInputs, debtDecimals = 6): RiskResult {
   const liquidationPrice = i.debt > 0n && denomLiq > 0n ? divW(i.debt, denomLiq) : null;
 
   if (debt === 0n) {
-    return { collateralValue, adjustedCollateral, hf: null, ltv: null, triggered: false, desiredRepay: 0n, actualRepay: 0n, limitedBy: null, postDebt: 0n, postHF: null, liquidationPrice, state: 'no-debt' };
+    return { collateralValue, adjustedCollateral, hf: null, ltv: null, triggered: false, desiredRepay: 0n, actualRepay: 0n, tip: 0n, limitedBy: null, postDebt: 0n, postHF: null, liquidationPrice, state: 'no-debt' };
   }
   const hf = (cv * i.lt) / debt;
   const ltv = cv > 0n ? divW(debt, cv) : null;
@@ -84,6 +102,7 @@ export function compute(i: RiskInputs, debtDecimals = 6): RiskResult {
 
   let desired = 0n;
   let actual = 0n;
+  let tip = 0n;
   let limitedBy: LimitReason | null = null;
   if (triggered && i.target > 0n) {
     const maxDebtAtTarget = (cv * i.lt) / i.target;
@@ -95,8 +114,11 @@ export function compute(i: RiskInputs, debtDecimals = 6): RiskResult {
       [i.maxPerExecution / Q, 'per-execution'],
       [i.remainingDaily / Q, 'daily'],
     ];
-    actual = min(...caps.map((c) => c[0]));
-    limitedBy = caps.find((c) => c[0] === actual)![1];
+    const budget = min(caps[2][0], caps[3][0], caps[4][0]);
+    const split = splitBudget(desired, debt, budget, i.tipBps ?? 0, (i.tipMax ?? 0n) / Q);
+    actual = split.amount;
+    tip = split.tip;
+    limitedBy = caps.find((c) => c[0] === min(desired, debt, budget))![1];
   }
   const post = debt - actual;
   const postHF = post > 0n ? (cv * i.lt) / post : null;
@@ -105,7 +127,7 @@ export function compute(i: RiskInputs, debtDecimals = 6): RiskResult {
   if (hf < WAD) state = 'liquidatable';
   else if (triggered) state = actual === 0n ? 'insufficient' : limitedBy === 'target' || limitedBy === 'debt' ? 'full' : 'partial';
 
-  return { collateralValue, adjustedCollateral, hf, ltv, triggered, desiredRepay: up(desired), actualRepay: up(actual), limitedBy, postDebt: up(post), postHF, liquidationPrice, state };
+  return { collateralValue, adjustedCollateral, hf, ltv, triggered, desiredRepay: up(desired), actualRepay: up(actual), tip: up(tip), limitedBy, postDebt: up(post), postHF, liquidationPrice, state };
 }
 
 /** HF for an arbitrary price (plotting). */

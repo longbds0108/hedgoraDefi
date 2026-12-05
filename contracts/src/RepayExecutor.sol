@@ -12,6 +12,10 @@ contract RepayExecutor is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     address public immutable manager;
+    /// @notice Share-based markets round the debt in their own favour: on the Aave V4 Main Spoke (Ethereum fork test)
+    ///         a 4,995 USDC repayment lowered the debt by 4,995 USDC minus 1 base unit. The debt may therefore fall by
+    ///         up to this many base units less than the amount. Every unit still left the reserve for the debt.
+    uint256 public constant ROUNDING_ALLOWANCE = 2;
 
     error NotManager();
     error RepayNotApplied(uint256 debtBefore, uint256 debtAfter, uint256 amount);
@@ -36,10 +40,11 @@ contract RepayExecutor is ReentrancyGuard {
         adapter.repay(positionId, amount);
         t.forceApprove(address(adapter), 0);
 
-        // The adapter must have taken exactly `amount`, and the market debt must have dropped by at least `amount`.
+        // The adapter must have taken exactly `amount`, and the market debt must have dropped by `amount`
+        // (less at most ROUNDING_ALLOWANCE base units of market rounding).
         if (balBefore - t.balanceOf(address(this)) != amount) revert FundsLeftOver();
         debtAfter = adapter.positionState(positionId).debt;
-        if (debtAfter > debtBefore || debtBefore - debtAfter < amount) {
+        if (debtAfter > debtBefore || debtBefore - debtAfter + ROUNDING_ALLOWANCE < amount) {
             revert RepayNotApplied(debtBefore, debtAfter, amount);
         }
     }

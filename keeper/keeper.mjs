@@ -3,8 +3,10 @@
  * Hedgora keeper: finds policies whose quote() says "executable" and calls executeProtection(id).
  *
  * The keeper is deliberately dumb. The contract decides whether a policy may run and how much is repaid;
- * the keeper only picks the moment. It cannot choose an amount or a recipient, and an unregistered
- * keeper is refused on-chain. It keeps no state between rounds: every round, and every restart,
+ * the keeper only picks the moment. It cannot choose an amount or a recipient. Execution is permissionless
+ * (ProtectionManager v2): any address may run this keeper. Policies that opted into keeperOnly are skipped
+ * unless this address is allowlisted. A policy may pay the caller a small capped tip from its own allocation,
+ * after the repayment is verified. It keeps no state between rounds: every round, and every restart,
  * starts again from what the chain says.
  *
  *   node keeper.mjs             loop forever (INTERVAL_MS between rounds)
@@ -20,6 +22,7 @@ import {
   keccak256, parseAbi, parseEventLogs,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import { fetchStorkUpdate, STORK_REST } from './stork.mjs';
 
 const args = new Set(process.argv.slice(2));
 const ONCE = args.has('--once');
@@ -27,7 +30,7 @@ const DRY = args.has('--dry-run');
 
 const env = (k, d) => (process.env[k] ?? '').trim() || d;
 const RPC = env('ARC_RPC_URL', 'https://rpc.testnet.arc.io');
-const MANAGER = env('PROTECTION_MANAGER', '0x9E9E5594e93EB5DF6B1055aD0dca43180Bd1dCe8');
+const MANAGER = env('PROTECTION_MANAGER', '0x856577feD956Add245664498053CAE2E607CAB7D');
 const INTERVAL_MS = Number(env('INTERVAL_MS', '15000'));
 const MAX_TX_PER_ROUND = Number(env('MAX_TX_PER_ROUND', '5'));
 const MIN_GAS_USDC = Number(env('MIN_GAS_USDC', '0.5'));
@@ -38,6 +41,13 @@ const HEALTH_PORT = Number(env('HEALTH_PORT', '0'));
 // This never changes a price. Real oracles are never written to; this path is off unless the list is set.
 const MOCK_FEEDS = env('REFRESH_MOCK_FEEDS', '').split(',').map((s) => s.trim()).filter(Boolean);
 const TESTNET_ID = 5042002;
+// Optional: Stork signed prices. Lending adapters whose market reads a StorkPriceAdapter, as adapter:ASSET pairs.
+// For those, a stale stored price is refreshed inside the execution (executeProtectionWithPrice). Key stays here.
+const STORK_API_KEY = env('STORK_API_KEY', '');
+const STORK_REST_URL = env('STORK_REST_URL', STORK_REST);
+const STORK_FEE_WEI = BigInt(env('STORK_FEE_WEI', '1')); // Stork singleUpdateFeeInWei on Arc Testnet (read on chain)
+const STORK_ADAPTERS = new Map(env('STORK_ADAPTERS', '').split(',').map((s) => s.trim()).filter(Boolean)
+  .map((s) => { const [a, asset] = s.split(':'); return [a.toLowerCase(), asset]; }));
 
 const SKIP = ['None', 'NotActive', 'Expired', 'Cooldown', 'AdapterDisabled', 'OwnerChanged', 'WrongToken', 'NoDebt', 'StalePrice', 'AboveTrigger', 'NothingToRepay'];
 const pmAbi = parseAbi([
@@ -45,10 +55,11 @@ const pmAbi = parseAbi([
   'function isKeeper(address) view returns (bool)',
   'function paused() view returns (bool)',
   'function maxOracleAge() view returns (uint256)',
-  'function quote(uint256 id) view returns ((uint8 skip, uint256 hf, uint256 debt, uint256 desired, uint256 amount))',
-  'function policy(uint256 id) view returns ((address owner, address token, uint8 status, uint32 version, uint64 lastExecutedAt, uint64 spentDay, uint256 spentToday, (address adapter, bytes32 positionId, uint256 trigger, uint256 target, uint256 maxPerExecution, uint256 dailyLimit, uint32 cooldown, uint64 expiry) params))',
+  'function quote(uint256 id) view returns ((uint8 skip, uint256 hf, uint256 debt, uint256 desired, uint256 amount, uint256 tip))',
+  'function policy(uint256 id) view returns ((address owner, address token, uint8 status, uint32 version, uint64 lastExecutedAt, uint64 spentDay, uint256 spentToday, (address adapter, bytes32 positionId, uint256 trigger, uint256 target, uint256 maxPerExecution, uint256 dailyLimit, uint32 cooldown, uint64 expiry, uint16 tipBps, uint256 tipMax, bool keeperOnly) params))',
   'function executeProtection(uint256 id) returns (uint256 amount)',
-  'event ProtectionExecuted(uint256 indexed id, address indexed keeper, address indexed token, uint256 amount, uint256 hfBefore, uint256 hfAfter, uint256 debtBefore, uint256 debtAfter)',
+  'function executeProtectionWithPrice(uint256 id, bytes priceUpdate) payable returns (uint256 amount)',
+  'event ProtectionExecuted(uint256 indexed id, address indexed keeper, address indexed token, uint256 amount, uint256 hfBefore, uint256 hfAfter, uint256 debtBefore, uint256 debtAfter, uint256 tip)',
   'error NotKeeper()',
   'error NotExecutable(uint8 reason)',
   'error HfNotImproved(uint256 before, uint256 afterHf)',
@@ -111,6 +122,7 @@ if (chainId !== TESTNET_ID && env('ALLOW_NON_TESTNET', '') !== 'yes') {
 let account = null;
 let wallet = null;
 let keeperAddress = null;
+let allowlisted = false;
 if (!DRY) {
   const key = env('KEEPER_PRIVATE_KEY', '');
   if (!/^(0x)?[0-9a-fA-F]{64}$/.test(key)) { log('error', 'KEEPER_PRIVATE_KEY is missing or malformed. Use --dry-run to only read.'); process.exit(2); }
@@ -119,15 +131,17 @@ if (!DRY) {
   // retryCount 0 on writes. A transaction is signed once and the same signed bytes are re-sent on a
   // transient RPC error, so a retry can never become a second transaction.
   wallet = createWalletClient({ account, chain, transport: http(RPC, { timeout: 20_000, retryCount: 0 }) });
-  const allowed = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'isKeeper', args: [account.address] });
-  if (!allowed) { log('error', 'This address is not a registered keeper; executeProtection would revert.', { keeper: account.address }); process.exit(2); }
+  allowlisted = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'isKeeper', args: [account.address] });
+  if (!allowlisted) log('warn', 'This address is not an allowlisted keeper: it executes open policies only and skips keeperOnly ones.', { keeper: account.address });
 } else if (/^0x[0-9a-fA-F]{40}$/.test(env('KEEPER_ADDRESS', ''))) {
   keeperAddress = env('KEEPER_ADDRESS', ''); // dry-run: report gas and feed ownership for this address
+  allowlisted = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'isKeeper', args: [keeperAddress] });
 }
 log('info', 'keeper started', {
-  chainId, rpc: RPC, manager: MANAGER, keeper: keeperAddress, mode: DRY ? 'dry-run' : ONCE ? 'once' : 'loop',
+  chainId, rpc: RPC, manager: MANAGER, keeper: keeperAddress, allowlisted, mode: DRY ? 'dry-run' : ONCE ? 'once' : 'loop',
   interval: INTERVAL_MS, maxTxPerRound: MAX_TX_PER_ROUND, minGasUsdc: MIN_GAS_USDC,
   priceSource: MOCK_FEEDS.length ? 'mock feeds refreshed by this keeper (testnet)' : 'external (read only)', mockFeeds: MOCK_FEEDS,
+  stork: STORK_ADAPTERS.size ? { adapters: [...STORK_ADAPTERS].map(([a, s]) => `${a}:${s}`), apiKey: STORK_API_KEY ? 'set' : 'missing' } : 'off',
 });
 
 /**
@@ -144,6 +158,7 @@ async function send(req) {
   }
   const prepared = await wallet.prepareTransactionRequest({
     account, chain, to: req.address, data: encodeFunctionData({ abi: req.abi, functionName: req.functionName, args: req.args }),
+    ...(req.value ? { value: req.value } : {}),
   });
   const raw = await wallet.signTransaction(prepared);
   const hash = keccak256(raw);
@@ -215,7 +230,8 @@ async function meta(token) {
 }
 const amt = (x, m) => `${formatUnits(x, m.decimals)} ${m.symbol}`;
 
-const state = { lastSuccessAt: null, lastRoundAt: null, consecutiveFailures: 0, rounds: 0, executions: 0, lastError: null, lastGasUsdc: null };
+const state = { lastSuccessAt: null, lastRoundAt: null, consecutiveFailures: 0, rounds: 0, executions: 0, lastError: null, lastGasUsdc: null, tipsEarned: {} };
+const tipsRaw = {}; // per symbol, base units, since this process started
 
 async function round() {
   const t0 = Date.now();
@@ -254,6 +270,22 @@ async function round() {
     // quote() fills hf only once it gets past the early checks (cooldown, expiry, stale price...).
     watch.push({ id: r.id, skip: r.skip, hf: r.q.hf === 0n ? null : hf(r.q.hf), debt: r.q.debt, priceAgeSec });
     if (r.skip === 'None') ready.push(r);
+    else if (r.skip === 'StalePrice' && STORK_API_KEY) {
+      // Stork-priced market: a fresh signed price may make it executable; try it in a simulation first.
+      const pos = await policyPosition(r.id).catch(() => null);
+      const asset = pos && STORK_ADAPTERS.get(pos.adapter.toLowerCase());
+      if (asset) {
+        try {
+          const u = await fetchStorkUpdate(asset, { apiKey: STORK_API_KEY, baseUrl: STORK_REST_URL });
+          await pub.simulateContract({ account: keeperAddress ?? undefined, address: MANAGER, abi: pmAbi, functionName: 'executeProtectionWithPrice', args: [r.id, u.data], value: STORK_FEE_WEI });
+          ready.push({ ...r, priceUpdate: u.data, priceTs: Number(u.timestampNs / 1_000_000_000n) });
+          log('info', 'stork update makes the policy executable', { id: r.id, asset, priceTs: Number(u.timestampNs / 1_000_000_000n) });
+        } catch (e) {
+          const rv = revertOf(e);
+          log('info', 'stork update tried; still not executable', { id: r.id, asset, reason: rv?.reason ?? rv?.name ?? errText(e) });
+        }
+      }
+    }
   }
 
   let gasUsdc = null;
@@ -271,28 +303,36 @@ async function round() {
   for (const f of feeds) if (f.stale) log('warn', 'price feed is stale; policies on it cannot execute', { feed: f.feed, ageSec: f.ageSec, maxOracleAge: Number(maxAge) });
 
   let executed = 0, failed = 0, changed = 0;
-  for (const { id, q } of ready.slice(0, MAX_TX_PER_ROUND)) {
+  for (const { id, q, priceUpdate } of ready.slice(0, MAX_TX_PER_ROUND)) {
     const pos = await policyPosition(id);
     const m = await meta(pos.token);
-    if (DRY) { log('info', 'dry-run: would execute', { id, amount: amt(q.amount, m), hf: hf(q.hf), debt: amt(q.debt, m) }); continue; }
+    if (!allowlisted) {
+      // keeperOnly can be switched by the owner at any time, so it is read fresh, never cached.
+      const p = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'policy', args: [id] });
+      if (p.params.keeperOnly) { log('info', 'skipped: policy is keeperOnly and this address is not allowlisted', { id }); continue; }
+    }
+    if (DRY) { log('info', 'dry-run: would execute', { id, amount: amt(q.amount, m), tip: amt(q.tip, m), hf: hf(q.hf), debt: amt(q.debt, m) }); continue; }
     try {
-      const r = await send({ address: MANAGER, abi: pmAbi, functionName: 'executeProtection', args: [id] });
+      const r = await send(priceUpdate
+        ? { address: MANAGER, abi: pmAbi, functionName: 'executeProtectionWithPrice', args: [id, priceUpdate], value: STORK_FEE_WEI }
+        : { address: MANAGER, abi: pmAbi, functionName: 'executeProtection', args: [id] });
       if (r.changed) {
         // Another keeper, the owner or a price move got there first. Nothing was sent.
         log('info', 'policy no longer executable at send time; nothing sent', { id, reason: r.changed, quotedAmount: amt(q.amount, m) });
         changed++;
         continue;
       }
-      log('info', 'execution sent', { id, tx: r.hash, nonce: r.nonce, quotedAmount: amt(q.amount, m) });
+      log('info', 'execution sent', { id, tx: r.hash, nonce: r.nonce, quotedAmount: amt(q.amount, m), quotedTip: amt(q.tip, m) });
       const rcpt = await pub.waitForTransactionReceipt({ hash: r.hash, timeout: RECEIPT_TIMEOUT_MS });
       if (rcpt.status !== 'success') throw Object.assign(new Error(`reverted on-chain (${r.hash})`), { tx: r.hash });
       const ev = parseEventLogs({ abi: pmAbi, logs: rcpt.logs, eventName: 'ProtectionExecuted' })[0]?.args;
       log('info', 'executed', {
         id, tx: r.hash, block: rcpt.blockNumber, sender: keeperAddress, gasUsed: rcpt.gasUsed,
         repaid: ev ? amt(ev.amount, m) : null, debtBefore: ev ? amt(ev.debtBefore, m) : null, debtAfter: ev ? amt(ev.debtAfter, m) : null,
-        hfBefore: hf(ev?.hfBefore ?? q.hf), hfAfter: hf(ev?.hfAfter),
+        hfBefore: hf(ev?.hfBefore ?? q.hf), hfAfter: hf(ev?.hfAfter), tipEarned: ev ? amt(ev.tip, m) : null,
       });
       executed++;
+      if (ev?.tip) { tipsRaw[m.symbol] = (tipsRaw[m.symbol] ?? 0n) + ev.tip; state.tipsEarned[m.symbol] = formatUnits(tipsRaw[m.symbol], m.decimals); }
     } catch (e) {
       const rv = revertOf(e);
       log('warn', 'execution failed', { id, tx: e.tx ?? null, error: errText(e), revert: rv?.name ?? null, reason: rv?.reason ?? null });

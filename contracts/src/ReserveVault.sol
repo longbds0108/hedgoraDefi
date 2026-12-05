@@ -9,7 +9,9 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 /// @notice Holds each owner's stablecoin reserve, one ledger per token (USDC, EURC):
 ///         free balance (withdrawable any time) + per-policy allocations (spendable only by a protection).
 /// @dev No admin can move funds. Supported tokens are fixed at construction. Funds leave only to their
-///      owner (withdraw) or to the single RepayExecutor bound once at deployment (spend).
+///      owner (withdraw), to the single RepayExecutor bound once at deployment (spend), or, as the policy's
+///      own executor tip, to whoever executed that policy's protection (payTip, called by the manager after the
+///      repayment is verified and within the same allocation).
 contract ReserveVault is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -28,6 +30,7 @@ contract ReserveVault is ReentrancyGuard {
     event Allocated(address indexed owner, address indexed token, uint256 indexed policyId, uint256 amount);
     event Released(address indexed owner, address indexed token, uint256 indexed policyId, uint256 amount);
     event Spent(address indexed owner, address indexed token, uint256 indexed policyId, uint256 amount);
+    event TipPaid(address indexed owner, address indexed token, uint256 indexed policyId, address to, uint256 amount);
 
     error AlreadyBound();
     error NotDeployer();
@@ -109,5 +112,19 @@ contract ReserveVault is ReentrancyGuard {
         allocatedBalance[owner][token] -= amount;
         IERC20(token).safeTransfer(executor, amount);
         emit Spent(owner, token, policyId, amount);
+    }
+
+    /// @notice Pays a policy's executor tip out of that policy's allocation. Manager-only; the manager caps it.
+    function payTip(address owner, address token, uint256 policyId, uint256 amount, address to)
+        external
+        onlyManager
+        nonReentrant
+    {
+        if (to == address(0)) revert ZeroAddress();
+        if (allocation[policyId] < amount) revert InsufficientAllocation();
+        allocation[policyId] -= amount;
+        allocatedBalance[owner][token] -= amount;
+        IERC20(token).safeTransfer(to, amount);
+        emit TipPaid(owner, token, policyId, to, amount);
     }
 }

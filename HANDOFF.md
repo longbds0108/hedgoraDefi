@@ -237,6 +237,15 @@ const { chromium } = require('playwright');
     - Cả vòng đời policy #4 chạy qua UI.
     - Keeper viết lại: ký một lần rồi gửi lại cùng bytes; mô phỏng ngay trước khi gửi; log mỗi vòng; có `/health`; 13 kiểm tra trên anvil (`npm test`).
     - Thêm 15 test biên Foundry (67 tổng).
+14. v2 + tích hợp Arc thật (2026-12-05), chi tiết trong `docs/TESTNET_EVIDENCE.md` và nguồn địa chỉ trong `docs/SOURCES.md`:
+    - `executeProtection` permissionless (ai cũng gọi được), tip tuỳ chọn ≤ 50 bps có trần `tipMax`, policy có thể chọn `keeperOnly`. Ví không có quyền gì đã thực thi policy #1 và nhận tip trên testnet.
+    - Redeploy toàn bộ (v2) bằng ví deployer mới; verify đủ 14 hợp đồng; v1 giữ ở `arc-testnet-v1.json` (deprecated).
+    - Market chính nhận cirBTC testnet của Circle; mcirBTC còn làm market dự phòng.
+    - CCTP V2: trang `/topup` và `contracts/script/cctp-topup.mjs`; đã chạy thật 1 lần Base Sepolia → Arc → reserve.
+    - `StorkPriceAdapter` + `executeProtectionWithPrice` + keeper lấy giá ký từ API Stork: đã test, chưa deploy (không có API key, feed testnet cũ 166,7 ngày).
+    - `MorphoBlueAdapter`, `AaveV4Adapter`: unit + fork test, chưa deploy (không có trên Arc Testnet).
+    - `RepayExecutor` cho phép lệch làm tròn tối đa 2 đơn vị (Aave V4 trên fork thiếu 1 đơn vị).
+    - Test: forge 109 đạt + 3 skip (fork), fork 6/6, keeper 17/17, web 10/10.
     - Simulator dùng cùng cách làm tròn với contract (test đối chiếu event thật: `npm test` trong apps/web) và lấy vị thế thật kèm `quote()`.
     - Luồng gửi giao dịch kiểm tra lại chain/account ngay trước khi ký và đọc lại dữ liệu từ block chứa receipt.
     - Đổi tài khoản thì xóa ngay dữ liệu ví cũ; ngắt kết nối trong app thì ví không tự kết nối lại.
@@ -247,21 +256,21 @@ const { chromium } = require('playwright');
 ## 11. Việc tiếp theo (theo thứ tự ưu tiên)
 
 **A. Lõi sản phẩm (theo blueprint §5)**
-1. Contract Foundry: **đã viết và đã deploy lên Arc Testnet** (2026-12-05), địa chỉ trong `contracts/deployments/arc-testnet.json` và mặc định trong `TESTNET_CORE` (`lib/chain.ts`). Deploy bằng viem + solc-js 0.8.28 (máy chưa có Foundry), cùng thứ tự với `script/Deploy.s.sol`. Smoke test on-chain đạt (policy #1: HF 1.20 → trả 5 USDC → HF 1.60). `forge test` đạt 52/52 (thêm `test/Branches.t.sol`: vòng đời policy, giới hạn admin, bind vault, adapter gian lận); coverage nhánh: Manager 85%, Executor 100%, Vault 100%. Cả 10 hợp đồng đã verify source trên explorer.testnet.arc.io (exact match, gửi standard JSON input của solc-js; nếu deploy lại bằng forge thì dùng `forge verify-contract --verifier blockscout`).
-   - Admin, keeper tạm thời và owner của mock price feed đều là ví deployer `0xF9642B695D4DDf58599c953a791F94c2e96b6a57`. Private key của ví này đã bị dán vào chat, nên coi như đã lộ: chỉ dùng cho testnet. Trước khi lên Mainnet phải dùng ví mới hoặc multisig (`transferOwnership` → `acceptOwnership`).
+1. Contract Foundry: **v2 đã deploy lên Arc Testnet** (2026-12-05, lịch sử #14), địa chỉ trong `contracts/deployments/arc-testnet.json` và mặc định trong `TESTNET_CORE` (`lib/chain.ts`). Đoạn dưới mô tả lần deploy v1 (nay deprecated). Deploy bằng viem + solc-js 0.8.28 (máy chưa có Foundry), cùng thứ tự với `script/Deploy.s.sol`. Smoke test on-chain đạt (policy #1: HF 1.20 → trả 5 USDC → HF 1.60). `forge test` đạt 52/52 (thêm `test/Branches.t.sol`: vòng đời policy, giới hạn admin, bind vault, adapter gian lận); coverage nhánh: Manager 85%, Executor 100%, Vault 100%. Cả 10 hợp đồng đã verify source trên explorer.testnet.arc.io (exact match, gửi standard JSON input của solc-js; nếu deploy lại bằng forge thì dùng `forge verify-contract --verifier blockscout`).
+   - Xoay khoá admin: key của owner v1 bị lộ nên đã redeploy v2 bằng deployer mới; owner tạm thời là `0x6908c98155284A07b44a53e796592e602F7b446B` cho tới khi chủ dự án đưa `ADMIN_ADDRESS`, sau đó chạy `script/handover.mjs` và admin tự gọi `acceptOwnership()`.
    - Chain Arc Testnet có `requestsHash` trong block (Prague), nên `evm_version = cancun` chạy được.
 2. ~~Luồng đọc/ghi trong app~~ **xong** (xem mục 4 và lịch sử #12).
-3. ~~Keeper~~ **xong, chạy 24/7 trên Railway và đã nghiệm thu** (`keeper/`, lịch sử #13). Ví keeper riêng `0xeB547BF08F04bcF8911dCCD0989175513a9E0089` đã được đăng ký, ví deployer đã bị gỡ quyền keeper, hai mock feed đã chuyển owner sang ví keeper. Còn thiếu: nối cảnh báo vào log/`/health` (log đã đủ trường), chạy ≥2 keeper, chuyển owner ProtectionManager khỏi ví deployer đã lộ key. Activity đang dùng API explorer + RPC thay cho indexer riêng; khi số policy lớn nên có indexer (vd. Ponder/subgraph).
-4. **Oracle thật (bước 5).** Đã khảo sát Arc Testnet (2026-12-05): Chainlink chỉ có trên Mainnet; Pyth trên testnet chỉ có contract Pro không lưu giá; Stork `0xacC0a0cF13571d30B4b8637996F5D6D774d4fd62` có BTCUSD nhưng lần cập nhật cuối ~166 ngày trước (pull oracle, cần API key Stork để đẩy giá); RedStone/Chronicle chưa xác nhận. Vì vậy testnet vẫn dùng feed mock. Chainlink thông báo Data Feeds có trên Arc **Mainnet** (changelog 2026-09-09), chưa thấy feed cho Testnet. Lấy địa chỉ ở docs.chain.link/data-feeds/price-feeds/addresses?network=arc và kiểm tra on-chain (`description`, `decimals`, `latestRoundData`, heartbeat so với `maxOracleAge`) trước khi dùng. Market mock nhận feed qua constructor nên muốn đổi feed phải deploy market + adapter mới và `setAdapter`.
-5. **Lending protocol thật (bước 6):** chỉ viết adapter khi Aave V4 / Morpho / Circle Borrow đã xác minh được địa chỉ và ABI trên Arc. Adapter phải trả `positionState` đúng chuẩn và `repay` kéo đúng số tiền từ executor.
+3. ~~Keeper~~ **xong, chạy 24/7 trên Railway và đã nghiệm thu** (`keeper/`, lịch sử #13). Ví keeper riêng `0xeB547BF08F04bcF8911dCCD0989175513a9E0089` đã được đăng ký, ví deployer đã bị gỡ quyền keeper, hai mock feed đã chuyển owner sang ví keeper. Execution giờ permissionless nên keeper không còn là điểm lỗi duy nhất. Còn thiếu: nối cảnh báo vào log/`/health` (log đã đủ trường), chạy ≥2 keeper. Activity đang dùng API explorer + RPC thay cho indexer riêng; khi số policy lớn nên có indexer (vd. Ponder/subgraph).
+4. **Oracle thật (bước 5).** Đã khảo sát Arc Testnet (2026-12-05): Chainlink chỉ có trên Mainnet; Pyth trên testnet chỉ có contract Pro không lưu giá; Stork `0xacC0a0cF13571d30B4b8637996F5D6D774d4fd62` có BTCUSD nhưng lần cập nhật cuối ~166 ngày trước (pull oracle, cần API key Stork để đẩy giá); RedStone/Chronicle chưa xác nhận. Vì vậy testnet vẫn dùng feed mock. `StorkPriceAdapter` đã viết và test (kể cả fork Arc Testnet); để chạy thật cần API key Stork (đặt `STORK_API_KEY` phía server/keeper), deploy adapter + market + adapter market, `setAdapter`, rồi đặt `STORK_ADAPTERS` cho keeper. Chainlink thông báo Data Feeds có trên Arc **Mainnet** (changelog 2026-09-09), chưa thấy feed cho Testnet. Lấy địa chỉ ở docs.chain.link/data-feeds/price-feeds/addresses?network=arc và kiểm tra on-chain (`description`, `decimals`, `latestRoundData`, heartbeat so với `maxOracleAge`) trước khi dùng. Market mock nhận feed qua constructor nên muốn đổi feed phải deploy market + adapter mới và `setAdapter`.
+5. **Lending protocol thật (bước 6):** `MorphoBlueAdapter` và `AaveV4Adapter` đã viết theo interface chính thức, có unit test và fork test trên Ethereum mainnet; chưa deploy vì Morpho Blue chỉ có trên Arc Mainnet và Aave V4 chưa có trên Arc. Aave V4 cần executor được duyệt làm position manager.
 6. **AI assistant (bước 7):** đã nối DeepSeek (`app/api/assistant/route.ts`, OpenAI-compatible, stream). Server tự đọc snapshot on-chain (không gửi địa chỉ ví cho DeepSeek), rate limit 20 req/10 phút/IP. Cần `DEEPSEEK_API_KEY` trong `apps/web/.env.local` (local) hoặc Environment Variables của Vercel; `DEEPSEEK_MODEL` mặc định `deepseek-chat`. Chưa có key thì màn Assistant báo "Not configured", không hiện câu trả lời giả.
-7. **Audit + mainnet (bước 8):** bắt buộc audit độc lập, ví admin mới hoặc multisig, rồi mới deploy Mainnet. Không deploy Mainnet bằng ví deployer hiện tại.
+7. **Audit + mainnet (bước 8):** bắt buộc audit độc lập, admin multisig, rồi mới deploy Mainnet. Không dùng bất kỳ khoá testnet nào cho Mainnet.
 
 **B. Tính năng Arc/Circle chưa làm (chủ dự án đã được báo, chưa chọn mục nào)**
 1. Arc App Kit "Borrow" đã được docs liệt kê để vay USDC thế chấp cirBTC; đánh giá làm market thật thay mock. Chưa tích hợp: cần xác minh SDK, loan model, health source, fee path và liệu executor có thể repay an toàn.
 2. Đọc số dư cirBTC thật của ví (địa chỉ đã xác minh).
 3. Permit2: approve chính xác bằng chữ ký, giảm một giao dịch khi nạp.
-4. CCTP V2 (domain 26): nạp USDC từ chain khác vào reserve.
+4. ~~CCTP V2 (domain 26): nạp USDC từ chain khác vào reserve.~~ xong (`/topup`, lịch sử #14).
 5. Gateway (số dư USDC/EURC hợp nhất), Circle Wallets (passkey).
 6. StableFX USDC↔EURC: hiện cố ý không đưa vào luồng trả nợ. Cần Circle cấp API key.
 

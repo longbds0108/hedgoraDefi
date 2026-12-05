@@ -84,7 +84,7 @@ contract BoundariesTest is BaseTest {
         assertEq(q.amount, q.desired);
 
         vm.expectEmit(true, true, true, false, address(manager));
-        emit ProtectionManager.ProtectionExecuted(id, keeper, address(usdc), 0, 0, 0, 0, 0);
+        emit ProtectionManager.ProtectionExecuted(id, keeper, address(usdc), 0, 0, 0, 0, 0, 0);
         uint256 paid = _execute(id);
         assertEq(paid, q.amount, "executed amount equals the quoted amount");
         assertEq(marketUsd.debtOf(alice), 3_000 * USD);
@@ -241,7 +241,10 @@ contract BoundariesTest is BaseTest {
             maxPerExecution: 100 * USD,
             dailyLimit: 100 * USD,
             cooldown: 0,
-            expiry: uint64(block.timestamp + 1 days)
+            expiry: uint64(block.timestamp + 1 days),
+            tipBps: 0,
+            tipMax: 0,
+            keeperOnly: false
         });
         pid = _create(bob, p, 0);
     }

@@ -4,10 +4,11 @@ pragma solidity ^0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ILendingAdapter} from "../interfaces/ILendingAdapter.sol";
+import {IPriceUpdatable} from "../interfaces/IPriceUpdatable.sol";
 import {MockLendingMarket} from "./MockLendingMarket.sol";
 
 /// @notice TESTNET MOCK. Adapter for MockLendingMarket. A position id is the borrower address (one position per user).
-contract MockLendingAdapter is ILendingAdapter {
+contract MockLendingAdapter is ILendingAdapter, IPriceUpdatable {
     using SafeERC20 for IERC20;
 
     MockLendingMarket public immutable market;
@@ -43,5 +44,11 @@ contract MockLendingAdapter is ILendingAdapter {
         token.safeTransferFrom(msg.sender, address(this), amount);
         token.forceApprove(address(market), amount);
         market.repay(_user(positionId), amount);
+    }
+
+    /// @notice Forwards a signed price update to the market's feed. Works when the feed is a StorkPriceAdapter;
+    ///         reverts for a MockPriceFeed, which has no signed update path.
+    function updatePrice(bytes calldata data) external payable {
+        IPriceUpdatable(address(market.feed())).updatePrice{value: msg.value}(data);
     }
 }

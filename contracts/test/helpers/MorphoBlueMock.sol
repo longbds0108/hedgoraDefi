@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {MarketParams, MorphoMarket, IMorphoIrm, IMorphoOracle} from "../../src/adapters/external/IMorphoBlue.sol";
+
+/// @dev Test double reproducing Morpho Blue v1.0.0's accounting for one-market use: virtual shares (1e6) and assets (1),
+///      toSharesUp on borrow, toSharesDown on repay by assets, interest via borrowRate * wTaylorCompounded on every
+///      action, health = collateral * price / 1e36 * lltv >= borrowed. Anyone may repay on behalf of a borrower.
+///      The mainnet fork test runs the same adapter against the real Morpho.
+contract MorphoBlueMock {
+    uint256 constant WAD = 1e18;
+    mapping(bytes32 => MarketParams) public params;
+    mapping(bytes32 => MorphoMarket) public mkt;
+    mapping(bytes32 => mapping(address => uint256)) public borrowSharesOf;
+    mapping(bytes32 => mapping(address => uint256)) public collateralOf;
+
+    function createMarket(MarketParams memory p) external returns (bytes32 id) {
+        id = keccak256(abi.encode(p));
+        params[id] = p;
+        mkt[id].lastUpdate = uint128(block.timestamp);
+    }
+
+    function idToMarketParams(bytes32 id) external view returns (MarketParams memory) {
+        return params[id];
+    }
+
+    function market(bytes32 id) external view returns (uint128, uint128, uint128, uint128, uint128, uint128) {
+        MorphoMarket memory m = mkt[id];
+        return (m.totalSupplyAssets, m.totalSupplyShares, m.totalBorrowAssets, m.totalBorrowShares, m.lastUpdate, m.fee);
+    }
+
+    function position(bytes32 id, address user) external view returns (uint256, uint128, uint128) {
+        return (0, uint128(borrowSharesOf[id][user]), uint128(collateralOf[id][user]));
+    }
+
+    function _accrue(bytes32 id) internal {
+        MorphoMarket storage m = mkt[id];
+        uint256 elapsed = block.timestamp - m.lastUpdate;
+        if (elapsed == 0) return;
+        if (m.totalBorrowAssets != 0) {
+            uint256 rate = IMorphoIrm(params[id].irm).borrowRateView(params[id], m);
+            uint256 first = rate * elapsed;
+            uint256 second = Math.mulDiv(first, first, 2 * WAD);
+            uint256 third = Math.mulDiv(second, first, 3 * WAD);
+            uint256 interest = Math.mulDiv(m.totalBorrowAssets, first + second + third, WAD);
+            m.totalBorrowAssets += uint128(interest);
+            m.totalSupplyAssets += uint128(interest);
+        }
+        m.lastUpdate = uint128(block.timestamp);
+    }
+
+    function supply(bytes32 id, uint256 assets) external {
+        _accrue(id);
+        IERC20(params[id].loanToken).transferFrom(msg.sender, address(this), assets);
+        mkt[id].totalSupplyAssets += uint128(assets);
+    }
+
+    function supplyCollateral(bytes32 id, uint256 amount, address onBehalf) external {
+        IERC20(params[id].collateralToken).transferFrom(msg.sender, address(this), amount);
+        collateralOf[id][onBehalf] += amount;
+    }
+
+    function borrow(bytes32 id, uint256 assets) external {
+        _accrue(id);
+        MorphoMarket storage m = mkt[id];
+        uint256 shares = Math.mulDiv(assets, m.totalBorrowShares + 1e6, m.totalBorrowAssets + 1, Math.Rounding.Ceil);
+        borrowSharesOf[id][msg.sender] += shares;
+        m.totalBorrowShares += uint128(shares);
+        m.totalBorrowAssets += uint128(assets);
+        require(_healthy(id, msg.sender), "insufficient collateral");
+        IERC20(params[id].loanToken).transfer(msg.sender, assets);
+    }
+
+    function repay(MarketParams memory p, uint256 assets, uint256 shares, address onBehalf, bytes memory)
+        external
+        returns (uint256, uint256)
+    {
+        require(shares == 0, "assets only in this double");
+        bytes32 id = keccak256(abi.encode(p));
+        _accrue(id);
+        MorphoMarket storage m = mkt[id];
+        shares = Math.mulDiv(assets, m.totalBorrowShares + 1e6, m.totalBorrowAssets + 1);
+        borrowSharesOf[id][onBehalf] -= shares;
+        m.totalBorrowShares -= uint128(shares);
+        m.totalBorrowAssets = assets > m.totalBorrowAssets ? 0 : m.totalBorrowAssets - uint128(assets);
+        IERC20(p.loanToken).transferFrom(msg.sender, address(this), assets);
+        return (assets, shares);
+    }
+
+    function borrowed(bytes32 id, address user) public view returns (uint256) {
+        MorphoMarket memory m = mkt[id];
+        return Math.mulDiv(borrowSharesOf[id][user], m.totalBorrowAssets + 1, m.totalBorrowShares + 1e6, Math.Rounding.Ceil);
+    }
+
+    function _healthy(bytes32 id, address user) internal view returns (bool) {
+        uint256 maxBorrow = Math.mulDiv(
+            Math.mulDiv(collateralOf[id][user], IMorphoOracle(params[id].oracle).price(), 1e36), params[id].lltv, WAD
+        );
+        return maxBorrow >= borrowed(id, user);
+    }
+
+    function accrueInterest(MarketParams memory p) external {
+        _accrue(keccak256(abi.encode(p)));
+    }
+}
+
+contract FixedRateIrm {
+    uint256 public immutable ratePerSecond;
+
+    constructor(uint256 r) {
+        ratePerSecond = r;
+    }
+
+    function borrowRateView(MarketParams memory, MorphoMarket memory) external view returns (uint256) {
+        return ratePerSecond;
+    }
+}
+
+/// @dev Morpho-style oracle: price of 1 collateral unit in loan units, scaled by 1e36.
+contract SettableMorphoOracle {
+    uint256 public price;
+
+    function setPrice(uint256 p) external {
+        price = p;
+    }
+}

@@ -65,20 +65,25 @@ function snapshot(netId: NetworkId, p: Portfolio) {
         dailyLimit: n(x.params.dailyLimit, d, 2), dailyRemaining: n(x.remainingDaily, d, 2),
         cooldownMinutes: Math.round(x.params.cooldown / 60), expires: new Date(x.params.expiry * 1000).toISOString(),
         lastRepayment: x.lastExecutedAt ? new Date(x.lastExecutedAt * 1000).toISOString() : null,
-        keeperCheckNow: x.quote ? (x.quote.skip === 'None' ? `executable: would repay ${n(x.quote.amount, d, 2)} ${s}` : SKIP_TEXT[x.quote.skip]) : 'quote unavailable',
+        executorTip: x.params.tipBps ? `${x.params.tipBps / 100}% capped at ${n(x.params.tipMax, d, 2)} ${s}` : 'none',
+        whoCanExecute: x.params.keeperOnly ? 'allowlisted keepers only' : 'anyone',
+        keeperCheckNow: x.quote ? (x.quote.skip === 'None' ? `executable: would repay ${n(x.quote.amount, d, 6)} ${s}${x.quote.tip ? ` plus a ${n(x.quote.tip, d, 6)} ${s} tip to the caller` : ''}` : SKIP_TEXT[x.quote.skip]) : 'quote unavailable',
       };
     }),
   };
 }
 
-const SYSTEM = `You are the Hedgora assistant. Hedgora protects crypto loans: the user deposits a stablecoin reserve (USDC or EURC) and signs a policy; when the position's health factor (HF) falls to the trigger, a registered keeper repays debt from the policy allocation toward the target HF, capped by every limit.
+const SYSTEM = `You are the Hedgora assistant. Hedgora protects crypto loans: the user deposits a stablecoin reserve (USDC or EURC) and signs a policy; when the position's health factor (HF) falls to the trigger, anyone may call executeProtection (Hedgora runs a keeper 24/7; a policy can opt into keeper-only) and the contract repays debt from the policy allocation toward the target HF, capped by every limit.
 
 Facts about Hedgora:
 - HF = collateralValue × liquidationThreshold / debt. HF below 1.00 means liquidatable.
-- Repayment = min(desired, debt, allocation, maxPerRepayment, dailyRemaining), where desired = debt − collateralValue × LT / target.
+- budget = min(allocation, maxPerRepayment, dailyRemaining); repayment = min(desired, debt, budget), where desired = debt − collateralValue × LT / target.
+- Optional executor tip = min(repayment × tipBps / 10000, tipMax), tipBps at most 50 (0.5 %). It is paid to the caller from the same allocation, only after the repayment succeeds, and repayment + tip never exceed the budget.
 - Same-asset repayment only: USDC debt is repaid from the USDC reserve, EURC debt from the EURC reserve. No currency swap.
-- The keeper cannot choose the amount or recipient. The owner can pause, edit, add or release funds, or revoke at any time.
-- Contracts run on Arc Testnet, are unaudited, and are not deployed on Arc Mainnet. Testnet markets are Hedgora's own mock market.
+- The caller cannot choose the amount, the recipient or any limit. The owner can pause, edit, add or release funds, or revoke at any time.
+- Contracts run on Arc Testnet, are unaudited, and are not deployed on Arc Mainnet. Testnet markets are Hedgora's own test market: main markets take Circle's testnet cirBTC (Circle faucet) as collateral, fallback markets take mintable mcirBTC. Prices come from Hedgora mock feeds because Arc Testnet has no fresh BTC feed.
+- USDC on another testnet (Ethereum, Base, Arbitrum or OP Sepolia, Avalanche Fuji) can be moved to Arc with the Top up page (Circle CCTP V2), then deposited into the reserve.
+- Morpho Blue and Aave V4 adapters exist in the code but are not deployed: neither protocol is on Arc Testnet. Do not say Hedgora protects Morpho or Aave positions.
 
 Rules:
 - You are read-only. You cannot sign, send transactions, move funds or change settings. When the user wants an action, tell them which screen to use (Reserve, Positions, Protection) and that they will review and sign it in their wallet.

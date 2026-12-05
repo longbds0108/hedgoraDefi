@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {ILendingAdapter} from "../interfaces/ILendingAdapter.sol";
+import {AggregatorV3Interface} from "../interfaces/AggregatorV3Interface.sol";
+import {IAaveV4Spoke} from "./external/IAaveV4Spoke.sol";
+
+/// @title AaveV4Adapter
+/// @notice Connects one borrowed reserve of an Aave V4 Spoke to Hedgora. A position id is the borrower address.
+///
+///   debt            = Spoke.getUserTotalDebt(reserveId, user)          (drawn + premium, asset units)
+///   lt              = the account's average collateral factor          (WAD)
+///   collateralValue = healthFactor * debt / lt, so Hedgora's HF (collateralValue * lt / debt) equals the Spoke's own
+///                     health factor. With a single borrowed reserve this is exactly the collateral value in debt
+///                     units; with several, Hedgora's repay estimate toward the target is conservative (it assumes this
+///                     reserve is all the debt) and the post-repay HF is still checked on the Spoke.
+///   priceUpdatedAt  = the oldest updatedAt among `priceSources`, the Chainlink feeds under the Spoke's oracle for the
+///                     collateral and debt reserves, passed at registration. Aave V4's own price sources expose only
+///                     latestAnswer (no timestamp), checked on Ethereum mainnet on 2026-12-05.
+///
+/// Aave V4 only lets the borrower or an approved position manager repay on their behalf. The borrower must call
+/// Spoke.setUserPositionManager(adapter, true), and the Spoke's governance must activate the adapter as a position
+/// manager. `ready(user)` reports both.
+/// @dev Not deployed: Aave V4 has no Arc deployment (see docs/SOURCES.md).
+contract AaveV4Adapter is ILendingAdapter {
+    using SafeERC20 for IERC20;
+
+    IAaveV4Spoke public immutable spoke;
+    uint256 public immutable reserveId;
+    address public immutable debtToken;
+    AggregatorV3Interface[] internal _sources;
+
+    error BadPositionId();
+    error NoPriceSources();
+
+    constructor(IAaveV4Spoke spoke_, uint256 reserveId_, AggregatorV3Interface[] memory priceSources_) {
+        if (priceSources_.length == 0) revert NoPriceSources();
+        spoke = spoke_;
+        reserveId = reserveId_;
+        debtToken = spoke_.getReserve(reserveId_).underlying;
+        _sources = priceSources_;
+    }
+
+    function priceSources() external view returns (AggregatorV3Interface[] memory) {
+        return _sources;
+    }
+
+    function positionIdOf(address user) external pure returns (bytes32) {
+        return bytes32(uint256(uint160(user)));
+    }
+
+    /// @notice True when this adapter may repay for `user`: approved by the user and active on the Spoke.
+    function ready(address user) external view returns (bool approved, bool active) {
+        approved = spoke.isPositionManager(user, address(this));
+        active = spoke.isPositionManagerActive(address(this));
+    }
+
+    function positionState(bytes32 positionId) external view returns (PositionState memory s) {
+        address user = _user(positionId);
+        uint256 debt = spoke.getUserTotalDebt(reserveId, user);
+        IAaveV4Spoke.UserAccountData memory a = spoke.getUserAccountData(user);
+        uint256 cv;
+        if (debt != 0 && a.avgCollateralFactor != 0 && a.healthFactor != type(uint256).max) {
+            cv = Math.mulDiv(a.healthFactor, debt, a.avgCollateralFactor);
+        }
+        s = PositionState({
+            owner: user,
+            debtToken: debtToken,
+            debt: debt,
+            collateralValue: cv,
+            lt: a.avgCollateralFactor,
+            priceUpdatedAt: _oldestPrice()
+        });
+    }
+
+    function repay(bytes32 positionId, uint256 amount) external {
+        address user = _user(positionId);
+        IERC20 token = IERC20(debtToken);
+        token.safeTransferFrom(msg.sender, address(this), amount);
+        token.forceApprove(address(spoke), amount);
+        spoke.repay(reserveId, amount, user);
+        token.forceApprove(address(spoke), 0);
+        // The Spoke may take less than `amount` if it exceeded the debt; return the rest to the caller, whose own
+        // accounting (RepayExecutor) then refuses the repayment as not exactly applied.
+        uint256 left = token.balanceOf(address(this));
+        if (left != 0) token.safeTransfer(msg.sender, left);
+    }
+
+    function _oldestPrice() internal view returns (uint256 oldest) {
+        oldest = type(uint256).max;
+        for (uint256 i; i < _sources.length; ++i) {
+            (,,, uint256 updatedAt,) = _sources[i].latestRoundData();
+            if (updatedAt < oldest) oldest = updatedAt;
+        }
+    }
+
+    function _user(bytes32 positionId) internal pure returns (address) {
+        if (uint256(positionId) >> 160 != 0) revert BadPositionId();
+        return address(uint160(uint256(positionId)));
+    }
+}
