@@ -15,6 +15,18 @@ export const isStable = (s: string): s is Stable => s === 'USDC' || s === 'EURC'
 export const STABLE_SIGN: Record<Stable, string> = { USDC: '$', EURC: '€' };
 
 type Token = { address: Address; decimals: number };
+/** A lending market Hedgora can protect, reached through a registered adapter. */
+export interface MarketRef {
+  key: string;                 // url-safe id, e.g. "mock-usdc"
+  label: string;               // "Hedgora mock market"
+  debt: Stable;
+  market: Address;
+  adapter: Address;
+  feed: Address;
+  collateral: { symbol: string; address: Address; decimals: number };
+  /** True for the testnet-only mock market: no liquidations, no interest, test collateral anyone can mint. */
+  mock: boolean;
+}
 export interface ArcNetwork {
   id: NetworkId;
   label: string;              // "Arc Testnet"
@@ -31,6 +43,10 @@ export interface ArcNetwork {
   infra: { name: string; address: Address; use: string }[];
   deployment: { protectionManager: Address | ''; reserveVault: Address | '' };
   deployed: boolean;
+  /** First block of the Hedgora deployment, the lower bound for event queries. */
+  deployBlock: bigint | null;
+  /** Markets with a registered adapter. Empty when nothing is deployed. */
+  markets: MarketRef[];
 }
 
 export const CCTP_DOMAIN_ARC = 26; // same domain on Mainnet and Testnet
@@ -43,6 +59,7 @@ const mkChain = (id: number, name: string, rpc: string, explorer: string, testne
   nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 },
   rpcUrls: { default: { http: [rpc] } },
   blockExplorers: { default: { name: 'Arc Explorer', url: explorer } },
+  contracts: { multicall3: { address: MULTICALL3 } },
 });
 
 const infra = (a: { tm: Address; mt: Address; gw: Address; gm: Address; fx: Address }) => [
@@ -65,7 +82,21 @@ export const TESTNET_CORE = {
   reserveVault: '0x1fD0a4E126054C7dfeB3B53cAc9e1fe1F0bA1B16',
   repayExecutor: '0xdB553cb591eDF3cB2b8646B70d87609E4bFbA501',
 } as const;
+/** Testnet-only mocks deployed with the core (contracts/deployments/arc-testnet.json). Not a real lending protocol. */
+export const TESTNET_MOCKS = {
+  cirBTC: { symbol: 'mcirBTC', address: '0x6e87ae09173a0837c4882a0340436c19cccafba9', decimals: 8 },
+  markets: [
+    { key: 'mock-usdc', debt: 'USDC', market: '0xa571e6a78f48edc93465eb90f8dfa2d5d9053d48', adapter: '0x31ea6248d59407fbdcbaccb6c9cafa978ac0e700', feed: '0x2ef955273c4bd0466afe19c452126b1a4799a941' },
+    { key: 'mock-eurc', debt: 'EURC', market: '0x71f6368842178803ae7e784d003f9c6f988ceb31', adapter: '0x7418ca1b42e4ea65afb35c03bf311704a24653d6', feed: '0x6dc75269fec4bef8e004432d8d69fee51097e58e' },
+  ],
+} as const;
+const TESTNET_MARKETS: MarketRef[] = TESTNET_MOCKS.markets.map((m) => ({
+  ...m, label: 'Hedgora mock market', mock: true,
+  collateral: { ...TESTNET_MOCKS.cirBTC },
+}));
 const testnetDeployment = deployment(process.env.NEXT_PUBLIC_PROTECTION_MANAGER || TESTNET_CORE.protectionManager, process.env.NEXT_PUBLIC_RESERVE_VAULT || TESTNET_CORE.reserveVault);
+/** The bundled mocks and deploy block belong to TESTNET_CORE only; a different manager from env gets neither. */
+const bundledTestnet = testnetDeployment.protectionManager.toLowerCase() === TESTNET_CORE.protectionManager.toLowerCase();
 const mainnetDeployment = deployment(process.env.NEXT_PUBLIC_MAINNET_PROTECTION_MANAGER, process.env.NEXT_PUBLIC_MAINNET_RESERVE_VAULT);
 
 export const NETWORKS: Record<NetworkId, ArcNetwork> = {
@@ -81,6 +112,8 @@ export const NETWORKS: Record<NetworkId, ArcNetwork> = {
     },
     infra: infra({ tm: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA', mt: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275', gw: '0x0077777d7EBA4688BDeF3E311b846F25870A19B9', gm: '0x0022222ABE238Cc2C7Bb1f21003F0a260052475B', fx: '0xd68256f4D69C6BbEcB873D8588AE0Dc6B8E22E10' }),
     deployment: testnetDeployment, deployed: Boolean(testnetDeployment.protectionManager && testnetDeployment.reserveVault),
+    deployBlock: bundledTestnet ? 75668023n : null,
+    markets: bundledTestnet ? TESTNET_MARKETS : [],
   },
   mainnet: {
     id: 'mainnet', label: 'Arc Mainnet', short: 'Mainnet',
@@ -94,6 +127,8 @@ export const NETWORKS: Record<NetworkId, ArcNetwork> = {
     },
     infra: infra({ tm: '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d', mt: '0x81D40F21F12A8F0E3252Bccb954D722d4c464B64', gw: '0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE', gm: '0x2222222d7164433c4C09B0b0D809a9b52C04C205', fx: '0xe2E5F173576B513d994073CCbDaCBE027d43DFe6' }),
     deployment: mainnetDeployment, deployed: Boolean(mainnetDeployment.protectionManager && mainnetDeployment.reserveVault),
+    deployBlock: null,
+    markets: [],
   },
 };
 

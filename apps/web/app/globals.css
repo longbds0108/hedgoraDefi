@@ -1074,3 +1074,26 @@ input[type='range']:focus-visible { outline-offset: 2px; }
   .eco-card { width: 280px; padding: 16px 20px; }
   .strip-track { animation-duration: 48s; }
 }
+
+/* ---------- Live transactions ---------- */
+.tx-panel { border: 1px solid var(--border-strong); border-left: 2px solid var(--accent); border-radius: var(--r-sm); background: var(--surface); padding: 14px 16px; display: grid; gap: 10px; font-size: 13.5px; }
+.tx-panel.is-ok { border-left-color: var(--success); }
+.tx-panel.is-failed { border-left-color: var(--danger); }
+.tx-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.tx-steps li { display: flex; gap: 10px; align-items: flex-start; }
+.tx-dot { flex: 0 0 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border-strong); font: 400 10px/1 var(--font-data); color: var(--muted); }
+.tx-steps li[data-state='simulating'] .tx-dot, .tx-steps li[data-state='signing'] .tx-dot, .tx-steps li[data-state='mining'] .tx-dot { border-color: var(--accent); color: var(--accent); animation: tx-pulse 1.2s ease-in-out infinite; }
+.tx-steps li[data-state='done'] .tx-dot { border-color: var(--success); color: var(--success); }
+.tx-steps li[data-state='failed'] .tx-dot { border-color: var(--danger); color: var(--danger); }
+.tx-label { display: grid; gap: 2px; padding-top: 1px; }
+.tx-error { color: var(--danger); font-size: 12.5px; }
+@keyframes tx-pulse { 50% { box-shadow: 0 0 0 4px var(--primary-soft); } }
+@media (prefers-reduced-motion: reduce) { .tx-steps li .tx-dot { animation: none !important; } }
+.quote-line { display: grid; gap: 4px; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: var(--r-xs); font-size: 13.5px; }
+.quote-line.is-ready { border-style: solid; border-color: var(--warning); }
+.act-list { list-style: none; margin: 0; padding: 0; }
+.act-list li { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.act-list li:last-child { border-bottom: 0; }
+.act-list li > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.act-list strong { font-weight: 500; }
+.act-meta { display: grid; gap: 2px; text-align: right; white-space: nowrap; align-content: start; }

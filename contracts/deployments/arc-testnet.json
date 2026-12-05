@@ -84,5 +84,24 @@
     "status": "all 10 contracts fully verified (exact match, Blockscout v12)",
     "method": "standard JSON input, solc v0.8.28+commit.7893614a, optimizer 200, evm cancun, license MIT",
     "verifiedAt": "2026-12-05"
-  }
+  },
+  "deployBlock": 75668023,
+  "testnetOperations": [
+    {
+      "step": "supply mock USDC market 25 USDC (no supplier withdraw in the mock)",
+      "hash": "0x7de47c578aaa146e1e3fdda2d23aa957294f608e3d16106b7a9f9ab082324d46"
+    },
+    {
+      "step": "supply mock EURC market 50 EURC (no supplier withdraw in the mock)",
+      "hash": "0xc7f5f172ce38e32272020a4001e0784a00515a6af6f58f37eb6b850b95cd3e8b"
+    },
+    {
+      "step": "mock feed cirBTC/USD set to 80000",
+      "hash": "0xd868b2c68d8eabd498e96a81e350ad19c28e6307299d93f70eaf2b8318f77b96"
+    },
+    {
+      "step": "keeper/keeper.mjs --once executed policy #2: repaid 9 EURC, HF 1.287 -> 1.600",
+      "hash": "0x4335b382e34a5cbdad7603afee0d395bc728e2d01b29bcf2262a2d4eead73ad8"
+    }
+  ]
 }

@@ -159,8 +159,8 @@ export function SecurityActors() {
 
 /* ---------- Build status ---------- */
 const STATUS_COLS: { state: 'built' | 'next' | 'planned'; title: string; items: string[] }[] = [
-  { state: 'built', title: 'Built', items: ['Web app: nine screens', 'Deterministic risk engine and simulator', 'Live wallet reads on Arc Mainnet and Testnet', 'Contracts on Arc Testnet (unaudited)'] },
-  { state: 'next', title: 'Next', items: ['Deposit and policy flows in the app', 'Bounded keeper service', 'Event indexer for Activity'] },
+  { state: 'built', title: 'Built', items: ['Contracts on Arc Testnet (unaudited)', 'Reserve, policy and test-market flows in the app', 'Keeper script, run by the operator', 'Activity from contract events'] },
+  { state: 'next', title: 'Next', items: ['Verified price feeds on Arc', 'A dedicated keeper wallet with monitoring', 'Independent audit before any mainnet deploy'] },
   { state: 'planned', title: 'Planned · unverified', items: ['Aave V4 and Morpho adapters', 'Circle Borrow (cirBTC) as a real market', 'CCTP deposits and Permit2 approvals'] },
 ];
 

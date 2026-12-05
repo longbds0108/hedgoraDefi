@@ -71,16 +71,22 @@ Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, 
 | `components/protection-flow.tsx` | Luồng 3 bước Monitor → Trigger → Repay, có icon và tự chuyển bước active |
 | `components/luminous-core.tsx`, `lib/core-scene.ts` | Artwork WebGL (three.js) có fallback SVG. Không tự chạy khi người dùng bật reduced-motion, màn hình nhỏ hoặc máy yếu |
 | `components/app-shell.tsx` | Sidebar, topbar, `PageHeader` |
+| `lib/abi.ts` | ABI sinh từ đúng bản build đã deploy và verify (solc 0.8.28). Không sửa tay; build lại contract thì sinh lại |
+| `lib/hedgora.ts` | Lớp đọc: `readPortfolio(net, owner)` đọc reserve, vị thế, policy, `quote` tại **một block** (multicall batch qua Multicall3); `readActivity` gộp log từ API explorer (Blockscout, đủ lịch sử, bị rate limit 429, index trễ vài giây) với log 5.000 block gần nhất từ RPC (RPC public từ chối range lớn hơn); `explainError` giải mã revert thành câu dễ hiểu |
+| `lib/portfolio.tsx` | `PortfolioProvider` (bọc các trang app trong `app/(app)/layout.tsx`): dữ liệu live, poll 20 s, `send(title, steps)` chạy từng bước simulate → ký ví → chờ receipt, dừng ở bước lỗi, rồi đọc lại |
+| `components/hedgora-ui.tsx` | `TxPanel` (tiến trình giao dịch + link explorer), `AmountField`, `NumField`, `LiveData` (loading/lỗi/stale/paused), `BlockStamp`, `fmtTok` (cắt bớt, không làm tròn lên), `parseAmount`, `priceAtHf`, `hfAfter` |
+| `components/activity-table.tsx` | Bảng sự kiện (trang Activity) và danh sách gọn (Dashboard) |
 | `components/source-gate.tsx` | `SourceGate` quyết định hiển thị gì theo nguồn dữ liệu (disconnected / wrong-network / live). Còn có `LiveWalletCard`, `NotDeployed`, `DeploymentCard` |
 | `components/ui.tsx` | Các component UI cơ bản, `TokenIcon` (ảnh trong `public/tokens`) |
 | `components/charts.tsx` | Chart SVG tự viết (`RiskCurve` có prop `sign` để hiển thị $ hoặc €), `AllocationBar` có prop `unit` |
-| `lib/chain.ts` | `NETWORKS.testnet` / `NETWORKS.mainnet` (chain, RPC, explorer, tokens USDC/EURC/cirBTC, infra, deployment, `realFunds`), `networkByChainId`, `explorerAddress(net, a)`, `notDeployedReason(net)`, `CCTP_DOMAIN_ARC`, `ECOSYSTEM` |
+| `lib/chain.ts` | `NETWORKS.testnet` / `NETWORKS.mainnet` (chain có `contracts.multicall3`, RPC, explorer, tokens USDC/EURC/cirBTC, infra, deployment, `deployBlock`, `markets` (`MarketRef`: market, adapter, feed, collateral; mock chỉ gắn với `TESTNET_CORE`), `realFunds`), `TESTNET_CORE`, `TESTNET_MOCKS`, `networkByChainId`, `explorerAddress(net, a)`, `notDeployedReason(net)`, `CCTP_DOMAIN_ARC`, `ECOSYSTEM` |
 | `lib/risk.ts` | Risk engine BigInt WAD (1e18): `compute`, `validatePolicy`, `hfAtPrice`, `fmtMoney`, … |
 | `lib/types.ts` | Kiểu dữ liệu `Position`, `Policy`, `PolicyStatus`, `ReserveLedger` (không có dữ liệu) |
 | `lib/derive.ts` | `viewPosition`, `policiesIn(asset, …)`, `reserveSummary` |
 | `lib/app-state.tsx` | Kết nối ví (EIP-1193), đọc dữ liệu live (gas, USDC, EURC tại một block cố định). Xoá cờ cũ `hedgora:demo` khỏi localStorage |
 | `lib/network.ts` | Mạng đang chọn (`useSelectedNetwork`, `setSelectedNetwork`, lưu ở localStorage `hedgora:network`, mặc định testnet). Mỗi mạng có poller block riêng chạy song song (`useNetworkStatus(id?)`), `publicClient(id)` |
-| `contracts/` (Foundry, ngoài `apps/web`) | `ReserveVault` (sổ free + allocation theo từng owner, từng token; không có quyền admin với tiền), `ProtectionManager` (policy, giới hạn, `quote(id)` giải thích lý do skip, `executeProtection` chỉ keeper), `RepayExecutor` (trả nợ nguyên tử, kiểm tra nợ giảm đúng), `ILendingAdapter`, mocks chỉ cho testnet. Thư viện cài bằng npm (`npm install`), không dùng submodule. Test: `forge test -vv`. Script `script/Deploy.s.sol` chỉ chạy trên chain 5042002. Chưa audit, chưa deploy |
+| `contracts/` (Foundry, ngoài `apps/web`) | `ReserveVault` (sổ free + allocation theo từng owner, từng token; không có quyền admin với tiền), `ProtectionManager` (policy, giới hạn, `quote(id)` giải thích lý do skip, `executeProtection` chỉ keeper), `RepayExecutor` (trả nợ nguyên tử, kiểm tra nợ giảm đúng), `ILendingAdapter`, mocks chỉ cho testnet. Thư viện cài bằng npm (`npm install`), không dùng submodule. Test: `forge test -vv`. Script `script/Deploy.s.sol` chỉ chạy trên chain 5042002. Chưa audit; đã deploy lên Arc Testnet |
+| `keeper/` (ngoài `apps/web`) | Keeper Node + viem: duyệt mọi policy, gọi `executeProtection` khi `quote` = None. `npm run dry` / `once` / `start`. Key chỉ đọc từ env (`keeper/.env`, đã gitignore). Từ chối chain khác testnet. Tuỳ chọn `REFRESH_MOCK_FEEDS` đăng lại giá cũ của mock feed (chỉ testnet). Xem `keeper/README.md` |
 | `public/eco`, `public/tokens` | Logo lấy từ CoinGecko API, resize về 128px và lưu ngay trong repo. Riêng logo Arc được cắt từ ảnh chủ dự án gửi |
 
 ---
@@ -95,7 +101,8 @@ Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, 
   - Không bao giờ cộng chung USDC và EURC vào một con số.
 - **Giá theo đơn vị nợ:** `Position.collateral.price` tính theo loại tiền nợ (USD với nợ USDC, EUR với nợ EURC). Khi hiển thị dùng `fmtMoney(x, debtSymbol)`; không dùng `fmtUsd` cho số liệu của vị thế.
 - **Thập phân:** gas native USDC dùng 18 decimals. USDC và EURC qua ERC-20 dùng 6 decimals, cirBTC dùng 8. Không trộn `msg.value` với `balanceOf` (Arc docs có cảnh báo điều này).
-- **Ba nguồn dữ liệu:** `disconnected`, `wrong-network`, `live`. Dashboard, Positions, Protection, Reserve, Activity chỉ hiện cổng trạng thái thật cho đến khi có contract và code đọc dữ liệu. UI cũ chạy bằng demo (bảng vị thế, wizard, reserve, activity) có thể tham khảo ở commit 17f8e51 khi dựng lại bản live.
+- **Ba nguồn dữ liệu:** `disconnected`, `wrong-network`, `live`. Khi `live` và mạng có deployment, Dashboard, Positions, Protection, Reserve, Activity đọc thẳng từ contract (`lib/hedgora.ts`) và ký giao dịch thật. Không có dữ liệu mẫu ở bất kỳ đâu; đọc lỗi thì báo lỗi, giữ số cũ kèm nhãn stale.
+- **Giao dịch:** luôn simulate trước khi mở ví (bắt revert kèm lý do), approve **đúng số tiền**, Max của USDC chừa 0,10 USDC làm gas. Keeper không bao giờ được hiển thị là "running" vì app không quan sát được uptime.
 
 ---
 
@@ -212,6 +219,7 @@ const { chromium } = require('playwright');
 10. Hoàn thiện trang chủ: thêm mục 05 The app (tour 6 màn hình, mỗi ô có nhãn Demo data / Simulated / Backend not connected / Live), 07 Security theo 4 vai trò, 08 Status (đã làm, sắp làm, mới là kế hoạch). Nav landing có 5 mục: Product, How it works, The app, Security, Docs.
 11. Gỡ toàn bộ demo (2026-12-05): xoá `lib/demo.ts`, demo mode, banner, `TxFlowModal`, wizard, bảng vị thế và các thân trang chạy bằng dữ liệu mẫu; xoá market mock khỏi /markets; bỏ khối Risk disclosure ở trang chủ. Dải hệ sinh thái ở hero thành băng chạy chậm từ phải sang trái (dừng khi hover, tắt khi reduced-motion), mỗi ô 3 hàng đều nhau.
 
+12. Nối app với contract (2026-12-05): đọc/ghi on-chain ở 5 màn, sandbox market mock trên Positions (mint mcirBTC, thế chấp, vay, trả, rút), keeper script. E2E thật trên testnet bằng ví deployer: mở vị thế cirBTC/EURC, vay 46 EURC (HF 1,29), nạp 10 EURC, tạo policy #2, keeper trả 9 EURC → HF 1,60, rồi pause/resume/release. Nạp thanh khoản cho market mock từ ví deployer (USDC 25, EURC 50; market mock không có hàm rút cho người cấp vốn) và đặt lại feed cirBTC/USD về 80.000.
 ---
 
 ## 11. Việc tiếp theo (theo thứ tự ưu tiên)
@@ -220,8 +228,12 @@ const { chromium } = require('playwright');
 1. Contract Foundry: **đã viết và đã deploy lên Arc Testnet** (2026-12-05), địa chỉ trong `contracts/deployments/arc-testnet.json` và mặc định trong `TESTNET_CORE` (`lib/chain.ts`). Deploy bằng viem + solc-js 0.8.28 (máy chưa có Foundry), cùng thứ tự với `script/Deploy.s.sol`. Smoke test on-chain đạt (policy #1: HF 1.20 → trả 5 USDC → HF 1.60). `forge test` đạt 27/27 (unit, fuzz 512 runs, invariant 8,192 calls); coverage dòng: Vault 100%, Manager 94%, Executor 93%, nhánh còn thấp. Cả 10 hợp đồng đã verify source trên explorer.testnet.arc.io (exact match, gửi standard JSON input của solc-js; nếu deploy lại bằng forge thì dùng `forge verify-contract --verifier blockscout`).
    - Admin, keeper tạm thời và owner của mock price feed đều là ví deployer `0xF9642B695D4DDf58599c953a791F94c2e96b6a57`. Private key của ví này đã bị dán vào chat, nên coi như đã lộ: chỉ dùng cho testnet. Trước khi lên Mainnet phải dùng ví mới hoặc multisig (`transferOwnership` → `acceptOwnership`).
    - Chain Arc Testnet có `requestsHash` trong block (Prague), nên `evm_version = cancun` chạy được.
-2. Dựng luồng ghi trong app (deposit, tạo/sửa policy, revoke) theo simulate → sign → receipt; đọc vị thế, policy, reserve, sự kiện từ các hợp đồng đã deploy. Hiện nút Deposit/Create bị khoá có ghi lý do.
-3. Keeper có giới hạn quyền, và indexer sự kiện cho trang Activity.
+2. ~~Luồng đọc/ghi trong app~~ **xong** (xem mục 4 và lịch sử #12).
+3. ~~Keeper~~ **xong ở mức script** (`keeper/`). Còn thiếu: ví keeper riêng (admin gọi `setKeeper(new, true)` rồi `setKeeper(deployer, false)`), process manager + cảnh báo uptime, chạy ≥2 keeper. Activity đang dùng API explorer + RPC thay cho indexer riêng; khi số policy lớn nên có indexer (vd. Ponder/subgraph).
+4. **Oracle thật (bước 5):** Chainlink thông báo Data Feeds có trên Arc **Mainnet** (changelog 2026-09-09), chưa thấy feed cho Testnet. Lấy địa chỉ ở docs.chain.link/data-feeds/price-feeds/addresses?network=arc và kiểm tra on-chain (`description`, `decimals`, `latestRoundData`, heartbeat so với `maxOracleAge`) trước khi dùng. Market mock nhận feed qua constructor nên muốn đổi feed phải deploy market + adapter mới và `setAdapter`.
+5. **Lending protocol thật (bước 6):** chỉ viết adapter khi Aave V4 / Morpho / Circle Borrow đã xác minh được địa chỉ và ABI trên Arc. Adapter phải trả `positionState` đúng chuẩn và `repay` kéo đúng số tiền từ executor.
+6. **AI assistant (bước 7):** cần chủ dự án chọn nhà cung cấp và cấp API key (đặt server-side, không để lộ ra client).
+7. **Audit + mainnet (bước 8):** bắt buộc audit độc lập, ví admin mới hoặc multisig, rồi mới deploy Mainnet. Không deploy Mainnet bằng ví deployer hiện tại.
 
 **B. Tính năng Arc/Circle chưa làm (chủ dự án đã được báo, chưa chọn mục nào)**
 1. Arc App Kit "Borrow" đã được docs liệt kê để vay USDC thế chấp cirBTC; đánh giá làm market thật thay mock. Chưa tích hợp: cần xác minh SDK, loan model, health source, fee path và liệu executor có thể repay an toàn.

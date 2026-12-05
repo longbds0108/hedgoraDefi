@@ -1,0 +1,303 @@
+/**
+ * Read layer for the Hedgora contracts. Every number here comes from a contract call at one block.
+ * Nothing is estimated or filled in: a failed read is reported as an error, never replaced.
+ */
+import {
+  BaseError, ContractFunctionRevertedError, UserRejectedRequestError, createPublicClient, decodeEventLog, erc20Abi, http,
+  pad, toHex, type Address, type Hex, type PublicClient,
+} from 'viem';
+import { mockAdapterAbi, mockFeedAbi, mockMarketAbi, protectionManagerAbi, reserveVaultAbi } from './abi';
+import { STABLES, type ArcNetwork, type MarketRef, type NetworkId, type Stable } from './chain';
+
+export const WAD = 10n ** 18n;
+export const MAX_UINT = 2n ** 256n - 1n;
+
+/* ---------- clients: multicall-batched reads at a pinned block ---------- */
+const clients = {} as Record<NetworkId, PublicClient>;
+export function readClient(net: ArcNetwork): PublicClient {
+  return (clients[net.id] ??= createPublicClient({
+    chain: net.chain,
+    batch: { multicall: { wait: 8 } },
+    transport: http(undefined, { timeout: 15_000, retryCount: 3 }),
+  }) as PublicClient);
+}
+
+/* ---------- on-chain enums ---------- */
+export type PolicyStatusOnChain = 'none' | 'active' | 'paused' | 'revoked';
+const STATUS: PolicyStatusOnChain[] = ['none', 'active', 'paused', 'revoked'];
+export const SKIP = ['None', 'NotActive', 'Expired', 'Cooldown', 'AdapterDisabled', 'OwnerChanged', 'WrongToken', 'NoDebt', 'StalePrice', 'AboveTrigger', 'NothingToRepay'] as const;
+export type Skip = (typeof SKIP)[number];
+export const SKIP_TEXT: Record<Skip, string> = {
+  None: 'Executable now',
+  NotActive: 'Policy is not active',
+  Expired: 'Policy has expired',
+  Cooldown: 'Cooling down after the last repayment',
+  AdapterDisabled: 'Lending adapter disabled by admin',
+  OwnerChanged: 'Position owner changed',
+  WrongToken: 'Debt asset changed',
+  NoDebt: 'No debt to repay',
+  StalePrice: 'Oracle price is stale, keeper must wait',
+  AboveTrigger: 'Health factor is above the trigger',
+  NothingToRepay: 'Limits leave nothing to repay (allocation, per-execution or daily limit)',
+};
+
+/* ---------- shapes ---------- */
+export interface ReserveRow {
+  token: Stable; address: Address; decimals: number;
+  wallet: bigint; allowance: bigint; free: bigint; allocated: bigint;
+}
+export interface PositionLive {
+  market: MarketRef;
+  positionId: Hex;
+  collateral: bigint;          // collateral token base units
+  collateralWallet: bigint;
+  collateralAllowance: bigint; // to the market
+  debt: bigint;                // debt token base units
+  debtWallet: bigint;
+  debtAllowance: bigint;       // to the market, for repay
+  collateralValue: bigint;     // in debt token base units
+  lt: bigint;                  // WAD
+  hf: bigint | null;           // WAD, null when there is no debt
+  price: bigint; feedDecimals: number; priceUpdatedAt: number;
+  liquidity: bigint;           // debt token held by the market
+  livePolicyId: bigint;        // 0 when unprotected
+}
+export interface PolicyParams {
+  adapter: Address; positionId: Hex; trigger: bigint; target: bigint;
+  maxPerExecution: bigint; dailyLimit: bigint; cooldown: number; expiry: number;
+}
+export interface PolicyLive {
+  id: bigint; owner: Address; token: Address; stable: Stable | null;
+  status: PolicyStatusOnChain; expired: boolean; version: number;
+  lastExecutedAt: number; spentToday: bigint;
+  params: PolicyParams;
+  allocation: bigint; remainingDaily: bigint;
+  quote: { skip: Skip; hf: bigint; debt: bigint; desired: bigint; amount: bigint } | null;
+  market: MarketRef | null;
+}
+export interface Portfolio {
+  block: bigint; blockTime: number; at: number;
+  reserves: Record<Stable, ReserveRow>;
+  positions: PositionLive[];
+  policies: PolicyLive[];
+  maxOracleAge: number; paused: boolean;
+}
+
+const stableOf = (net: ArcNetwork, token: string): Stable | null =>
+  STABLES.find((s) => net.tokens[s].address.toLowerCase() === token.toLowerCase()) ?? null;
+
+/** Everything one owner has in Hedgora on `net`, read at a single block. */
+export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Portfolio> {
+  const c = readClient(net);
+  const pm = net.deployment.protectionManager as Address;
+  const vault = net.deployment.reserveVault as Address;
+  const blk = await c.getBlock();
+  const blockNumber = blk.number;
+  const at = { blockNumber } as const;
+
+  const reservesP = Promise.all(STABLES.map(async (s): Promise<ReserveRow> => {
+    const t = net.tokens[s];
+    const [wallet, allowance, free, allocated] = await Promise.all([
+      c.readContract({ ...at, address: t.address, abi: erc20Abi, functionName: 'balanceOf', args: [owner] }),
+      c.readContract({ ...at, address: t.address, abi: erc20Abi, functionName: 'allowance', args: [owner, vault] }),
+      c.readContract({ ...at, address: vault, abi: reserveVaultAbi, functionName: 'freeBalance', args: [owner, t.address] }),
+      c.readContract({ ...at, address: vault, abi: reserveVaultAbi, functionName: 'allocatedBalance', args: [owner, t.address] }),
+    ]);
+    return { token: s, address: t.address, decimals: t.decimals, wallet, allowance, free, allocated };
+  }));
+
+  const positionsP = Promise.all(net.markets.map(async (m): Promise<PositionLive> => {
+    const debtT = net.tokens[m.debt];
+    const positionId = await c.readContract({ ...at, address: m.adapter, abi: mockAdapterAbi, functionName: 'positionIdOf', args: [owner] });
+    const [collateral, debt, cv, lt, hfRaw, round, feedDecimals, colWallet, colAllow, debtWallet, debtAllow, liquidity, livePolicyId] = await Promise.all([
+      c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'collateralOf', args: [owner] }),
+      c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'debtOf', args: [owner] }),
+      c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'collateralValue', args: [owner] }),
+      c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'lt' }),
+      c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'healthFactor', args: [owner] }),
+      c.readContract({ ...at, address: m.feed, abi: mockFeedAbi, functionName: 'latestRoundData' }),
+      c.readContract({ ...at, address: m.feed, abi: mockFeedAbi, functionName: 'decimals' }),
+      c.readContract({ ...at, address: m.collateral.address, abi: erc20Abi, functionName: 'balanceOf', args: [owner] }),
+      c.readContract({ ...at, address: m.collateral.address, abi: erc20Abi, functionName: 'allowance', args: [owner, m.market] }),
+      c.readContract({ ...at, address: debtT.address, abi: erc20Abi, functionName: 'balanceOf', args: [owner] }),
+      c.readContract({ ...at, address: debtT.address, abi: erc20Abi, functionName: 'allowance', args: [owner, m.market] }),
+      c.readContract({ ...at, address: debtT.address, abi: erc20Abi, functionName: 'balanceOf', args: [m.market] }),
+      c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'livePolicyOf', args: [m.adapter, positionId] }),
+    ]);
+    return {
+      market: m, positionId, collateral, debt, collateralValue: cv[0], lt,
+      hf: debt === 0n ? null : hfRaw,
+      price: round[1] > 0n ? BigInt(round[1]) : 0n, feedDecimals: Number(feedDecimals), priceUpdatedAt: Number(round[3]),
+      collateralWallet: colWallet, collateralAllowance: colAllow, debtWallet, debtAllowance: debtAllow, liquidity, livePolicyId,
+    };
+  }));
+
+  const [ids, maxOracleAge, paused] = await Promise.all([
+    c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'policiesOf', args: [owner] }),
+    c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'maxOracleAge' }),
+    c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'paused' }),
+  ]);
+  const policiesP = Promise.all(ids.map(async (id): Promise<PolicyLive> => {
+    const [p, allocation, remainingDaily, q] = await Promise.all([
+      c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'policy', args: [id] }),
+      c.readContract({ ...at, address: vault, abi: reserveVaultAbi, functionName: 'allocation', args: [id] }),
+      c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'remainingDaily', args: [id] }),
+      // quote() calls the adapter; it can revert if an adapter misbehaves, so keep the policy readable without it.
+      c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'quote', args: [id] }).catch(() => null),
+    ]);
+    const status = STATUS[p.status] ?? 'none';
+    const params: PolicyParams = {
+      adapter: p.params.adapter, positionId: p.params.positionId, trigger: p.params.trigger, target: p.params.target,
+      maxPerExecution: p.params.maxPerExecution, dailyLimit: p.params.dailyLimit, cooldown: Number(p.params.cooldown), expiry: Number(p.params.expiry),
+    };
+    return {
+      id, owner: p.owner, token: p.token, stable: stableOf(net, p.token), status,
+      expired: status !== 'revoked' && Number(blk.timestamp) >= params.expiry,
+      version: Number(p.version), lastExecutedAt: Number(p.lastExecutedAt), spentToday: p.spentToday,
+      params, allocation, remainingDaily,
+      quote: q ? { skip: SKIP[q.skip] ?? 'None', hf: q.hf, debt: q.debt, desired: q.desired, amount: q.amount } : null,
+      market: net.markets.find((m) => m.adapter.toLowerCase() === params.adapter.toLowerCase()) ?? null,
+    };
+  }));
+
+  const [reserves, positions, policies] = await Promise.all([reservesP, positionsP, policiesP]);
+  return {
+    block: blockNumber, blockTime: Number(blk.timestamp), at: Date.now(),
+    reserves: Object.fromEntries(reserves.map((r) => [r.token, r])) as Record<Stable, ReserveRow>,
+    positions, policies: policies.sort((a, b) => Number(b.id - a.id)),
+    maxOracleAge: Number(maxOracleAge), paused,
+  };
+}
+
+/* ---------- activity: event history for one owner ---------- */
+export type ActivityKind = 'Deposited' | 'Withdrawn' | 'PolicyCreated' | 'PolicyUpdated' | 'PolicyStatusChanged' | 'AllocationChanged' | 'ProtectionExecuted';
+export interface ActivityItem {
+  kind: ActivityKind; block: bigint; time: number | null; tx: Hex; logIndex: number;
+  args: Record<string, unknown>;
+}
+export interface ActivityResult { items: ActivityItem[]; source: 'explorer' | 'rpc'; note?: string }
+
+const EVENTS_ABI = [...protectionManagerAbi, ...reserveVaultAbi];
+const KINDS = new Set<ActivityKind>(['Deposited', 'Withdrawn', 'PolicyCreated', 'PolicyUpdated', 'PolicyStatusChanged', 'AllocationChanged', 'ProtectionExecuted']);
+type RawLog = { address: string; topics: Hex[]; data: Hex; blockNumber: bigint; time: number | null; tx: Hex; logIndex: number };
+
+function decode(logs: RawLog[]): ActivityItem[] {
+  const out: ActivityItem[] = [];
+  for (const l of logs) {
+    try {
+      const d = decodeEventLog({ abi: EVENTS_ABI, data: l.data, topics: l.topics as [Hex, ...Hex[]] });
+      if (!KINDS.has(d.eventName as ActivityKind)) continue;
+      out.push({ kind: d.eventName as ActivityKind, block: l.blockNumber, time: l.time, tx: l.tx, logIndex: l.logIndex, args: (d.args ?? {}) as Record<string, unknown> });
+    } catch { /* not one of ours */ }
+  }
+  const seen = new Set<string>();
+  return out.filter((i) => { const k = `${i.tx}:${i.logIndex}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => (a.block === b.block ? b.logIndex - a.logIndex : Number(b.block - a.block)));
+}
+
+/** Blockscout's Etherscan-compatible logs endpoint: topic filters over the whole history, with timestamps. */
+async function explorerLogs(net: ArcNetwork, address: Address, topic1: Hex, from: bigint): Promise<RawLog[]> {
+  const u = `${net.explorer}/api?module=logs&action=getLogs&fromBlock=${from}&toBlock=latest&address=${address}&topic1=${topic1}`;
+  const r = await fetch(u, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`Explorer API ${r.status}`);
+  const j = await r.json() as { message?: string; result?: any };
+  if (!Array.isArray(j.result)) {
+    if (/no (records|logs)/i.test(j.message ?? '')) return [];
+    throw new Error(j.message || 'Explorer API error');
+  }
+  return j.result.map((x: any) => ({
+    address: x.address, topics: x.topics.filter(Boolean), data: x.data, blockNumber: BigInt(x.blockNumber),
+    time: x.timeStamp ? parseInt(x.timeStamp, 16) : null, tx: x.transactionHash, logIndex: parseInt(x.logIndex, 16) || 0,
+  }));
+}
+
+const RPC_WINDOW = 5_000n; // the public Arc RPC refuses larger eth_getLogs ranges
+
+/** Fallback when the explorer is unreachable: the latest RPC window only, said so plainly. */
+async function rpcLogs(net: ArcNetwork, owner: Address, ids: bigint[]): Promise<RawLog[]> {
+  const c = readClient(net);
+  const latest = await c.getBlockNumber();
+  const from = net.deployBlock && latest - RPC_WINDOW < net.deployBlock ? net.deployBlock : latest - RPC_WINDOW;
+  const req = (address: Address, topics: (Hex | Hex[] | null)[]) => c.request({
+    method: 'eth_getLogs',
+    params: [{ address, fromBlock: toHex(from), toBlock: toHex(latest), topics }],
+  } as any) as Promise<any[]>;
+  const ownerT = pad(owner);
+  const lists = await Promise.all([
+    req(net.deployment.reserveVault as Address, [null, ownerT]),
+    ids.length ? req(net.deployment.protectionManager as Address, [null, ids.map((i) => pad(toHex(i)))]) : Promise.resolve([]),
+  ]);
+  return lists.flat().map((x) => ({ address: x.address, topics: x.topics, data: x.data, blockNumber: BigInt(x.blockNumber), time: null, tx: x.transactionHash, logIndex: parseInt(x.logIndex, 16) || 0 }));
+}
+
+export async function readActivity(net: ArcNetwork, owner: Address, policyIds: bigint[]): Promise<ActivityResult> {
+  const from = net.deployBlock ?? 0n;
+  const fromExplorer = async () => {
+    const logs: RawLog[] = [];
+    const get = async (address: Address, topic1: Hex) => {
+      try { return await explorerLogs(net, address, topic1, from); }
+      catch (e: any) {
+        if (!/429/.test(e?.message ?? '')) throw e;
+        await new Promise((r) => setTimeout(r, 1500)); // rate limited: one polite retry
+        return explorerLogs(net, address, topic1, from);
+      }
+    };
+    logs.push(...await get(net.deployment.reserveVault as Address, pad(owner)));
+    // One request per policy (every manager event indexes the policy id first), sequential for the rate limit.
+    for (const id of policyIds) logs.push(...await get(net.deployment.protectionManager as Address, pad(toHex(id))));
+    return logs;
+  };
+  // The explorer has the whole history but indexes a few seconds late; the RPC window is always current.
+  const [exp, rpc] = await Promise.allSettled([fromExplorer(), rpcLogs(net, owner, policyIds)]);
+  if (exp.status === 'rejected' && rpc.status === 'rejected') throw exp.reason;
+  const logs = exp.status === 'fulfilled' ? [...exp.value] : [];
+  const known = new Set(logs.map((l) => `${l.tx}:${l.logIndex}`));
+  const fresh = rpc.status === 'fulfilled' ? rpc.value.filter((l) => !known.has(`${l.tx}:${l.logIndex}`)) : [];
+  if (fresh.length) {
+    const c = readClient(net);
+    const blocks = [...new Set(fresh.map((l) => l.blockNumber))].slice(0, 40);
+    const times = new Map<bigint, number>();
+    await Promise.all(blocks.map(async (bn) => { try { times.set(bn, Number((await c.getBlock({ blockNumber: bn })).timestamp)); } catch { /* time unknown */ } }));
+    fresh.forEach((l) => { l.time = times.get(l.blockNumber) ?? null; });
+    logs.push(...fresh);
+  }
+  return exp.status === 'fulfilled'
+    ? { items: decode(logs), source: 'explorer' }
+    : { items: decode(logs), source: 'rpc', note: `Explorer API unavailable (${(exp.reason as any)?.message ?? 'error'}). Showing only the last ${RPC_WINDOW.toLocaleString('en-US')} blocks read from RPC.` };
+}
+
+/* ---------- errors: decode reverts into plain sentences ---------- */
+const ERROR_TEXT: Record<string, (args: readonly unknown[]) => string> = {
+  InsufficientFree: () => 'Not enough free reserve. Withdraw or deposit so the free balance covers this amount.',
+  InsufficientAllocation: () => 'The policy allocation is smaller than this amount.',
+  ZeroAmount: () => 'Enter an amount above zero.',
+  UnsupportedToken: () => 'This token is not supported by the reserve vault.',
+  NotPolicyOwner: () => 'Only the policy owner can do this.',
+  NotPositionOwner: () => 'This position belongs to another address.',
+  PositionAlreadyProtected: (a) => `This position already has live policy #${String(a[0])}.`,
+  BadStatus: (a) => `Not allowed while the policy is ${STATUS[Number(a[0])] ?? 'in this state'}.`,
+  InvalidParams: (a) => `Invalid policy parameter: ${String(a[0])}.`,
+  NotExecutable: (a) => `Not executable: ${SKIP_TEXT[SKIP[Number(a[0])]] ?? 'skipped'}.`,
+  NotKeeper: () => 'Only a registered keeper can execute protection.',
+  EnforcedPause: () => 'Hedgora is paused by the admin. Withdrawals and revokes still work.',
+  Unhealthy: () => 'The mock market refuses this: the position would fall below health factor 1.00.',
+  InsufficientLiquidity: () => 'The mock market does not hold enough of this stablecoin to lend.',
+  RepayTooLarge: () => 'That is more than the outstanding debt.',
+  ERC20InsufficientBalance: () => 'Your wallet balance is too low for this amount.',
+  ERC20InsufficientAllowance: () => 'The token allowance is too low. Approve again.',
+};
+
+export function explainError(e: unknown): string {
+  if (e instanceof BaseError) {
+    if (e.walk((x) => x instanceof UserRejectedRequestError)) return 'Rejected in the wallet. Nothing was sent.';
+    const rev = e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null;
+    const name = rev?.data?.errorName;
+    if (name && ERROR_TEXT[name]) return ERROR_TEXT[name](rev?.data?.args ?? []);
+    if (name) return `Reverted: ${name}.`;
+    if (rev?.reason) return `Reverted: ${rev.reason}.`;
+    return e.shortMessage;
+  }
+  const any = e as any;
+  if (any?.code === 4001) return 'Rejected in the wallet. Nothing was sent.';
+  return any?.message ?? 'Transaction failed.';
+}

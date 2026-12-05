@@ -1,0 +1,56 @@
+'use client';
+
+import { explorerTx, type ArcNetwork } from '@/lib/chain';
+import type { ActivityItem } from '@/lib/hedgora';
+import { fmtHf } from '@/lib/risk';
+import { fmtDate, fmtTok } from './hedgora-ui';
+
+export function ActivityTable({ items, net, compact }: { items: ActivityItem[]; net: ArcNetwork; compact?: boolean }) {
+  if (compact) return (
+    <ul className="act-list">
+      {items.map((i) => {
+        const [title, detail] = describe(i, net);
+        return (
+          <li key={`${i.tx}-${i.logIndex}`}>
+            <div><strong>{title}</strong><span className="tiny muted">{detail}</span></div>
+            <div className="act-meta tiny"><span className="muted">{i.time ? fmtDate(i.time) : '—'}</span><a className="link" href={explorerTx(net, i.tx)} target="_blank" rel="noreferrer">tx ↗</a></div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+  return (
+    <div className="data-table-wrapper"><table className="data-table">
+      <thead><tr><th>Event</th><th>Details</th><th className="r">Block</th><th className="r">Time</th><th className="r">Tx</th></tr></thead>
+      <tbody>{items.map((i) => {
+        const [title, detail] = describe(i, net);
+        return (
+          <tr key={`${i.tx}-${i.logIndex}`}>
+            <td>{title}</td><td style={{ whiteSpace: 'normal' }}>{detail}</td>
+            <td className="r mono">{i.block.toLocaleString('en-US')}</td>
+            <td className="r">{i.time ? fmtDate(i.time) : '—'}</td>
+            <td className="r"><a className="link" href={explorerTx(net, i.tx)} target="_blank" rel="noreferrer">{i.tx.slice(0, 8)}… ↗</a></td>
+          </tr>
+        );
+      })}</tbody>
+    </table></div>
+  );
+}
+
+const STATUS = ['None', 'Active', 'Paused', 'Revoked'];
+function describe(i: ActivityItem, net: ArcNetwork): [string, string] {
+  const a = i.args as Record<string, any>;
+  const tok = (addr: string | undefined) => {
+    const s = (['USDC', 'EURC'] as const).find((k) => net.tokens[k].address.toLowerCase() === String(addr ?? '').toLowerCase());
+    return s ? { s, d: net.tokens[s].decimals } : { s: 'tokens', d: 6 };
+  };
+  switch (i.kind) {
+    case 'Deposited': { const t = tok(a.token); return ['Reserve deposit', `${fmtTok(a.amount, t.d, 2)} ${t.s}`]; }
+    case 'Withdrawn': { const t = tok(a.token); return ['Reserve withdrawal', `${fmtTok(a.amount, t.d, 2)} ${t.s}`]; }
+    case 'PolicyCreated': { const t = tok(a.token); return ['Policy created', `#${a.id} · repays ${t.s} debt`]; }
+    case 'PolicyUpdated': return ['Policy updated', `#${a.id} · version ${a.version}`];
+    case 'PolicyStatusChanged': return ['Policy status', `#${a.id} → ${STATUS[Number(a.status)] ?? a.status}`];
+    case 'AllocationChanged': return ['Allocation changed', `#${a.id} · now ${fmtTok(a.allocation, 6, 2)}`];
+    case 'ProtectionExecuted': { const t = tok(a.token); return ['Keeper repayment', `#${a.id} · repaid ${fmtTok(a.amount, t.d, 2)} ${t.s} · HF ${fmtHf(a.hfBefore)} → ${fmtHf(a.hfAfter)}`]; }
+  }
+}

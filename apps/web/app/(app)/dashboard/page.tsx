@@ -1,22 +1,92 @@
 'use client';
 
+import Link from 'next/link';
+import { useEffect } from 'react';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
-import { IPlus, IWallet } from '@/components/icons';
+import { ActivityTable } from '@/components/activity-table';
+import { BlockStamp, LiveData, TxPanel, fmtDate, fmtTok } from '@/components/hedgora-ui';
+import { EmptyState, HfValue, Metric, Pair, PolicyBadge, RiskBadge } from '@/components/ui';
+import { IList, IPlus, IWallet } from '@/components/icons';
 import { useApp } from '@/lib/app-state';
+import { STABLES } from '@/lib/chain';
+import { usePortfolio } from '@/lib/portfolio';
+import { fmtHf } from '@/lib/risk';
 
 export default function Dashboard() {
   const { source, net } = useApp();
-  const why = net.deployed ? 'Not available in the app yet: the contracts are live, the app flow is not built.' : `Requires a deployed Hedgora contract on ${net.label}`;
+  const live = source === 'live' && net.deployed;
+  const why = net.deployed ? 'Connect a wallet on this network first' : `Requires a deployed Hedgora contract on ${net.label}`;
   return (
     <div className="page-container">
       <PageHeader title="Portfolio overview"
-        sub={source === 'live' ? `${net.label} · live reads` : 'Connect a wallet to load your portfolio'}
-        actions={<>
+        sub={source === 'live' ? `${net.label} · live reads${net.deployed ? '' : ' · Hedgora not deployed here'}` : 'Connect a wallet to load your portfolio'}
+        actions={live ? <>
+          <BlockStamp />
+          <Link className="btn btn-secondary" href="/reserve"><IWallet size={16} />Deposit</Link>
+          <Link className="btn btn-primary" href="/protection"><IPlus size={16} />Create protection</Link>
+        </> : <>
           <button className="btn btn-secondary" disabled title={why}><IWallet size={16} />Deposit</button>
           <button className="btn btn-primary" disabled title={why}><IPlus size={16} />Create protection</button>
         </>} />
-      <SourceGate what="your portfolio" />
+      <SourceGate what="your portfolio" live={<LiveData what="your portfolio"><DashboardLive /></LiveData>} />
+    </div>
+  );
+}
+
+function DashboardLive() {
+  const { net } = useApp();
+  const { data, activity, loadActivity } = usePortfolio();
+  const ready = !!data;
+  useEffect(() => { if (ready) loadActivity(); }, [ready, loadActivity]);
+  const d = data!;
+  const withDebt = d.positions.filter((p) => p.debt > 0n);
+  const lowest = withDebt.reduce<bigint | null>((m, p) => (p.hf !== null && (m === null || p.hf < m) ? p.hf : m), null);
+  const active = d.policies.filter((p) => p.status === 'active' && !p.expired);
+  const lastExec = activity?.items.find((i) => i.kind === 'ProtectionExecuted');
+  const ready2 = active.filter((p) => p.quote?.skip === 'None').length;
+
+  return (
+    <div className="stack">
+      <TxPanel />
+      <div className="metric-grid">
+        {STABLES.map((s) => {
+          const r = d.reserves[s];
+          return <Metric key={s} label={`${s} reserve`} value={fmtTok(r.free + r.allocated, r.decimals, 2)} foot={`${fmtTok(r.allocated, r.decimals, 2)} allocated · ${fmtTok(r.free, r.decimals, 2)} free`} />;
+        })}
+        <Metric label="Lowest health factor" value={<HfValue hf={lowest} />} foot={withDebt.length ? `${withDebt.length} position${withDebt.length > 1 ? 's' : ''} with debt` : 'No debt'} />
+        <Metric label="Active policies" value={String(active.length)} foot={ready2 ? `${ready2} executable now` : lastExec?.time ? `Last repayment ${fmtDate(lastExec.time)}` : 'No keeper repayment yet'} />
+      </div>
+
+      <div className="grid-2-1">
+        <div className="card">
+          <div className="card-header"><div><div className="card-title">Positions</div><div className="card-sub">Markets with a registered adapter on {net.label}</div></div><Link className="link tiny" href="/positions">Manage →</Link></div>
+          {d.positions.every((p) => p.collateral === 0n && p.debt === 0n) ? (
+            <EmptyState icon={<IWallet />} title="No position yet" body="Open a test position on the mock market to try protection end to end." action={<Link className="btn btn-secondary" href="/positions">Open test position</Link>} />
+          ) : (
+            <div className="data-table-wrapper"><table className="data-table">
+              <thead><tr><th>Market</th><th className="r">Debt</th><th className="r">HF</th><th>Protection</th></tr></thead>
+              <tbody>{d.positions.filter((p) => p.collateral > 0n || p.debt > 0n).map((p) => {
+                const pol = d.policies.find((x) => x.id === p.livePolicyId);
+                return (
+                  <tr key={p.market.key}>
+                    <td><Pair c={{ symbol: 'cirBTC', color: '#f7931a' }} d={{ symbol: p.market.debt, color: '#2775ca' }} sub={p.market.mock ? 'Mock market · testnet' : p.market.label} /></td>
+                    <td className="r mono">{fmtTok(p.debt, net.tokens[p.market.debt].decimals, 2)}</td>
+                    <td className="r"><RiskBadge hf={p.hf} trigger={pol?.params.trigger} showHf /></td>
+                    <td>{pol ? <><PolicyBadge status={pol.expired ? 'expired' : pol.status === 'paused' ? 'paused' : 'active'} /> <span className="tiny muted">trigger {fmtHf(pol.params.trigger)}</span></> : <PolicyBadge status="none" />}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table></div>
+          )}
+        </div>
+        <div className="card">
+          <div className="card-header"><div><div className="card-title">Recent activity</div><div className="card-sub">Decoded contract events</div></div><Link className="link tiny" href="/activity">All →</Link></div>
+          {!activity ? <div className="stack-sm"><div className="skeleton-loader" /><div className="skeleton-loader" /></div>
+            : activity.items.length === 0 ? <EmptyState icon={<IList />} title="Nothing yet" body="Your first deposit or policy will show here." />
+            : <ActivityTable items={activity.items.slice(0, 5)} net={net} compact />}
+        </div>
+      </div>
     </div>
   );
 }

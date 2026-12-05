@@ -55,7 +55,7 @@ function DeploymentCard() {
       <Kv items={[
         ['Protection Manager', net.deployment.protectionManager ? 'Configured' : 'Not deployed'],
         ['Reserve Vault', net.deployment.reserveVault ? 'Configured' : 'Not deployed'],
-        ['Keeper', 'Not running'],
+        ['Keeper', net.deployed ? 'Operator-run script · uptime not monitored' : 'None'],
       ]} />
       <p className="tiny muted">{net.deployed ? 'Addresses are configured; reads appear once your wallet is connected.' : notDeployedReason(net)}</p>
     </div>
