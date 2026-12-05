@@ -116,7 +116,7 @@ so a restart needs no local state.
 `npm test` starts a local anvil chain (Foundry), deploys the contracts from `../contracts/out` (`forge build` first) and
 runs the keeper as a child process: dry-run, `--once`, cooldown, two keepers in one block, daily limit, an RPC outage with
 recovery, a restart, a non-allowlisted key skipping a keeperOnly policy, a lost send response, and a non-allowlisted
-executor earning the capped tip on an open policy, a Stork price update fetched from a local stand-in for the Stork REST API and verified on chain, alert webhook delivery (low gas, round failure, URL never logged), and a refused WebSocket falling back to polling, and a refusal to start with the deprecated v1 manager. 22 checks.
+executor earning the capped tip on an open policy, a Stork price update fetched from a local stand-in for the Stork REST API and verified on chain, alert webhook delivery (low gas, round failure, URL never logged), and a refused WebSocket falling back to polling, a refusal to start with the deprecated v1 manager, and rounds throttled to one per `ROUND_MIN_INTERVAL_MS` with block numbers that only increase. 23 checks.
 
 ## Price-drop benchmark
 

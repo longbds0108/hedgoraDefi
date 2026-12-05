@@ -54,7 +54,7 @@ Execution is permissionless by default: the contract accepts any caller unless t
 | Limits: caps, daily limit, cooldown, expiry, stale price, tip maths | local Foundry | 109 tests passed, 0 failed, 3 skipped; with `FORK_TESTS=true` the 6 fork tests pass |
 | Stork signature check and adapter | local harness, and read-only fork of Arc Testnet | `test/StorkPrice.t.sol` (14) and `test/fork/ArcStorkFork.t.sol` (3) |
 | Morpho Blue and Aave V4 adapters | read-only fork of Ethereum mainnet | `test/fork/MorphoMainnetFork.t.sol` (1), `test/fork/AaveV4MainnetFork.t.sol` (2) |
-| Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal | local anvil | `keeper/test/e2e.mjs`, 22 checks |
+| Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal | local anvil | `keeper/test/e2e.mjs`, 23 checks |
 | App maths match the contract; tip default and gas warning | local Node tests | `apps/web/tests/risk.test.ts` and `tip.test.ts`, 15 tests |
 | Execution latency p50 and p95 | **not measured yet** | the price-drop benchmark (`bench/`) has not been run on Arc Testnet |
 | Audit | **not done** | none |
@@ -103,7 +103,7 @@ The v1 contracts (`contracts/deployments/arc-testnet-v1.json`) are deprecated: t
 cd keeper
 npm ci
 npm run dry          # read-only report
-npm test             # 22 checks on a local anvil chain (needs Foundry)
+npm test             # 23 checks on a local anvil chain (needs Foundry)
 npm run bench:test   # summary generator checks on a fixture
 ```
 

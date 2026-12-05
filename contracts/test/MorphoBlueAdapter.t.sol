@@ -86,7 +86,8 @@ contract MorphoBlueAdapterTest is BaseTest {
         vm.prank(carol);
         uint256 paid = manager.executeProtection(id);
         assertEq(paid, 1_000 * USD);
-        assertGe(before - morpho.borrowed(mid, alice), paid, "debt fell by at least the repayment");
+        // Morpho rounds shares in its own favour: the debt may fall up to ROUNDING_ALLOWANCE less (same tolerance as RepayExecutor).
+        assertGe(before - morpho.borrowed(mid, alice) + executor.ROUNDING_ALLOWANCE(), paid, "debt fell by at least the repayment");
         assertGt(adapter.positionState(adapter.positionIdOf(alice)).collateralValue, 0);
     }
 
@@ -105,7 +106,8 @@ contract MorphoBlueAdapterTest is BaseTest {
         uint256 paid = manager.executeProtection(id); // RepayExecutor reverts unless debt fell by >= paid
         assertGt(paid, 0);
         assertLe(paid, maxPer);
-        assertGe(before - morpho.borrowed(mid, alice), paid);
+        // Morpho's share rounding: at most ROUNDING_ALLOWANCE base units less (found by fuzzing: 1 unit short of 2 paid).
+        assertGe(before - morpho.borrowed(mid, alice) + executor.ROUNDING_ALLOWANCE(), paid);
     }
 
     function test_RejectsUnknownMarketAndBadIds() public {

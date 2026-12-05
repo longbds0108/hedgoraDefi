@@ -42,7 +42,7 @@ Owner: `0x6908c98155284A07b44a53e796592e602F7b446B`. Testnet: the deployer 0x690
 |---|---|
 | Foundry, unit, fuzz at 1000 runs, invariants | 109 passed, 0 failed, 3 skipped (fork tests, gated) |
 | Foundry fork tests (`FORK_TESTS=true`, network needed) | 6 passed (Stork on Arc Testnet; Morpho Blue and Aave V4 on Ethereum) |
-| Keeper e2e on anvil | 22 checks passed |
+| Keeper e2e on anvil | 23 checks passed |
 | Bench summary generator (fixture) | 5 checks passed |
 | Web unit tests (`npm test`) | 15 passed |
 | Web typecheck and production build | passed |

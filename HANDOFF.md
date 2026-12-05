@@ -176,7 +176,7 @@ Không dùng được hoặc chưa xác minh:
 ```bash
 cd contracts && npm ci && forge build && FOUNDRY_FUZZ_RUNS=1000 forge test        # 109 đạt, 3 skip (fork)
 FORK_TESTS=true forge test --match-path 'test/fork/*'                             # 6 đạt, cần mạng
-cd ../keeper && npm ci && npm test && npm run bench:test                           # keeper 22 kiểm tra, bench 5 kiểm tra
+cd ../keeper && npm ci && npm test && npm run bench:test                           # keeper 23 kiểm tra, bench 5 kiểm tra
 cd ../apps/web && npm ci && npx tsc --noEmit --incremental false -p . && npm test && npm run build
 ```
 
@@ -265,7 +265,7 @@ const { chromium } = require('playwright');
     - Test: forge 109 đạt + 3 skip (fork), fork 6/6, keeper 17/17, web 10/10.
 15. Keeper nhiều block, bench, CI và trung thực hoá (2026-12-06):
     - Keeper (`keeper/keeper.mjs`): đăng ký block mới qua WebSocket, fallback polling `INTERVAL_MS` (mặc định 1 s); mỗi vòng đọc `quote()` của mọi policy qua Multicall3 và gửi tối đa một tx cho mỗi policy. Giữ nguyên: mô phỏng trước khi gửi, ký một lần và gửi lại đúng bytes, log JSON, `/health`. Alert webhook (`ALERT_WEBHOOK_URL`) cho lỗi vòng, gas thấp và giá cũ; URL không bao giờ vào log.
-    - Test keeper: 22 kiểm tra (thêm 13: webhook nhận `low-gas` và `round-failure`, token không lộ; 14: WebSocket bị từ chối thì chuyển sang polling; 15: từ chối manager v1 lúc khởi động; 16: throttle round, block mới nhất thắng).
+    - Test keeper: 23 kiểm tra (thêm 13: webhook nhận `low-gas` và `round-failure`, token không lộ; 14: WebSocket bị từ chối thì chuyển sang polling; 15: từ chối manager v1 lúc khởi động; 16: throttle round, block mới nhất thắng).
     - `bench/`: `price-drop.mjs` (driver), `independent-executor.mjs` (executor không phụ thuộc keeper), `summary.mjs` (sinh `summary.md` từ `runs.csv`), `test/summary.test.mjs` (5 kiểm tra trên fixture). **Chưa chạy live:** thiếu key feed owner (ví keeper), chưa có policy chuẩn bị, chưa có EURC. Xem `bench/README.md`.
     - `.github/workflows/ci.yml`: contracts (build, test 1000 fuzz runs), keeper (e2e anvil, bench test), web (typecheck, test, build). Dùng `actions/checkout@v4`, `actions/setup-node@v4`, `foundry-rs/foundry-toolchain@v1` (đều có tag). **Chưa chạy trên GitHub.**
     - `JUDGE.md` (một trang) và README mới: ràng buộc "đã chứng minh ở đâu", kiến trúc, vai trò, giới hạn.
