@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { ActivityTable } from '@/components/activity-table';
+import { GetStarted } from '@/components/get-started';
 import { BlockStamp, LiveData, TxPanel, fmtDate, fmtTok } from '@/components/hedgora-ui';
 import { EmptyState, HfValue, Metric, Pair, PolicyBadge, RiskBadge } from '@/components/ui';
 import { IList, IPlus, IWallet } from '@/components/icons';
@@ -49,6 +50,7 @@ function DashboardLive() {
   return (
     <div className="stack">
       <TxPanel />
+      <GetStarted />
       <div className="metric-grid">
         {STABLES.map((s) => {
           const r = d.reserves[s];

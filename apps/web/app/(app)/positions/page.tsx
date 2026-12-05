@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { erc20Abi, type Address } from 'viem';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, TxPanel, ago, fmtTok, hfAfter, oracleAge, parseAmount, priceAtHf, priceWad } from '@/components/hedgora-ui';
 import { Drawer, EmptyState, HfValue, Kv, Notice, Pair, PolicyBadge, RiskBadge } from '@/components/ui';
 import { ILayers, IShield } from '@/components/icons';
+import { PriceLab } from '@/components/price-lab';
 import { mockErc20Abi, mockMarketAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
 import { STABLE_SIGN, explorerAddress } from '@/lib/chain';
@@ -28,6 +29,14 @@ function PositionsLive() {
   const { net } = useApp();
   const { data } = usePortfolio();
   const [open, setOpen] = useState<string | null>(null);
+  const [initialOp, setInitialOp] = useState<Op | undefined>();
+  // Deep links from the getting-started guide: /positions?manage=mock-usdc&op=mint
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const k = q.get('manage'), op = q.get('op') as Op | null;
+    if (k && net.markets.some((m) => m.key === k)) { setOpen(k); if (op && OPS.some(([o]) => o === op)) setInitialOp(op); }
+    if (window.location.hash === '#price-lab') setTimeout(() => document.getElementById('price-lab')?.scrollIntoView({ behavior: 'smooth' }), 300);
+  }, [net.markets]);
   if (!net.markets.length) return <div className="card"><EmptyState icon={<ILayers />} title="No lending adapter on this network" body={`No market with a registered Hedgora adapter is configured for ${net.label}.`} /></div>;
   const current = data!.positions.find((p) => p.market.key === open) ?? null;
   return (
@@ -40,7 +49,8 @@ function PositionsLive() {
         </Notice>
       )}
       <div className="grid-2">{data!.positions.map((p) => <PositionCard key={p.market.key} p={p} onManage={() => setOpen(p.market.key)} />)}</div>
-      {current && <ManageDrawer p={current} onClose={() => setOpen(null)} />}
+      <PriceLab />
+      {current && <ManageDrawer p={current} initialOp={initialOp} onClose={() => { setOpen(null); setInitialOp(undefined); }} />}
     </div>
   );
 }
@@ -89,10 +99,10 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
 type Op = 'mint' | 'collateral' | 'withdraw' | 'borrow' | 'repay';
 const OPS: [Op, string][] = [['mint', 'Get mcirBTC'], ['collateral', 'Add collateral'], ['borrow', 'Borrow'], ['repay', 'Repay'], ['withdraw', 'Remove collateral']];
 
-function ManageDrawer({ p, onClose }: { p: PositionLive; onClose: () => void }) {
+function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () => void; initialOp?: Op }) {
   const { net, address } = useApp();
   const { send, busy } = usePortfolio();
-  const [op, setOp] = useState<Op>(p.collateralWallet === 0n && p.collateral === 0n ? 'mint' : p.collateral === 0n ? 'collateral' : 'borrow');
+  const [op, setOp] = useState<Op>(initialOp ?? (p.collateralWallet === 0n && p.collateral === 0n ? 'mint' : p.collateral === 0n ? 'collateral' : 'borrow'));
   const [amt, setAmt] = useState('');
   const col = p.market.collateral;
   const debt = p.market.debt;

@@ -1113,3 +1113,17 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .chat-msg code { font-family: var(--font-data); font-size: 12.5px; padding: 1px 5px; border-radius: 3px; background: var(--primary-soft); }
 .chat-history, .chat-context { align-content: start; align-self: start; }
 .chat-history .btn { justify-self: start; }
+
+/* ---------- Getting started + price lab ---------- */
+.onb-bar { height: 2px; background: var(--border); border-radius: 2px; overflow: hidden; margin: -6px 0 12px; }
+.onb-bar span { display: block; height: 100%; background: var(--accent); transition: width 400ms var(--ease); }
+.onb-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.onb-steps li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.onb-steps li:last-child { border-bottom: 0; }
+.onb-steps li[data-done='true'] .onb-text strong { color: var(--muted); font-weight: 400; }
+.onb-steps li[data-next='true'] .onb-dot { border-color: var(--accent); color: var(--accent); }
+.onb-dot { flex: 0 0 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border-strong); font: 400 10px/1 var(--font-data); color: var(--muted); }
+.onb-steps li[data-done='true'] .onb-dot { border-color: var(--success); color: var(--success); }
+.onb-text { display: grid; gap: 2px; flex: 1; min-width: 0; font-size: 13.5px; }
+.onb-text strong { font-weight: 500; }
+.price-feed { padding: 14px; border: 1px solid var(--border); border-radius: var(--r-sm); }

@@ -20,6 +20,31 @@ npm start                 # loop every INTERVAL_MS
 
 Logs are JSON lines: `round` (the skip reason for every policy), `executed` (tx, repaid amount, HF before and after), and warnings for failed executions or low gas.
 
+## Run 24/7 in the cloud
+
+The keeper is a background worker: it needs no domain and no open port, only the environment variables below. Set `KEEPER_PRIVATE_KEY` in the host's secret settings, never in the repository.
+
+**Railway** ([railway.com](https://railway.com))
+1. New Project → Deploy from GitHub repo → pick this repository.
+2. Service → Settings → Root Directory: `keeper`. Railway builds the `Dockerfile` in that folder.
+3. Variables: `KEEPER_PRIVATE_KEY`, and optionally `REFRESH_MOCK_FEEDS` and the others in the table below.
+4. Deploy. The JSON log lines appear under Deployments → Logs.
+
+**Render** ([render.com](https://render.com))
+1. New → Background Worker → connect this repository.
+2. Root Directory: `keeper`; Runtime: Docker (or Node with build `npm ci` and start `node keeper.mjs`).
+3. Environment: same variables as above. Deploy.
+
+**Any server with Docker**
+```bash
+cd keeper
+docker build -t hedgora-keeper .
+docker run -d --name hedgora-keeper --restart unless-stopped --env-file .env hedgora-keeper
+docker logs -f hedgora-keeper
+```
+
+After it starts, check that a `round` line appears every `INTERVAL_MS`. In the app, the mock feed age on Positions should stay under 30 minutes.
+
 ## Configuration
 
 | Variable | Default | Meaning |

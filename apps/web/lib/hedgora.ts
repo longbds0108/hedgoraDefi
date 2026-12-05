@@ -59,6 +59,7 @@ export interface PositionLive {
   lt: bigint;                  // WAD
   hf: bigint | null;           // WAD, null when there is no debt
   price: bigint; feedDecimals: number; priceUpdatedAt: number;
+  feedOwner: Address;          // who may set the mock price (testnet only)
   liquidity: bigint;           // debt token held by the market
   livePolicyId: bigint;        // 0 when unprotected
 }
@@ -109,7 +110,7 @@ export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Po
   const positionsP = Promise.all(net.markets.map(async (m): Promise<PositionLive> => {
     const debtT = net.tokens[m.debt];
     const positionId = await c.readContract({ ...at, address: m.adapter, abi: mockAdapterAbi, functionName: 'positionIdOf', args: [owner] });
-    const [collateral, debt, cv, lt, hfRaw, round, feedDecimals, colWallet, colAllow, debtWallet, debtAllow, liquidity, livePolicyId] = await Promise.all([
+    const [collateral, debt, cv, lt, hfRaw, round, feedDecimals, colWallet, colAllow, debtWallet, debtAllow, liquidity, livePolicyId, feedOwner] = await Promise.all([
       c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'collateralOf', args: [owner] }),
       c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'debtOf', args: [owner] }),
       c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'collateralValue', args: [owner] }),
@@ -123,12 +124,13 @@ export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Po
       c.readContract({ ...at, address: debtT.address, abi: erc20Abi, functionName: 'allowance', args: [owner, m.market] }),
       c.readContract({ ...at, address: debtT.address, abi: erc20Abi, functionName: 'balanceOf', args: [m.market] }),
       c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'livePolicyOf', args: [m.adapter, positionId] }),
+      c.readContract({ ...at, address: m.feed, abi: mockFeedAbi, functionName: 'owner' }),
     ]);
     return {
       market: m, positionId, collateral, debt, collateralValue: cv[0], lt,
       hf: debt === 0n ? null : hfRaw,
       price: round[1] > 0n ? BigInt(round[1]) : 0n, feedDecimals: Number(feedDecimals), priceUpdatedAt: Number(round[3]),
-      collateralWallet: colWallet, collateralAllowance: colAllow, debtWallet, debtAllowance: debtAllow, liquidity, livePolicyId,
+      collateralWallet: colWallet, collateralAllowance: colAllow, debtWallet, debtAllowance: debtAllow, liquidity, livePolicyId, feedOwner,
     };
   }));
 

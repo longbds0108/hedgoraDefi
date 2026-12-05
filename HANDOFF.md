@@ -75,6 +75,8 @@ Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, 
 | `lib/hedgora.ts` | Lớp đọc: `readPortfolio(net, owner)` đọc reserve, vị thế, policy, `quote` tại **một block** (multicall batch qua Multicall3); `readActivity` gộp log từ API explorer (Blockscout, đủ lịch sử, bị rate limit 429, index trễ vài giây) với log 5.000 block gần nhất từ RPC (RPC public từ chối range lớn hơn); `explainError` giải mã revert thành câu dễ hiểu |
 | `lib/portfolio.tsx` | `PortfolioProvider` (bọc các trang app trong `app/(app)/layout.tsx`): dữ liệu live, poll 20 s, `send(title, steps)` chạy từng bước simulate → ký ví → chờ receipt, dừng ở bước lỗi, rồi đọc lại |
 | `components/hedgora-ui.tsx` | `TxPanel` (tiến trình giao dịch + link explorer), `AmountField`, `NumField`, `LiveData` (loading/lỗi/stale/paused), `BlockStamp`, `fmtTok` (cắt bớt, không làm tròn lên), `parseAmount`, `priceAtHf`, `hfAfter` |
+| `components/get-started.tsx` | Thẻ "Get started" trên Dashboard: 7 bước, tự đánh dấu từ dữ liệu on-chain, có deep link `/positions?manage=<market>&op=<mint|collateral|borrow|…>`; ẩn theo từng ví (localStorage) |
+| `components/price-lab.tsx` | "Testnet price lab" trên Positions (`#price-lab`): chủ feed mock đổi giá (−30…+10%, giá tuỳ ý, làm mới giá cũ) và xem HF/trigger trước khi ký; ví khác chỉ xem |
 | `components/activity-table.tsx` | Bảng sự kiện (trang Activity) và danh sách gọn (Dashboard) |
 | `components/source-gate.tsx` | `SourceGate` quyết định hiển thị gì theo nguồn dữ liệu (disconnected / wrong-network / live). Còn có `LiveWalletCard`, `NotDeployed`, `DeploymentCard` |
 | `components/ui.tsx` | Các component UI cơ bản, `TokenIcon` (ảnh trong `public/tokens`) |
@@ -201,11 +203,13 @@ const { chromium } = require('playwright');
 5. **Core trên hero:** sau khi HMR recompile ở dev, core có thể mất khoảng 6 giây mới sang trạng thái "animated". Production không bị.
 6. **Logo ETH trên nền đen:** logo ETH chìm vào nền đen. `.token-img` có nền `#f0f8ff`, đừng bỏ.
 7. **`apps/web/AGENTS.md`** do `next dev` tự tạo lại. Cứ để nguyên.
-8. **README.md và `docs/IMPLEMENTATION_STATUS.md` đã lỗi thời:** vẫn ghi font Space Grotesk/Inter, landing cũ, 12 route, chưa có EURC. Cần cập nhật theo tài liệu này.
+8. **Giá mock quá hạn sau 1 giờ** nếu không có keeper chạy với `REFRESH_MOCK_FEEDS` (hoặc chủ feed bấm "Refresh same price" ở Price lab). Khi đó mọi policy bị skip `StalePrice`; đây là hành vi đúng của contract, không phải lỗi app.
 
 ---
 
 ## 10. Lịch sử quyết định chính
+
+> Chủ dự án quyết định (2026-12-05): hoàn thiện mượt trên testnet trước, mainnet làm sau.
 
 1. Dựng UI từ blueprint (tên ArcShield), sau đó đổi tên thành **Hedgora**.
 2. Redesign "Luminous Financial Infrastructure": nền đen, ice-blue, Geist, core WebGL có annotation, các section kiểu editorial.
@@ -225,12 +229,12 @@ const { chromium } = require('playwright');
 ## 11. Việc tiếp theo (theo thứ tự ưu tiên)
 
 **A. Lõi sản phẩm (theo blueprint §5)**
-1. Contract Foundry: **đã viết và đã deploy lên Arc Testnet** (2026-12-05), địa chỉ trong `contracts/deployments/arc-testnet.json` và mặc định trong `TESTNET_CORE` (`lib/chain.ts`). Deploy bằng viem + solc-js 0.8.28 (máy chưa có Foundry), cùng thứ tự với `script/Deploy.s.sol`. Smoke test on-chain đạt (policy #1: HF 1.20 → trả 5 USDC → HF 1.60). `forge test` đạt 27/27 (unit, fuzz 512 runs, invariant 8,192 calls); coverage dòng: Vault 100%, Manager 94%, Executor 93%, nhánh còn thấp. Cả 10 hợp đồng đã verify source trên explorer.testnet.arc.io (exact match, gửi standard JSON input của solc-js; nếu deploy lại bằng forge thì dùng `forge verify-contract --verifier blockscout`).
+1. Contract Foundry: **đã viết và đã deploy lên Arc Testnet** (2026-12-05), địa chỉ trong `contracts/deployments/arc-testnet.json` và mặc định trong `TESTNET_CORE` (`lib/chain.ts`). Deploy bằng viem + solc-js 0.8.28 (máy chưa có Foundry), cùng thứ tự với `script/Deploy.s.sol`. Smoke test on-chain đạt (policy #1: HF 1.20 → trả 5 USDC → HF 1.60). `forge test` đạt 52/52 (thêm `test/Branches.t.sol`: vòng đời policy, giới hạn admin, bind vault, adapter gian lận); coverage nhánh: Manager 85%, Executor 100%, Vault 100%. Cả 10 hợp đồng đã verify source trên explorer.testnet.arc.io (exact match, gửi standard JSON input của solc-js; nếu deploy lại bằng forge thì dùng `forge verify-contract --verifier blockscout`).
    - Admin, keeper tạm thời và owner của mock price feed đều là ví deployer `0xF9642B695D4DDf58599c953a791F94c2e96b6a57`. Private key của ví này đã bị dán vào chat, nên coi như đã lộ: chỉ dùng cho testnet. Trước khi lên Mainnet phải dùng ví mới hoặc multisig (`transferOwnership` → `acceptOwnership`).
    - Chain Arc Testnet có `requestsHash` trong block (Prague), nên `evm_version = cancun` chạy được.
 2. ~~Luồng đọc/ghi trong app~~ **xong** (xem mục 4 và lịch sử #12).
 3. ~~Keeper~~ **xong ở mức script** (`keeper/`). Ví keeper riêng `0xeB547BF08F04bcF8911dCCD0989175513a9E0089` đã được đăng ký, ví deployer đã bị gỡ quyền keeper, hai mock feed đã chuyển owner sang ví keeper. Còn thiếu: process manager + cảnh báo uptime, chạy ≥2 keeper. Activity đang dùng API explorer + RPC thay cho indexer riêng; khi số policy lớn nên có indexer (vd. Ponder/subgraph).
-4. **Oracle thật (bước 5):** Chainlink thông báo Data Feeds có trên Arc **Mainnet** (changelog 2026-09-09), chưa thấy feed cho Testnet. Lấy địa chỉ ở docs.chain.link/data-feeds/price-feeds/addresses?network=arc và kiểm tra on-chain (`description`, `decimals`, `latestRoundData`, heartbeat so với `maxOracleAge`) trước khi dùng. Market mock nhận feed qua constructor nên muốn đổi feed phải deploy market + adapter mới và `setAdapter`.
+4. **Oracle thật (bước 5).** Đã khảo sát Arc Testnet (2026-12-05): Chainlink chỉ có trên Mainnet; Pyth trên testnet chỉ có contract Pro không lưu giá; Stork `0xacC0a0cF13571d30B4b8637996F5D6D774d4fd62` có BTCUSD nhưng lần cập nhật cuối ~166 ngày trước (pull oracle, cần API key Stork để đẩy giá); RedStone/Chronicle chưa xác nhận. Vì vậy testnet vẫn dùng feed mock. Chainlink thông báo Data Feeds có trên Arc **Mainnet** (changelog 2026-09-09), chưa thấy feed cho Testnet. Lấy địa chỉ ở docs.chain.link/data-feeds/price-feeds/addresses?network=arc và kiểm tra on-chain (`description`, `decimals`, `latestRoundData`, heartbeat so với `maxOracleAge`) trước khi dùng. Market mock nhận feed qua constructor nên muốn đổi feed phải deploy market + adapter mới và `setAdapter`.
 5. **Lending protocol thật (bước 6):** chỉ viết adapter khi Aave V4 / Morpho / Circle Borrow đã xác minh được địa chỉ và ABI trên Arc. Adapter phải trả `positionState` đúng chuẩn và `repay` kéo đúng số tiền từ executor.
 6. **AI assistant (bước 7):** đã nối DeepSeek (`app/api/assistant/route.ts`, OpenAI-compatible, stream). Server tự đọc snapshot on-chain (không gửi địa chỉ ví cho DeepSeek), rate limit 20 req/10 phút/IP. Cần `DEEPSEEK_API_KEY` trong `apps/web/.env.local` (local) hoặc Environment Variables của Vercel; `DEEPSEEK_MODEL` mặc định `deepseek-chat`. Chưa có key thì màn Assistant báo "Not configured", không hiện câu trả lời giả.
 7. **Audit + mainnet (bước 8):** bắt buộc audit độc lập, ví admin mới hoặc multisig, rồi mới deploy Mainnet. Không deploy Mainnet bằng ví deployer hiện tại.
@@ -244,6 +248,7 @@ const { chromium } = require('playwright');
 6. StableFX USDC↔EURC: hiện cố ý không đưa vào luồng trả nợ. Cần Circle cấp API key.
 
 **C. Góp ý thiết kế còn tồn (chưa được yêu cầu làm)**
+0. ~~Cập nhật README.md và `docs/IMPLEMENTATION_STATUS.md`~~ xong (2026-12-05).
 1. Viết lại subhead của hero cho cụ thể hơn.
 2. Trình bày trạng thái hệ sinh thái theo kiểu roadmap; đổi nhãn sang "Planned integrations".
 3. Giảm chuyển động hoặc hiệu ứng ở các section phía dưới; PolicyLab có thể rút còn 2 slider.
