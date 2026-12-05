@@ -1,0 +1,156 @@
+/**
+ * AI assistant backed by DeepSeek (OpenAI-compatible chat completions).
+ * - The API key stays on the server (DEEPSEEK_API_KEY). It is never sent to the browser.
+ * - On-chain context is read here, on the server, from the Hedgora contracts, so the model only sees
+ *   real numbers. The wallet address itself is not sent to DeepSeek, only the figures.
+ * - The assistant is read-only: it cannot sign or send anything.
+ */
+import { formatUnits, isAddress, type Address } from 'viem';
+import { NETWORKS, type NetworkId } from '@/lib/chain';
+import { SKIP_TEXT, readPortfolio, type Portfolio } from '@/lib/hedgora';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const BASE = (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/$/, '');
+const MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-chat';
+const MAX_MESSAGES = 20;
+const MAX_CHARS = 4000;
+
+// Best-effort per-IP limit for a single server instance: 20 requests per 10 minutes.
+const hits = new Map<string, number[]>();
+function limited(ip: string) {
+  const now = Date.now();
+  const list = (hits.get(ip) ?? []).filter((t) => now - t < 600_000);
+  list.push(now);
+  hits.set(ip, list);
+  return list.length > 20;
+}
+
+export async function GET() {
+  return Response.json({ configured: Boolean(process.env.DEEPSEEK_API_KEY), provider: 'DeepSeek', model: MODEL });
+}
+
+const n = (x: bigint, d: number, dp = 4) => Number(formatUnits(x, d)).toFixed(dp);
+const hf = (x: bigint | null) => (x === null ? 'no debt' : x > 10n ** 30n ? 'infinite' : Number(formatUnits(x, 18)).toFixed(3));
+
+/** Compact, human-unit snapshot. Only what the model needs to explain the position. */
+function snapshot(netId: NetworkId, p: Portfolio) {
+  const net = NETWORKS[netId];
+  return {
+    network: net.label, block: p.block.toString(), blockTime: new Date(p.blockTime * 1000).toISOString(),
+    protocolPaused: p.paused, maxOracleAgeSeconds: p.maxOracleAge,
+    reserves: Object.values(p.reserves).map((r) => ({ token: r.token, wallet: n(r.wallet, r.decimals, 2), free: n(r.free, r.decimals, 2), allocated: n(r.allocated, r.decimals, 2) })),
+    positions: p.positions.filter((x) => x.collateral > 0n || x.debt > 0n).map((x) => {
+      const d = net.tokens[x.market.debt].decimals;
+      return {
+        market: `${x.market.collateral.symbol}/${x.market.debt} (${x.market.mock ? 'testnet mock market: no interest, no liquidation' : x.market.label})`,
+        collateral: `${n(x.collateral, x.market.collateral.decimals, 6)} ${x.market.collateral.symbol}`,
+        collateralValue: `${n(x.collateralValue, d, 2)} ${x.market.debt}`,
+        oraclePrice: `${n(x.price, x.feedDecimals, 2)} ${x.market.debt} per ${x.market.collateral.symbol}`,
+        oracleAgeSeconds: p.blockTime - x.priceUpdatedAt,
+        debt: `${n(x.debt, d, 2)} ${x.market.debt}`,
+        liquidationThreshold: Number(formatUnits(x.lt, 18)),
+        healthFactor: hf(x.hf),
+        protectedByPolicy: x.livePolicyId === 0n ? null : Number(x.livePolicyId),
+      };
+    }),
+    policies: p.policies.filter((x) => x.status === 'active' || x.status === 'paused').map((x) => {
+      const s = x.stable ?? 'USDC';
+      const d = net.tokens[s].decimals;
+      return {
+        id: Number(x.id), status: x.expired ? 'expired' : x.status, debtAsset: s,
+        trigger: hf(x.params.trigger), target: hf(x.params.target),
+        allocation: n(x.allocation, d, 2), maxPerRepayment: n(x.params.maxPerExecution, d, 2),
+        dailyLimit: n(x.params.dailyLimit, d, 2), dailyRemaining: n(x.remainingDaily, d, 2),
+        cooldownMinutes: Math.round(x.params.cooldown / 60), expires: new Date(x.params.expiry * 1000).toISOString(),
+        lastRepayment: x.lastExecutedAt ? new Date(x.lastExecutedAt * 1000).toISOString() : null,
+        keeperCheckNow: x.quote ? (x.quote.skip === 'None' ? `executable: would repay ${n(x.quote.amount, d, 2)} ${s}` : SKIP_TEXT[x.quote.skip]) : 'quote unavailable',
+      };
+    }),
+  };
+}
+
+const SYSTEM = `You are the Hedgora assistant. Hedgora protects crypto loans: the user deposits a stablecoin reserve (USDC or EURC) and signs a policy; when the position's health factor (HF) falls to the trigger, a registered keeper repays debt from the policy allocation toward the target HF, capped by every limit.
+
+Facts about Hedgora:
+- HF = collateralValue × liquidationThreshold / debt. HF below 1.00 means liquidatable.
+- Repayment = min(desired, debt, allocation, maxPerRepayment, dailyRemaining), where desired = debt − collateralValue × LT / target.
+- Same-asset repayment only: USDC debt is repaid from the USDC reserve, EURC debt from the EURC reserve. No currency swap.
+- The keeper cannot choose the amount or recipient. The owner can pause, edit, add or release funds, or revoke at any time.
+- Contracts run on Arc Testnet, are unaudited, and are not deployed on Arc Mainnet. Testnet markets are Hedgora's own mock market.
+
+Rules:
+- You are read-only. You cannot sign, send transactions, move funds or change settings. When the user wants an action, tell them which screen to use (Reserve, Positions, Protection) and that they will review and sign it in their wallet.
+- Use only the numbers in the ON-CHAIN SNAPSHOT. Never invent balances, prices, transactions or audit claims. If data is missing, say so.
+- Show the calculation when you compute something. Label scenarios ("if the price falls 20%") as hypothetical.
+- When drafting a policy, give trigger, target, max per repayment, daily limit, cooldown, expiry and allocation, and explain each briefly.
+- Prices can move faster than a keeper can act; protection reduces risk but does not guarantee against liquidation. This is not financial advice.
+- Reply in the user's language (Vietnamese if they write Vietnamese). Be concise. Use short paragraphs and lists.`;
+
+type Msg = { role: 'user' | 'assistant'; content: string };
+
+export async function POST(req: Request) {
+  const key = process.env.DEEPSEEK_API_KEY;
+  if (!key) return Response.json({ error: 'The assistant is not configured: DEEPSEEK_API_KEY is not set on the server.' }, { status: 503 });
+  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+  if (limited(ip)) return Response.json({ error: 'Too many requests. Wait a few minutes and try again.' }, { status: 429 });
+
+  let body: { network?: string; address?: string; share?: boolean; messages?: Msg[] };
+  try { body = await req.json(); } catch { return Response.json({ error: 'Invalid JSON' }, { status: 400 }); }
+  const msgs = (body.messages ?? []).filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-MAX_MESSAGES);
+  if (!msgs.length || msgs[msgs.length - 1].role !== 'user') return Response.json({ error: 'Send a user message.' }, { status: 400 });
+  if (msgs.some((m) => m.content.length > MAX_CHARS)) return Response.json({ error: `Messages are limited to ${MAX_CHARS} characters.` }, { status: 400 });
+
+  const netId: NetworkId = body.network === 'mainnet' ? 'mainnet' : 'testnet';
+  const net = NETWORKS[netId];
+  let context = 'ON-CHAIN SNAPSHOT: not shared. The user has not connected a wallet or chose not to share positions.';
+  if (body.share && body.address && isAddress(body.address)) {
+    if (!net.deployed) context = `ON-CHAIN SNAPSHOT: Hedgora is not deployed on ${net.label}, so there are no positions or policies to read.`;
+    else {
+      try { context = `ON-CHAIN SNAPSHOT (read by the server from the Hedgora contracts just now):\n${JSON.stringify(snapshot(netId, await readPortfolio(net, body.address as Address)))}`; }
+      catch (e: any) { context = `ON-CHAIN SNAPSHOT: the read failed (${e?.shortMessage || e?.message || 'RPC error'}). Do not guess the numbers.`; }
+    }
+  }
+
+  const upstream = await fetch(`${BASE}/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    body: JSON.stringify({ model: MODEL, stream: true, temperature: 0.3, max_tokens: 1200, messages: [{ role: 'system', content: `${SYSTEM}\n\n${context}` }, ...msgs] }),
+    signal: AbortSignal.timeout(90_000),
+  }).catch((e) => e as Error);
+  if (upstream instanceof Error) return Response.json({ error: `DeepSeek unreachable: ${upstream.message}` }, { status: 502 });
+  if (!upstream.ok || !upstream.body) {
+    const detail = await upstream.text().catch(() => '');
+    const msg = upstream.status === 401 ? 'DeepSeek rejected the API key.' : upstream.status === 402 ? 'The DeepSeek account has no balance left.' : upstream.status === 429 ? 'DeepSeek rate limit reached. Try again shortly.' : `DeepSeek error ${upstream.status}.`;
+    console.error('[assistant] upstream', upstream.status, detail.slice(0, 300));
+    return Response.json({ error: msg }, { status: 502 });
+  }
+
+  // Convert the SSE stream into plain text deltas for the browser.
+  const reader = upstream.body.getReader();
+  const dec = new TextDecoder();
+  const enc = new TextEncoder();
+  let buf = '';
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(ctrl) {
+      const { done, value } = await reader.read();
+      if (done) { ctrl.close(); return; }
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop() ?? '';
+      for (const line of lines) {
+        const t = line.trim();
+        if (!t.startsWith('data:')) continue;
+        const data = t.slice(5).trim();
+        if (data === '[DONE]') continue;
+        try {
+          const delta = JSON.parse(data)?.choices?.[0]?.delta?.content;
+          if (delta) ctrl.enqueue(enc.encode(delta));
+        } catch { /* keep-alive or partial line */ }
+      }
+    },
+    cancel() { reader.cancel().catch(() => {}); },
+  });
+  return new Response(stream, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+}

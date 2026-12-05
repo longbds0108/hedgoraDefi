@@ -90,8 +90,8 @@ const TILES: Tile[] = [
     ),
   },
   {
-    href: '/assistant', title: 'AI assistant', tag: 'Backend not connected', tone: 'pending',
-    text: 'Explains your risk and drafts policies. Read-only: it cannot sign.',
+    href: '/assistant', title: 'AI assistant', tag: 'DeepSeek · server key', tone: 'works',
+    text: 'Explains your on-chain risk and drafts policies. Read-only: it cannot sign. Needs the operator’s DeepSeek key.',
     preview: (
       <div className="tour-chat">
         <span className="tour-bubble">Explain my health factor</span>

@@ -5,8 +5,8 @@
   "compiler": "solc 0.8.28, optimizer 200 runs, evm cancun",
   "audited": false,
   "admin": "0xF9642B695D4DDf58599c953a791F94c2e96b6a57",
-  "keeper": "0xF9642B695D4DDf58599c953a791F94c2e96b6a57",
-  "keeperNote": "Temporary: the deployer. Replace with a dedicated keeper wallet.",
+  "keeper": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+  "keeperNote": "Dedicated keeper wallet since 2026-12-05. The deployer was removed as keeper. The keeper also owns both mock price feeds (testnet only) so it can refresh them.",
   "core": {
     "ReserveVault": "0x1fD0a4E126054C7dfeB3B53cAc9e1fe1F0bA1B16",
     "ProtectionManager": "0x9E9E5594e93EB5DF6B1055aD0dca43180Bd1dCe8",
@@ -102,6 +102,23 @@
     {
       "step": "keeper/keeper.mjs --once executed policy #2: repaid 9 EURC, HF 1.287 -> 1.600",
       "hash": "0x4335b382e34a5cbdad7603afee0d395bc728e2d01b29bcf2262a2d4eead73ad8"
+    },
+    {
+      "step": "setKeeper(0xeB54…0089, true)",
+      "hash": "0x3e552fc17cbb5a2c4da3d01b94af1bee96e1ab85b8846c2416fedd355a054aed"
+    },
+    {
+      "step": "setKeeper(deployer, false)",
+      "hash": "0x8a29b298f9dc088c0c9178845be38d60488ccf23168f23fa3db18c007f7f56c3"
+    },
+    {
+      "step": "MockFeedCirBtcUsd transferOwnership to keeper",
+      "hash": "0x14b54bbba2bc584116c6d3773d9d73d7e2a8b48f34c1585eb5471fc4133308b0"
+    },
+    {
+      "step": "MockFeedCirBtcEur transferOwnership to keeper",
+      "hash": "0x15879666439cb7e41e1c654c4f2218d5fc163ed6a7bb9c97d2eb26a8f3d548c8"
     }
-  ]
+  ],
+  "mockFeedOwner": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089"
 }

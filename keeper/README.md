@@ -38,6 +38,6 @@ The testnet market uses mock price feeds that go stale after `maxOracleAge` (1 h
 
 ## Operating notes
 
-- Use a dedicated keeper wallet that holds only gas money. The admin registers it with `setKeeper(address, true)` and removes the old one with `setKeeper(old, false)`. On the current testnet deployment the deployer is still the keeper.
+- Use a dedicated keeper wallet that holds only gas money. The admin registers it with `setKeeper(address, true)` and removes the old one with `setKeeper(old, false)`. On the current testnet deployment the keeper is `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`; it also owns both mock price feeds.
 - Run more than one keeper for redundancy. A second keeper's call simply reverts with `NotExecutable(Cooldown)` once the first has repaid.
 - The app cannot see whether a keeper is running, so it never shows the keeper as "running". Add your own uptime monitoring (process manager plus alerting on `round` logs) before relying on it.
