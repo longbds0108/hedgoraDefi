@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+
+/// @title ReserveVault
+/// @notice Holds each owner's stablecoin reserve, one ledger per token (USDC, EURC):
+///         free balance (withdrawable any time) + per-policy allocations (spendable only by a protection).
+/// @dev No admin can move funds. Supported tokens are fixed at construction. Funds leave only to their
+///      owner (withdraw) or to the single RepayExecutor bound once at deployment (spend).
+contract ReserveVault is ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
+    address public immutable deployer;
+    address public manager;
+    address public executor;
+
+    mapping(address token => bool) public supportedToken;
+    mapping(address owner => mapping(address token => uint256)) public freeBalance;
+    mapping(address owner => mapping(address token => uint256)) public allocatedBalance;
+    mapping(uint256 policyId => uint256) public allocation;
+
+    event Bound(address indexed manager, address indexed executor);
+    event Deposited(address indexed owner, address indexed token, uint256 amount);
+    event Withdrawn(address indexed owner, address indexed token, uint256 amount);
+    event Allocated(address indexed owner, address indexed token, uint256 indexed policyId, uint256 amount);
+    event Released(address indexed owner, address indexed token, uint256 indexed policyId, uint256 amount);
+    event Spent(address indexed owner, address indexed token, uint256 indexed policyId, uint256 amount);
+
+    error AlreadyBound();
+    error NotDeployer();
+    error NotManager();
+    error UnsupportedToken();
+    error ZeroAmount();
+    error InsufficientFree();
+    error InsufficientAllocation();
+    error ZeroAddress();
+
+    modifier onlyManager() {
+        if (msg.sender != manager) revert NotManager();
+        _;
+    }
+
+    constructor(address[] memory tokens) {
+        deployer = msg.sender;
+        for (uint256 i; i < tokens.length; ++i) {
+            if (tokens[i] == address(0)) revert ZeroAddress();
+            supportedToken[tokens[i]] = true;
+        }
+    }
+
+    /// @notice One-time wiring done by the deployer. Cannot be changed afterwards.
+    function bind(address manager_, address executor_) external {
+        if (msg.sender != deployer) revert NotDeployer();
+        if (manager != address(0)) revert AlreadyBound();
+        if (manager_ == address(0) || executor_ == address(0)) revert ZeroAddress();
+        manager = manager_;
+        executor = executor_;
+        emit Bound(manager_, executor_);
+    }
+
+    // ---------------- owner actions ----------------
+
+    function deposit(address token, uint256 amount) external nonReentrant {
+        if (!supportedToken[token]) revert UnsupportedToken();
+        if (amount == 0) revert ZeroAmount();
+        IERC20 t = IERC20(token);
+        uint256 before = t.balanceOf(address(this));
+        t.safeTransferFrom(msg.sender, address(this), amount);
+        uint256 received = t.balanceOf(address(this)) - before; // credit what actually arrived
+        freeBalance[msg.sender][token] += received;
+        emit Deposited(msg.sender, token, received);
+    }
+
+    function withdraw(address token, uint256 amount) external nonReentrant {
+        if (amount == 0) revert ZeroAmount();
+        uint256 free = freeBalance[msg.sender][token];
+        if (free < amount) revert InsufficientFree();
+        freeBalance[msg.sender][token] = free - amount;
+        IERC20(token).safeTransfer(msg.sender, amount);
+        emit Withdrawn(msg.sender, token, amount);
+    }
+
+    // ---------------- manager-only bookkeeping ----------------
+
+    function allocate(address owner, address token, uint256 policyId, uint256 amount) external onlyManager {
+        uint256 free = freeBalance[owner][token];
+        if (free < amount) revert InsufficientFree();
+        freeBalance[owner][token] = free - amount;
+        allocatedBalance[owner][token] += amount;
+        allocation[policyId] += amount;
+        emit Allocated(owner, token, policyId, amount);
+    }
+
+    function release(address owner, address token, uint256 policyId, uint256 amount) external onlyManager {
+        if (allocation[policyId] < amount) revert InsufficientAllocation();
+        allocation[policyId] -= amount;
+        allocatedBalance[owner][token] -= amount;
+        freeBalance[owner][token] += amount;
+        emit Released(owner, token, policyId, amount);
+    }
+
+    /// @notice Moves allocated funds to the bound RepayExecutor, never anywhere else.
+    function spend(address owner, address token, uint256 policyId, uint256 amount) external onlyManager nonReentrant {
+        if (allocation[policyId] < amount) revert InsufficientAllocation();
+        allocation[policyId] -= amount;
+        allocatedBalance[owner][token] -= amount;
+        IERC20(token).safeTransfer(executor, amount);
+        emit Spent(owner, token, policyId, amount);
+    }
+}

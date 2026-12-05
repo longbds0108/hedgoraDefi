@@ -1,0 +1,88 @@
+{
+  "network": "arc-testnet",
+  "chainId": 5042002,
+  "deployedAt": "2026-12-05T02:48:15.154Z",
+  "compiler": "solc 0.8.28, optimizer 200 runs, evm cancun",
+  "audited": false,
+  "admin": "0xF9642B695D4DDf58599c953a791F94c2e96b6a57",
+  "keeper": "0xF9642B695D4DDf58599c953a791F94c2e96b6a57",
+  "keeperNote": "Temporary: the deployer. Replace with a dedicated keeper wallet.",
+  "core": {
+    "ReserveVault": "0x1fD0a4E126054C7dfeB3B53cAc9e1fe1F0bA1B16",
+    "ProtectionManager": "0x9E9E5594e93EB5DF6B1055aD0dca43180Bd1dCe8",
+    "RepayExecutor": "0xdb553cb591edf3cb2b8646b70d87609e4bfba501"
+  },
+  "tokens": {
+    "USDC": "0x3600000000000000000000000000000000000000",
+    "EURC": "0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a"
+  },
+  "testnetMocks": {
+    "MockCirBTC": "0x6e87ae09173a0837c4882a0340436c19cccafba9",
+    "MockFeedCirBtcUsd": "0x2ef955273c4bd0466afe19c452126b1a4799a941",
+    "MockFeedCirBtcEur": "0x6dc75269fec4bef8e004432d8d69fee51097e58e",
+    "MockMarketUSDC": "0xa571e6a78f48edc93465eb90f8dfa2d5d9053d48",
+    "MockMarketEURC": "0x71f6368842178803ae7e784d003f9c6f988ceb31",
+    "AdapterUSDC": "0x31ea6248d59407fbdcbaccb6c9cafa978ac0e700",
+    "AdapterEURC": "0x7418ca1b42e4ea65afb35c03bf311704a24653d6"
+  },
+  "transactions": [
+    {
+      "step": "deploy executor",
+      "hash": "0x9b738c81f565bbea82ef4e184d5dcbf88ef0084ddfeef9d3a0ab5f15b9ed81df"
+    },
+    {
+      "step": "bindExecutor",
+      "hash": "0x6f79a3d26bf4faedf6ef934b026b8202fe3e5dfdd8551667ddf1d50c3fa2c12b"
+    },
+    {
+      "step": "vault.bind",
+      "hash": "0xa7d9d3cb7760ebeed102588470fbbf634aee58c2ffd167898fde396bb4423886"
+    },
+    {
+      "step": "deploy mbtc",
+      "hash": "0x40da9d6db602b526813080228f3d172241e8cfcfa73caed80c3c3f8cbe812cca"
+    },
+    {
+      "step": "deploy feedUsd",
+      "hash": "0xf6e560bdf5cfdfccd58d1bb9c8e62babdf7dcfe041a7da22d662b62a15e8c3ae"
+    },
+    {
+      "step": "deploy feedEur",
+      "hash": "0x0661dc0bdb7e74e2d60ff4e7f9317a653ebc3fe239a8db075ff0091ccd3d2bbb"
+    },
+    {
+      "step": "deploy marketUsd",
+      "hash": "0x56b428a63af25b2f63b8b31499ae3ad1da716a626285f48b4ee4394a3aaf1c2c"
+    },
+    {
+      "step": "deploy marketEur",
+      "hash": "0x14470844d65aefe0407006e3fa2121dded1d81674f16a0b417126e3e27131752"
+    },
+    {
+      "step": "deploy adapterUsd",
+      "hash": "0x87693dc2cad6f9531239b73f027ff03229f37a129c1e0d7079dad21675754f96"
+    },
+    {
+      "step": "deploy adapterEur",
+      "hash": "0x69dd281b399944ce8d1ee3fa2e89805e18b73f3b4914febc64e640176eb8909a"
+    },
+    {
+      "step": "setAdapter USDC",
+      "hash": "0x935fefddd506b4f253a2f3d0fc86135b1c135ac4a31d50bd265270ed3b6f8d2c"
+    },
+    {
+      "step": "setAdapter EURC",
+      "hash": "0x16ed71057542bd9ff555b65f6e23b6a1ed9b56bafe8cbfafc3567f16ce27fe9b"
+    },
+    {
+      "step": "setKeeper deployer (temporary)",
+      "hash": "0x88352e4dc2da54bd0d488752405582b083c13f4e01a7c843f25f5a66069747e0"
+    }
+  ],
+  "verification": {
+    "explorer": "https://explorer.testnet.arc.io",
+    "status": "all 10 contracts fully verified (exact match, Blockscout v12)",
+    "method": "standard JSON input, solc v0.8.28+commit.7893614a, optimizer 200, evm cancun, license MIT",
+    "verifiedAt": "2026-12-05"
+  }
+}

@@ -80,6 +80,7 @@ Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, 
 | `lib/derive.ts` | `viewPosition`, `policiesIn(asset, …)`, `reserveSummary` |
 | `lib/app-state.tsx` | Kết nối ví (EIP-1193), đọc dữ liệu live (gas, USDC, EURC tại một block cố định). Xoá cờ cũ `hedgora:demo` khỏi localStorage |
 | `lib/network.ts` | Mạng đang chọn (`useSelectedNetwork`, `setSelectedNetwork`, lưu ở localStorage `hedgora:network`, mặc định testnet). Mỗi mạng có poller block riêng chạy song song (`useNetworkStatus(id?)`), `publicClient(id)` |
+| `contracts/` (Foundry, ngoài `apps/web`) | `ReserveVault` (sổ free + allocation theo từng owner, từng token; không có quyền admin với tiền), `ProtectionManager` (policy, giới hạn, `quote(id)` giải thích lý do skip, `executeProtection` chỉ keeper), `RepayExecutor` (trả nợ nguyên tử, kiểm tra nợ giảm đúng), `ILendingAdapter`, mocks chỉ cho testnet. Thư viện cài bằng npm (`npm install`), không dùng submodule. Test: `forge test -vv`. Script `script/Deploy.s.sol` chỉ chạy trên chain 5042002. Chưa audit, chưa deploy |
 | `public/eco`, `public/tokens` | Logo lấy từ CoinGecko API, resize về 128px và lưu ngay trong repo. Riêng logo Arc được cắt từ ảnh chủ dự án gửi |
 
 ---
@@ -216,8 +217,10 @@ const { chromium } = require('playwright');
 ## 11. Việc tiếp theo (theo thứ tự ưu tiên)
 
 **A. Lõi sản phẩm (theo blueprint §5)**
-1. Contract Foundry: `ProtectionManager`, `ReserveVault` (sổ riêng cho từng token: USDC, EURC), `RepayExecutor`, `MockLendingAdapter`. Có test unit, fuzz và invariant: reserve luôn đủ tiền chi trả, cách ly giữa các owner, các giới hạn chi tiêu.
-2. Deploy lên Arc Testnet, điền biến env, thay các cổng "not deployed" bằng luồng simulate → sign → receipt thật.
+1. Contract Foundry: **đã viết và đã deploy lên Arc Testnet** (2026-12-05), địa chỉ trong `contracts/deployments/arc-testnet.json` và mặc định trong `TESTNET_CORE` (`lib/chain.ts`). Deploy bằng viem + solc-js 0.8.28 (máy chưa có Foundry), cùng thứ tự với `script/Deploy.s.sol`. Smoke test on-chain đạt (policy #1: HF 1.20 → trả 5 USDC → HF 1.60). `forge test` đạt 27/27 (unit, fuzz 512 runs, invariant 8,192 calls); coverage dòng: Vault 100%, Manager 94%, Executor 93%, nhánh còn thấp. Cả 10 hợp đồng đã verify source trên explorer.testnet.arc.io (exact match, gửi standard JSON input của solc-js; nếu deploy lại bằng forge thì dùng `forge verify-contract --verifier blockscout`).
+   - Admin, keeper tạm thời và owner của mock price feed đều là ví deployer `0xF9642B695D4DDf58599c953a791F94c2e96b6a57`. Private key của ví này đã bị dán vào chat, nên coi như đã lộ: chỉ dùng cho testnet. Trước khi lên Mainnet phải dùng ví mới hoặc multisig (`transferOwnership` → `acceptOwnership`).
+   - Chain Arc Testnet có `requestsHash` trong block (Prague), nên `evm_version = cancun` chạy được.
+2. Dựng luồng ghi trong app (deposit, tạo/sửa policy, revoke) theo simulate → sign → receipt; đọc vị thế, policy, reserve, sự kiện từ các hợp đồng đã deploy. Hiện nút Deposit/Create bị khoá có ghi lý do.
 3. Keeper có giới hạn quyền, và indexer sự kiện cho trang Activity.
 
 **B. Tính năng Arc/Circle chưa làm (chủ dự án đã được báo, chưa chọn mục nào)**

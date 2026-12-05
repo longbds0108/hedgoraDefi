@@ -45,7 +45,7 @@ export default function AssistantPage() {
 
         <aside className="card stack chat-context" aria-label="Position context">
           <div className="card-title">Context</div>
-          <p className="small muted">{source === 'live' ? `No Hedgora positions to share. Contracts are not deployed on ${net.label}.` : 'Connect a wallet to select a position as context.'}</p>
+          <p className="small muted">{source === 'live' ? (net.deployed ? 'No Hedgora positions to share yet.' : `No Hedgora positions to share. Contracts are not deployed on ${net.label}.`) : 'Connect a wallet to select a position as context.'}</p>
           <p className="tiny muted">Only data you authorise would be shared with the assistant: no keys, no signing rights.</p>
         </aside>
       </div>

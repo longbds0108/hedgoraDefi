@@ -59,7 +59,13 @@ const deployment = (pm?: string, rv?: string) => ({ protectionManager: (pm || ''
 
 const TESTNET_RPC = process.env.NEXT_PUBLIC_ARC_RPC_URL || 'https://rpc.testnet.arc.io';
 const MAINNET_RPC = process.env.NEXT_PUBLIC_ARC_MAINNET_RPC_URL || 'https://rpc.mainnet.arc.io';
-const testnetDeployment = deployment(process.env.NEXT_PUBLIC_PROTECTION_MANAGER, process.env.NEXT_PUBLIC_RESERVE_VAULT);
+/** Arc Testnet deployment, verified on-chain (contracts/deployments/arc-testnet.json). Unaudited. Env vars override. */
+export const TESTNET_CORE = {
+  protectionManager: '0x9E9E5594e93EB5DF6B1055aD0dca43180Bd1dCe8',
+  reserveVault: '0x1fD0a4E126054C7dfeB3B53cAc9e1fe1F0bA1B16',
+  repayExecutor: '0xdB553cb591eDF3cB2b8646B70d87609E4bFbA501',
+} as const;
+const testnetDeployment = deployment(process.env.NEXT_PUBLIC_PROTECTION_MANAGER || TESTNET_CORE.protectionManager, process.env.NEXT_PUBLIC_RESERVE_VAULT || TESTNET_CORE.reserveVault);
 const mainnetDeployment = deployment(process.env.NEXT_PUBLIC_MAINNET_PROTECTION_MANAGER, process.env.NEXT_PUBLIC_MAINNET_RESERVE_VAULT);
 
 export const NETWORKS: Record<NetworkId, ArcNetwork> = {

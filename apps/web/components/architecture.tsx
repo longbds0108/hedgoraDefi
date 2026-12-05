@@ -90,7 +90,7 @@ export function ArchitectureDiagram() {
         <h3>{node.label}</h3>
         <span className="small muted">{node.sub}</span>
         <p>{node.desc}</p>
-        <p className="tiny muted" style={{ marginTop: 'auto' }}>Proposed design · not deployed</p>
+        <p className="tiny muted" style={{ marginTop: 'auto' }}>Arc Testnet · unaudited · mock market</p>
       </div>
     </div>
   );

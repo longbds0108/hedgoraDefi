@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {Test} from "forge-std/Test.sol";
+import {BaseTest} from "./Base.t.sol";
+import {ReserveVault} from "../src/ReserveVault.sol";
+import {ProtectionManager} from "../src/ProtectionManager.sol";
+import {MockERC20} from "../src/mocks/MockERC20.sol";
+import {MockPriceFeed} from "../src/mocks/MockPriceFeed.sol";
+import {MockLendingMarket} from "../src/mocks/MockLendingMarket.sol";
+import {MockLendingAdapter} from "../src/mocks/MockLendingAdapter.sol";
+
+/// @dev Random sequences of owner, keeper and market actions on the USDC market.
+contract Handler is Test {
+    uint256 internal constant USD = 1e6;
+
+    ReserveVault public vault;
+    ProtectionManager public manager;
+    MockERC20 public usdc;
+    MockPriceFeed public feed;
+    MockLendingAdapter public adapter;
+    address public keeper;
+    address[] public actors;
+    uint256[] public policyIds;
+    uint256 public executions;
+
+    constructor(
+        ReserveVault vault_,
+        ProtectionManager manager_,
+        MockERC20 usdc_,
+        MockPriceFeed feed_,
+        MockLendingAdapter adapter_,
+        address keeper_,
+        address[] memory actors_
+    ) {
+        vault = vault_;
+        manager = manager_;
+        usdc = usdc_;
+        feed = feed_;
+        adapter = adapter_;
+        keeper = keeper_;
+        actors = actors_;
+    }
+
+    function actorCount() external view returns (uint256) {
+        return actors.length;
+    }
+
+    function policyCount() external view returns (uint256) {
+        return policyIds.length;
+    }
+
+    function _actor(uint256 seed) internal view returns (address) {
+        return actors[seed % actors.length];
+    }
+
+    function deposit(uint256 seed, uint256 amount) external {
+        address a = _actor(seed);
+        amount = bound(amount, 1, 5_000 * USD);
+        usdc.mint(a, amount);
+        vm.startPrank(a);
+        usdc.approve(address(vault), amount);
+        vault.deposit(address(usdc), amount);
+        vm.stopPrank();
+    }
+
+    function withdraw(uint256 seed, uint256 amount) external {
+        address a = _actor(seed);
+        uint256 free = vault.freeBalance(a, address(usdc));
+        if (free == 0) return;
+        vm.prank(a);
+        vault.withdraw(address(usdc), bound(amount, 1, free));
+    }
+
+    function createPolicy(uint256 seed, uint256 alloc, uint256 maxPer) external {
+        address a = _actor(seed);
+        bytes32 pos = adapter.positionIdOf(a);
+        if (manager.livePolicyOf(address(adapter), pos) != 0) return;
+        uint256 free = vault.freeBalance(a, address(usdc));
+        maxPer = bound(maxPer, 1 * USD, 2_000 * USD);
+        ProtectionManager.Params memory p = ProtectionManager.Params({
+            adapter: address(adapter),
+            positionId: pos,
+            trigger: 1.3e18,
+            target: 1.6e18,
+            maxPerExecution: maxPer,
+            dailyLimit: maxPer * 2,
+            cooldown: 0,
+            expiry: uint64(block.timestamp + 365 days)
+        });
+        vm.prank(a);
+        policyIds.push(manager.createPolicy(p, bound(alloc, 0, free)));
+    }
+
+    function revoke(uint256 seed) external {
+        if (policyIds.length == 0) return;
+        uint256 pid = policyIds[seed % policyIds.length];
+        ProtectionManager.Policy memory pol = manager.policy(pid);
+        if (pol.status != ProtectionManager.Status.Active && pol.status != ProtectionManager.Status.Paused) return;
+        vm.prank(pol.owner);
+        manager.revokePolicy(pid);
+    }
+
+    function setPrice(uint256 price) external {
+        feed.setPrice(int256(bound(price, 30_000e8, 120_000e8)));
+    }
+
+    function execute(uint256 seed) external {
+        if (policyIds.length == 0) return;
+        uint256 pid = policyIds[seed % policyIds.length];
+        if (manager.quote(pid).skip != ProtectionManager.Skip.None) return;
+        vm.prank(keeper);
+        manager.executeProtection(pid);
+        executions++;
+    }
+
+    function warp(uint256 secs) external {
+        vm.warp(block.timestamp + bound(secs, 1, 2 days));
+        (, int256 p,,,) = feed.latestRoundData();
+        feed.setPrice(p);
+    }
+}
+
+contract InvariantTest is BaseTest {
+    Handler internal handler;
+    address[] internal actors;
+
+    function setUp() public override {
+        super.setUp();
+        actors.push(alice);
+        actors.push(bob);
+        actors.push(makeAddr("carol"));
+        for (uint256 i; i < actors.length; ++i) {
+            _openPosition(actors[i], marketUsd, 0.1e8, (2_000 + i * 1_000) * USD);
+        }
+        handler = new Handler(vault, manager, usdc, feedUsd, adapterUsd, keeper, actors);
+        feedUsd.transferOwnership(address(handler));
+        targetContract(address(handler));
+    }
+
+    /// Tokens held by the vault always equal the sum of every owner's free + allocated balance.
+    function invariant_VaultIsFullyBacked() public view {
+        uint256 sum;
+        for (uint256 i; i < actors.length; ++i) {
+            sum += vault.freeBalance(actors[i], address(usdc)) + vault.allocatedBalance(actors[i], address(usdc));
+        }
+        assertEq(usdc.balanceOf(address(vault)), sum);
+    }
+
+    /// Per-policy allocations add up to the owners' allocated balances.
+    function invariant_AllocationsMatchLedger() public view {
+        uint256 policies;
+        for (uint256 i; i < handler.policyCount(); ++i) {
+            policies += vault.allocation(handler.policyIds(i));
+        }
+        uint256 ledger;
+        for (uint256 i; i < actors.length; ++i) {
+            ledger += vault.allocatedBalance(actors[i], address(usdc));
+        }
+        assertEq(policies, ledger);
+    }
+
+    /// The executor never keeps funds between calls.
+    function invariant_ExecutorHoldsNothing() public view {
+        assertEq(usdc.balanceOf(address(executor)), 0);
+    }
+}

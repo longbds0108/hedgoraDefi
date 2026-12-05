@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {Script, console2} from "forge-std/Script.sol";
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {ReserveVault} from "../src/ReserveVault.sol";
+import {RepayExecutor} from "../src/RepayExecutor.sol";
+import {ProtectionManager} from "../src/ProtectionManager.sol";
+import {MockERC20} from "../src/mocks/MockERC20.sol";
+import {MockPriceFeed} from "../src/mocks/MockPriceFeed.sol";
+import {MockLendingMarket} from "../src/mocks/MockLendingMarket.sol";
+import {MockLendingAdapter} from "../src/mocks/MockLendingAdapter.sol";
+
+/// @notice Arc Testnet deployment: core contracts on real testnet USDC/EURC, plus clearly labelled mocks
+///         (mock cirBTC collateral, owner-controlled price feeds, mock lending markets).
+/// Usage (Step 2):
+///   forge script script/Deploy.s.sol --rpc-url arc_testnet --account <keystore-name> --broadcast
+contract Deploy is Script {
+    uint256 internal constant ARC_TESTNET = 5042002;
+
+    function run() external {
+        require(block.chainid == ARC_TESTNET, "Arc Testnet only: mocks never go to mainnet");
+        address usdc = vm.envAddress("ARC_TESTNET_USDC");
+        address eurc = vm.envAddress("ARC_TESTNET_EURC");
+        address keeper = vm.envOr("KEEPER_ADDRESS", address(0));
+
+        vm.startBroadcast();
+        (, address deployer,) = vm.readCallers();
+
+        // ---- core ----
+        address[] memory tokens = new address[](2);
+        tokens[0] = usdc;
+        tokens[1] = eurc;
+        ReserveVault vault = new ReserveVault(tokens);
+        ProtectionManager manager = new ProtectionManager(vault, deployer, 1 hours);
+        RepayExecutor executor = new RepayExecutor(address(manager));
+        manager.bindExecutor(executor);
+        vault.bind(address(manager), address(executor));
+
+        // ---- testnet mocks ----
+        MockERC20 mbtc = new MockERC20("Mock cirBTC (testnet)", "mcirBTC", 8);
+        MockPriceFeed feedUsd = new MockPriceFeed(8, 80_000e8); // mock cirBTC/USD
+        MockPriceFeed feedEur = new MockPriceFeed(8, 74_000e8); // mock cirBTC/EUR
+        MockLendingMarket marketUsd = new MockLendingMarket(mbtc, IERC20Metadata(usdc), feedUsd, 0.8e18);
+        MockLendingMarket marketEur = new MockLendingMarket(mbtc, IERC20Metadata(eurc), feedEur, 0.8e18);
+        MockLendingAdapter adapterUsd = new MockLendingAdapter(marketUsd);
+        MockLendingAdapter adapterEur = new MockLendingAdapter(marketEur);
+        manager.setAdapter(address(adapterUsd), true);
+        manager.setAdapter(address(adapterEur), true);
+        if (keeper != address(0)) manager.setKeeper(keeper, true);
+
+        vm.stopBroadcast();
+
+        console2.log("== Hedgora core (put the first two in apps/web/.env.local) ==");
+        console2.log("NEXT_PUBLIC_PROTECTION_MANAGER", address(manager));
+        console2.log("NEXT_PUBLIC_RESERVE_VAULT     ", address(vault));
+        console2.log("RepayExecutor                 ", address(executor));
+        console2.log("== Testnet mocks ==");
+        console2.log("Mock cirBTC                   ", address(mbtc));
+        console2.log("Mock feed cirBTC/USD          ", address(feedUsd));
+        console2.log("Mock feed cirBTC/EUR          ", address(feedEur));
+        console2.log("Mock market USDC              ", address(marketUsd));
+        console2.log("Mock market EURC              ", address(marketEur));
+        console2.log("Adapter USDC                  ", address(adapterUsd));
+        console2.log("Adapter EURC                  ", address(adapterEur));
+        console2.log("Admin (move to a multisig before mainnet)", deployer);
+    }
+}

@@ -74,7 +74,9 @@ export function NetworkSwitch() {
       {open && (
         <div className="net-menu" role="menu" aria-label="Choose network">
           {NETWORK_IDS.map((n) => <NetworkOption key={n} id={n} active={n === id} onPick={() => { setSelectedNetwork(n); setOpen(false); }} />)}
-          <p className="net-menu-note">Hedgora contracts are not deployed on either network. Mainnet reads use real balances.</p>
+          <p className="net-menu-note">{NETWORKS.testnet.deployed && !NETWORKS.mainnet.deployed
+            ? 'Hedgora contracts run on Arc Testnet only (unaudited). Mainnet reads real balances only.'
+            : !NETWORKS.testnet.deployed && !NETWORKS.mainnet.deployed ? 'Hedgora contracts are not deployed on either network. Mainnet reads use real balances.' : 'Hedgora contracts are unaudited.'}</p>
         </div>
       )}
     </div>
