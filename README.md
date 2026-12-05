@@ -2,56 +2,91 @@
 
 > Your collateral falls. Your debt adjusts. Automatically.
 
-Loan protection on [Arc](https://docs.arc.io). You keep a USDC or EURC reserve and sign a policy with a trigger, a target and hard limits. When your loan's health factor falls to the trigger, anyone may call `executeProtection` (Hedgora runs a keeper; a policy can opt into keeper-only) and the contract repays part of the debt from that reserve. The contract enforces every limit, so the caller cannot choose the amount or the recipient. An optional, capped tip (at most 0.5 % of the repayment) pays whoever executes.
+**Read first: [JUDGE.md](JUDGE.md)**, a one-page summary with the contract addresses, explorer links, test counts and known limits.
+
+Loan protection on [Arc](https://docs.arc.io). You keep a USDC or EURC reserve and sign a policy with a trigger, a target and hard limits. When your loan's health factor (HF) falls to the trigger, anyone may execute the policy, and the contract repays part of the debt from your reserve. The contract enforces every limit: the caller cannot choose the amount, the recipient or the limits. An optional, capped tip (at most 0.5 % of the repayment) pays whoever executes.
 
 **Live (testnet): https://hedgora.vercel.app**
 
-**Status: working on Arc Testnet, unaudited, not on Arc Mainnet.** The v2 contracts are deployed and source-verified on Arc Testnet. The app reads and writes them and a keeper on Railway watches every policy. Execution is permissionless: a wallet with no role repaid [0.77 USDC on a Circle cirBTC position, HF 2.10 → 2.60, and earned a 0.0039 USDC tip](https://explorer.testnet.arc.io/tx/0x56d817e41d4f21f20bb8d87e111608ee3d2705fda3d50a337e5a4c6acb12a364). On testnet the main markets take Circle's testnet **cirBTC** as collateral. The lending market and price feeds are Hedgora mocks, because no lending protocol or fresh BTC feed exists on Arc Testnet ([docs/SOURCES.md](docs/SOURCES.md)). USDC from five other testnets can be brought in with **CCTP V2** on the Top up page ([recorded transfer](https://explorer.testnet.arc.io/tx/0xd4c9cee867d0cc763a3100fb4ef5aef5caad8b002bf5ff87d31c6e53c44dbde9)). Adapters for **Morpho Blue** and **Aave V4** and a **Stork** pull-oracle adapter are built and tested but not deployed: none of them has what it needs on Arc Testnet. Details: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md). Acceptance evidence and a two-minute demo script: [docs/TESTNET_EVIDENCE.md](docs/TESTNET_EVIDENCE.md).
+**Status: Arc Testnet only, unaudited, not on Arc Mainnet.** The v2 contracts are deployed and source-verified on Arc Testnet. The app reads and writes them. Collateral on the main test markets is Circle's testnet cirBTC; the lending market and the price feeds are Hedgora's own mocks, because Arc Testnet has no lending protocol and no fresh BTC feed ([docs/SOURCES.md](docs/SOURCES.md)).
 
-## Repository
+## Architecture
 
 ```
-apps/web/     Next.js 16 app: landing, docs and the app (ten screens, including CCTP top-up)
-contracts/    Foundry: ReserveVault, ProtectionManager, RepayExecutor, adapters (test market, Morpho Blue, Aave V4), Stork adapter
-keeper/       Node keeper: calls executeProtection when quote() allows it; optional Stork price updates
-docs/         implementation status, sources of every external address, testnet evidence
-HANDOFF.md    full handoff guide (Vietnamese): code map, decisions, traps, next steps
+ borrower wallet ── signs ──▶ ReserveVault        free + allocated balance per owner (USDC, EURC)
+        │                         ▲                 spends an allocation only for its own policy
+        │ policy: trigger, target, caps, tip,      │
+        │         keeperOnly (opt-in)              │
+        ▼                         │                │
+ ProtectionManager ── quote() ──▶ RepayExecutor ───┘
+   policy state, limits,          re-checks every condition, calls the adapter,
+   executeProtection(id)          verifies the debt fell, pays the tip
+                                        │
+                                        ▼
+                         lending adapter ──▶ lending market
+                         (Hedgora test market on testnet; Morpho Blue and Aave V4
+                          adapters are built but not deployed)
+
+ keeper (Hedgora's Railway script, or anyone):  reads quote() for every policy,
+ simulates, signs once, sends at most one transaction per policy per round
 ```
 
-## Run the app
+## Roles
+
+| Actor | Can | Cannot |
+|---|---|---|
+| Owner (borrower) | deposit and withdraw the free reserve; create, edit, pause, resume, revoke policies | spend another owner's reserve |
+| Executor (anyone) | call `executeProtection(id)` when the policy is executable; earn the tip | choose amount, recipient or limits |
+| Keeper (Hedgora's script, allowlisted on testnet) | calls `executeProtection` like any executor; for `keeperOnly` policies it is one of the few addresses allowed to | choose amount, recipient or limits |
+| Admin | allowlist keepers and adapters, set the maximum oracle age, pause and unpause | reach any reserve; change a policy's limits |
+
+Execution is permissionless by default: the contract accepts any caller unless the policy opted into `keeperOnly`. On the testnet deployment the Hedgora keeper wallet is allowlisted, so keeper-only policies work. The admin is an interim deployer wallet until the admin handover is run ([HANDOFF.md](HANDOFF.md), section 11).
+
+## What is proven where
+
+| Claim | Where it is proven | Evidence |
+|---|---|---|
+| v2 contracts deployed and source-verified | Arc Testnet | [contracts/deployments/arc-testnet.json](contracts/deployments/arc-testnet.json), explorer verification (14 contracts, full match) |
+| Permissionless execution with a tip | Arc Testnet, on chain | tx `0x56d817e41d4f21f20bb8d87e111608ee3d2705fda3d50a337e5a4c6acb12a364` ([TESTNET_EVIDENCE.md](docs/TESTNET_EVIDENCE.md)) |
+| Automatic repayment by the keeper | Arc Testnet, **v1 contracts only** | tx `0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1`. A keeper-executed v2 repayment is not recorded yet |
+| Circle CCTP V2 top-up to a reserve | Base Sepolia and Arc Testnet, on chain | burn `0x636c674ca54575db281b7ed9641d62888405a73d6828eb583bfb2882858f4547`, mint `0xd4c9cee867d0cc763a3100fb4ef5aef5caad8b002bf5ff87d31c6e53c44dbde9`. The transfer ran through the script; the browser flow on `/topup` was not run with a wallet |
+| Limits: caps, daily limit, cooldown, expiry, stale price, tip maths | local Foundry | 109 tests passed, 3 fork tests skipped without `FORK_TESTS` |
+| Stork signature check and adapter | local harness, and read-only fork of Arc Testnet | `test/StorkPrice.t.sol` (14) and `test/fork/ArcStorkFork.t.sol` (3) |
+| Morpho Blue and Aave V4 adapters | read-only fork of Ethereum mainnet | `test/fork/MorphoMainnetFork.t.sol` (1), `test/fork/AaveV4MainnetFork.t.sol` (2) |
+| Keeper: block subscription, polling fallback, multicall, same-bytes resend, alerts | local anvil | `keeper/test/e2e.mjs`, 21 checks |
+| App maths match the contract | local Node tests | `apps/web/tests/risk.test.ts`, 10 tests |
+| Execution latency p50 and p95 | **not measured yet** | the price-drop benchmark (`bench/`) has not been run on Arc Testnet |
+| Audit | **not done** | none |
+
+## Run it
 
 ```bash
 cd apps/web
-npm install
+npm ci
 npm run dev                                   # http://localhost:3000
 npx tsc --noEmit --incremental false -p .     # typecheck
+npm test                                      # simulator maths
 npm run build                                 # production build
-npm test                                      # simulator maths vs real testnet events
 ```
 
-With no configuration, the app uses the Arc Testnet deployment bundled in `lib/chain.ts`. The AI assistant needs `DEEPSEEK_API_KEY` in `apps/web/.env.local` (server-side only; see `.env.example`).
+With no configuration the app uses the Arc Testnet deployment bundled in `apps/web/lib/chain.ts`. The AI assistant needs `DEEPSEEK_API_KEY` in `apps/web/.env.local` (server-side only; see `.env.example`).
 
-## Try it on Arc Testnet
+### Try it on Arc Testnet
 
-1. Get testnet USDC and EURC from the [Circle faucet](https://faucet.circle.com). USDC also pays gas on Arc.
-2. Open the app and connect a wallet on Arc Testnet (chain 5042002). The **Get started** card on the dashboard walks through each step and ticks it from on-chain state:
-   get cirBTC from the Circle faucet (or mint the mcirBTC fallback) → lock it as collateral → borrow → fund a reserve in the same stablecoin → create a policy.
-   USDC on Ethereum, Base, Arbitrum or OP Sepolia or Avalanche Fuji can be moved to Arc on the **Top up** page (Circle CCTP V2).
-3. When the health factor reaches the trigger, the keeper (or anyone, or you with **Execute now**) executes the policy and the contract repays from its allocation. The repayment appears in Activity.
-   The owner of the mock price feeds can move the price in the **Testnet price lab** on Positions to trigger protection on demand.
+1. Get testnet USDC and EURC from the [Circle faucet](https://faucet.circle.com). USDC also pays gas on Arc. Get cirBTC from the same faucet for collateral.
+2. Connect a wallet on Arc Testnet (chain 5042002). The **Get started** card walks through the steps and ticks each one from on-chain state: get cirBTC (or mint the mcirBTC fallback) → lock it → borrow → fund a reserve in the same stablecoin → create a policy.
+3. USDC on Ethereum, Base, Arbitrum or OP Sepolia or Avalanche Fuji can be moved to Arc on **Top up** (Circle CCTP V2).
+4. When the HF reaches the trigger, the keeper or anyone (including you, with **Execute now**) executes the policy. The repayment appears in Activity.
 
 ## Contracts
 
 ```bash
 cd contracts
-npm install          # OpenZeppelin and forge-std via npm
+npm ci               # OpenZeppelin and forge-std via npm
 forge build
-forge test           # 109 tests: unit, exact boundaries, edge cases, fuzz, invariants, adapters, Stork
-FORK_TESTS=true forge test --match-path 'test/fork/*'   # 6 fork tests: Stork on Arc Testnet, Morpho Blue and Aave V4 on Ethereum
-forge coverage
+forge test           # 109 passed, 3 skipped (fork tests need FORK_TESTS=true)
+FORK_TESTS=true forge test --match-path 'test/fork/*'   # 6 fork tests (network needed)
 ```
-
-Addresses, transactions and verification status: [contracts/deployments/arc-testnet.json](contracts/deployments/arc-testnet.json).
 
 | Contract (v2) | Arc Testnet |
 |---|---|
@@ -59,21 +94,44 @@ Addresses, transactions and verification status: [contracts/deployments/arc-test
 | ReserveVault | `0x4b3260A73561f4c3DeC8aCF415E87fC3c49b999C` |
 | RepayExecutor | `0x18E337AeA088dc39984596b8fAE5F0AD1c1242B8` |
 
-The v1 contracts (`contracts/deployments/arc-testnet-v1.json`) are deprecated: their owner key was exposed, so the system was redeployed with a fresh deployer and ownership goes to a separate admin.
+The v1 contracts (`contracts/deployments/arc-testnet-v1.json`) are deprecated: their owner key was exposed, so the system was redeployed with a fresh deployer. Adapters, markets, feeds and every transaction are in `contracts/deployments/arc-testnet.json` and [docs/TESTNET_EVIDENCE.md](docs/TESTNET_EVIDENCE.md).
 
 ## Keeper
 
 ```bash
 cd keeper
-npm install
+npm ci
 npm run dry          # read-only report
-npm test             # 17 checks on a local anvil chain (needs Foundry)
+npm test             # 21 checks on a local anvil chain (needs Foundry)
+npm run bench:test   # summary generator checks on a fixture
 ```
 
-Configuration, the Dockerfile and cloud deployment steps are in [keeper/README.md](keeper/README.md).
+The keeper subscribes to new Arc blocks over WebSocket and falls back to polling (`INTERVAL_MS`, 1 s) if the subscription fails. Each round it reads every policy and its `quote()` in one Multicall3 snapshot, and sends at most one transaction per policy. Before sending it simulates, then signs once and re-sends the same bytes on transient RPC errors. Two keepers can run at once: the contract refuses the second execution during the cooldown. An optional webhook (`ALERT_WEBHOOK_URL`) receives round failures, low gas and stale prices.
+
+**The testnet keeper on Railway is still the previous build**: it polls every 15 s and has no alert webhook configured. The block-subscription build is in this repository and will run after it is redeployed. Configuration and the cloud steps are in [keeper/README.md](keeper/README.md).
+
+## Benchmark
+
+`bench/` contains the price-drop benchmark driver, an independent permissionless executor, and a summary generator that writes `summary.md` from `runs.csv` (no hand-entered numbers). It has **not been run on Arc Testnet yet**. It needs the feed-owner key and prepared policies; see [bench/README.md](bench/README.md).
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push to `main` and on pull requests: Foundry build and tests (1000 fuzz runs), the keeper anvil e2e, the bench summary test, the web typecheck, unit tests and production build. The CI badge is added only after the first green run on GitHub.
+
+## Known limits
+
+- Unaudited. Testnet only. Do not use with real funds.
+- Testnet markets and price feeds are Hedgora mocks. Arc Testnet has no fresh BTC oracle feed, so the feeds are owned by the keeper wallet and refreshed by it. This is labelled in the app.
+- Morpho Blue and Aave V4 adapters are not deployed (Morpho Blue is on Arc Mainnet only; Aave V4 is not on Arc). The Stork adapter is not deployed (no API key, and the on-chain BTCUSD value is 166.7 days old).
+- The testnet keeper runs the previous 15 s polling build until redeployed, with no alert webhook.
+- Execution latency has not been measured on Arc Testnet.
+- A tip can be smaller than the gas for a small repayment (observed: a 0.0039 USDC tip against a gas cost that was larger).
+- The admin is an interim deployer wallet until `script/handover.mjs` runs with the admin address.
+- Activity uses the explorer API and RPC, not a dedicated indexer.
+- Protection reduces debt when conditions are met. Prices can move faster than any keeper, so it does not guarantee against liquidation.
 
 ## Safety
 
-- Unaudited. Testnet only. Do not use with real funds.
-- Protection reduces debt when conditions are met; prices can move faster than a keeper. It does not guarantee against liquidation.
-- No sample data anywhere in the app: every balance, position and event is read from chain, and a failed read is shown as a failure.
+- Unaudited. Testnet only.
+- No sample data in the app: every balance, position and event is read from chain, and a failed read is shown as a failure.
+- No keys in the repository. Keys come from environment variables or a Foundry keystore.

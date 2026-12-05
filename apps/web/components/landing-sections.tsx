@@ -108,6 +108,7 @@ export function RiskStudy() {
           <span><i className="dashed" />Unprotected</span>
           <span>Illustrative</span>
         </figcaption>
+        <p className="tiny muted" style={{ marginTop: 10 }}>Illustrative policy: 0.1 cirBTC at $80,000, 4,000 USDC debt, LT 80%. Trigger 1.30, target 1.60, at most 1,000 USDC per run, allocation and daily limit 1,500 USDC. Price falls in 0.25 % steps; not a backtest.</p>
       </figure>
     </div>
   );
@@ -156,7 +157,7 @@ export function PolicyLab() {
       <div className="frame stack-lg" style={{ alignSelf: 'start' }}>
         <div className="row" style={{ gap: 14 }}>
           <span className="pair-icons"><TokenIcon symbol="cirBTC" size={34} /><TokenIcon symbol="USDC" size={34} /></span>
-          <span><b style={{ fontWeight: 500 }}>cirBTC / USDC</b><span className="tiny muted" style={{ display: 'block' }}>Example position · 0.1 BTC · 4,000 USDC debt</span></span>
+          <span><b style={{ fontWeight: 500 }}>cirBTC / USDC</b><span className="tiny muted" style={{ display: 'block' }}>Illustrative · 0.1 cirBTC · 4,000 USDC debt · LT 80% · example free reserve 2,500 USDC</span><span className="tiny muted" style={{ display: 'block' }}>Trigger price: {trigger.toFixed(2)} × 4,000 ÷ (0.1 × 0.8) = {Math.round(trigPrice).toLocaleString('en-US')} USD per cirBTC</span></span>
         </div>
         <div className="preview-grid">
           <div><span className="label">Trigger price</span><span className="ed-num">{fmtUsd(w(String(Math.round(trigPrice))))}</span></div>

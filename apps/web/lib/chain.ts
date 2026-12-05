@@ -148,9 +148,10 @@ export const notDeployedReason = (net: ArcNetwork) =>
 
 export type IntegrationStatus = 'live' | 'testnet' | 'planned' | 'unknown';
 export const ECOSYSTEM: { name: string; role: string; status: IntegrationStatus; note: string; logo: string; desc: string }[] = [
-  { name: 'Arc Network', role: 'Settlement network', status: 'live', note: 'Mainnet 5042 · Testnet 5042002 verified', logo: '/eco/arc.png', desc: 'USDC as gas, ~0.5 s blocks and deterministic finality.' },
-  { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: 'ABI & markets unverified', logo: '/eco/aave.png', desc: 'Loan, collateral and health factor data; repays debt.' },
-  { name: 'Chainlink', role: 'Oracle', status: 'unknown', note: 'Arc-listed · feeds unverified', logo: '/eco/chainlink.png', desc: 'Price data behind health factors and triggers.' },
+  { name: 'Arc Network', role: 'Settlement network', status: 'live', note: 'Testnet 5042002 read on chain · no mainnet deployment', logo: '/eco/arc.png', desc: 'USDC as gas. Blocks measured at about 0.5 s; finality per docs.arc.io.' },
+  { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: 'Adapter built, not deployed: no Arc deployment', logo: '/eco/aave.png', desc: 'Loan, collateral and health factor data; repays debt through an approved position manager.' },
+  { name: 'Chainlink', role: 'Oracle', status: 'unknown', note: 'Data Feeds on Arc Mainnet; no testnet feed found', logo: '/eco/chainlink.png', desc: 'Price data behind health factors and triggers, where a feed exists.' },
   { name: 'Circle USDC', role: 'Reserve & gas asset', status: 'live', note: 'Read on both networks', logo: '/eco/usdc.png', desc: 'USDC and EURC for debt, reserves and repayment.' },
-  { name: 'Morpho', role: 'Lending adapter', status: 'planned', note: 'Separate risk model', logo: '/eco/morpho.png', desc: 'Extends protection to more lending markets.' },
+  { name: 'Circle CCTP', role: 'USDC top-up', status: 'testnet', note: 'Top-up page · one transfer recorded on testnet', logo: '/eco/usdc.png', desc: 'Moves testnet USDC from five chains to Arc, then into the reserve.' },
+  { name: 'Morpho', role: 'Lending adapter', status: 'planned', note: 'Adapter built, not deployed: Arc Mainnet only', logo: '/eco/morpho.png', desc: 'Morpho Blue markets, with accrued debt and the oracle price.' },
 ];

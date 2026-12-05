@@ -356,6 +356,63 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
   ok(!k.lines.some((l) => JSON.stringify(l).includes('test-key')), '12b the Stork key never appears in the keeper log');
 }
 
+// 13. alert hook: a webhook receives low-gas and round-failure alerts; the URL never appears in the log
+{
+  const hooks = [];
+  const hookSrv = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    try { hooks.push(JSON.parse(body)); } catch { /* ignore */ }
+    res.writeHead(204); res.end();
+  });
+  await new Promise((r) => hookSrv.listen(PROXY_PORT + 3, r));
+  const hookUrl = `http://127.0.0.1:${PROXY_PORT + 3}/hook?token=secret-hook-token`;
+  let failing = false;
+  const proxy = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    if (failing) { res.writeHead(503); res.end('down'); return; }
+    try {
+      const r = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+      res.writeHead(r.status, { 'content-type': 'application/json' });
+      res.end(await r.text());
+    } catch { res.writeHead(502); res.end(); }
+  });
+  await new Promise((r) => proxy.listen(PROXY_PORT + 4, r));
+  const k = runKeeper([], {
+    key: KEYS[1], rpc: `http://127.0.0.1:${PROXY_PORT + 4}`, timeoutMs: 60_000,
+    envExtra: { ALERT_WEBHOOK_URL: hookUrl, ALERT_MIN_INTERVAL_MS: '0', MIN_GAS_USDC: '1000000000' },
+  });
+  for (let i = 0; i < 100 && !k.find('round').length; i++) await sleep(200);
+  for (let i = 0; i < 50 && !hooks.some((h) => h.type === 'low-gas'); i++) await sleep(200);
+  failing = true;
+  for (let i = 0; i < 100 && !hooks.some((h) => h.type === 'round-failure'); i++) await sleep(200);
+  k.child.kill('SIGTERM');
+  await k.done;
+  proxy.close(); hookSrv.close();
+  const low = hooks.find((h) => h.type === 'low-gas');
+  const fail = hooks.find((h) => h.type === 'round-failure');
+  ok(!!low && low.source === 'hedgora-keeper' && typeof low.gasUsdc === 'number' && low.minGasUsdc === 1000000000,
+    '13 alert hook: low gas balance posts a low-gas alert to the webhook', { type: low?.type, gasUsdc: low?.gasUsdc });
+  ok(!!fail && fail.source === 'hedgora-keeper' && fail.consecutiveFailures >= 1,
+    '13b alert hook: failing RPC posts a round-failure alert', { type: fail?.type, consecutiveFailures: fail?.consecutiveFailures });
+  ok(!k.lines.some((l) => JSON.stringify(l).includes('secret-hook-token')), '13c the webhook URL and its token never appear in the keeper log');
+}
+
+// 14. WebSocket block subscription: refused socket falls back to polling and rounds continue
+{
+  const k = runKeeper([], { key: KEYS[1], envExtra: { ARC_WS_URL: 'ws://127.0.0.1:1' } });
+  // anvil mines only when asked: mine a block every half second so polling sees new heights.
+  for (let i = 0; i < 100 && k.find('round').length < 2; i++) {
+    await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'anvil_mine', params: ['0x1'] }) });
+    await sleep(500);
+  }
+  k.child.kill('SIGTERM');
+  await k.done;
+  ok(k.find('WebSocket connection failed; switching to polling').length === 1 && k.find('round').length >= 2 && k.find('WebSocket block subscription unavailable; falling back to 1-second polling').length === 1,
+    '14 WebSocket refused: keeper switches to polling and keeps running rounds', { rounds: k.find('round').length });
+}
+
 console.log(failures ? `\n${failures} check(s) failed` : '\nall keeper checks passed');
 anvil.kill();
 process.exit(failures ? 1 : 0);

@@ -17,10 +17,10 @@ cp .env.example .env      # then set KEEPER_PRIVATE_KEY (this file is git-ignore
 
 npm run dry               # read-only report, no key needed
 npm run once              # one round, then exit (exit code 1 if an execution failed)
-npm start                 # loop every INTERVAL_MS
+npm start                 # subscribe to Arc blocks; 1 s polling fallback
 ```
 
-Logs are JSON lines: `round` (the skip reason for every policy), `executed` (tx, repaid amount, HF before and after), and warnings for failed executions or low gas.
+Logs are JSON lines: one `round` per new block (batch quote of every active policy), `executed` (tx, repaid amount, HF before and after), and alerts for failed rounds, low gas, and stale prices.
 
 ## Run 24/7 in the cloud
 
@@ -45,7 +45,7 @@ docker run -d --name hedgora-keeper --restart unless-stopped --env-file .env hed
 docker logs -f hedgora-keeper
 ```
 
-After it starts, check that a `round` line appears every `INTERVAL_MS`. In the app, the mock feed age on Positions should stay under 30 minutes.
+After it starts, check for `watching Arc new blocks over WebSocket` and `round` JSON lines. If WebSocket is unavailable, the keeper reports and uses 1 s polling. In the app, the mock feed age on Positions should stay under 30 minutes.
 
 ## Configuration
 
@@ -54,9 +54,13 @@ After it starts, check that a `round` line appears every `INTERVAL_MS`. In the a
 | `KEEPER_PRIVATE_KEY` | none | Key of the wallet that sends executions (any address; allowlisted only matters for keeperOnly policies). Not needed for `--dry-run`. |
 | `ARC_RPC_URL` | `https://rpc.testnet.arc.io` | RPC endpoint |
 | `PROTECTION_MANAGER` | testnet deployment | Manager address |
-| `INTERVAL_MS` | `15000` | Delay between rounds |
+| `ARC_WS_URL` | derived from `ARC_RPC_URL` | WebSocket endpoint for new-block subscriptions |
+| `INTERVAL_MS` | `1000` | Polling fallback interval; normal mode subscribes to blocks |
 | `MAX_TX_PER_ROUND` | `5` | Upper bound on transactions per round |
 | `MIN_GAS_USDC` | `0.5` | Warn when the keeper's USDC (gas) balance falls below this |
+| `ALERT_WEBHOOK_URL` | empty | Optional webhook receiving JSON alerts for round failures, low gas, and stale prices; never logged |
+| `ALERT_MIN_INTERVAL_MS` | `60000` | Per-alert-key webhook rate limit |
+| `HEALTH_STALE_MS` | `5000` | `/health` returns 503 if no successful block round is recent |
 | `REFRESH_MOCK_FEEDS` | empty | Testnet only, see below |
 | `STORK_API_KEY` | empty | Stork REST API key. With it, a policy skipped for `StalePrice` on a Stork-priced market is executed with `executeProtectionWithPrice`, pushing a fresh signed price in the same transaction. Secret: host settings only. |
 | `STORK_ADAPTERS` | empty | Comma list `adapter:ASSET` (e.g. `0x…:BTCUSD`) of lending adapters priced by Stork |
@@ -65,7 +69,7 @@ After it starts, check that a `round` line appears every `INTERVAL_MS`. In the a
 
 No Stork-priced market is deployed on Arc Testnet yet (no API key; see `docs/SOURCES.md`), so the Stork variables stay empty for now.
 | `RECEIPT_TIMEOUT_MS` | `60000` | How long to wait for a receipt before logging the execution as failed |
-| `HEALTH_PORT` | empty | Serve `GET /health` (JSON state; 503 when the last good round is older than 4 intervals) |
+| `HEALTH_PORT` | empty | Serve `GET /health` (includes latest block/source; 503 when stale or rounds fail) |
 | `KEEPER_ADDRESS` | empty | Dry-run only: report the gas balance of this address without a key |
 
 ### Mock price feeds (testnet)
@@ -99,7 +103,11 @@ so a restart needs no local state.
 `npm test` starts a local anvil chain (Foundry), deploys the contracts from `../contracts/out` (`forge build` first) and
 runs the keeper as a child process: dry-run, `--once`, cooldown, two keepers in one block, daily limit, an RPC outage with
 recovery, a restart, a non-allowlisted key skipping a keeperOnly policy, a lost send response, and a non-allowlisted
-executor earning the capped tip on an open policy, and a Stork price update fetched from a local stand-in for the Stork REST API and verified on chain. 17 checks.
+executor earning the capped tip on an open policy, a Stork price update fetched from a local stand-in for the Stork REST API and verified on chain, alert webhook delivery (low gas, round failure, URL never logged), and a refused WebSocket falling back to polling. 21 checks.
+
+## Price-drop benchmark
+
+See [`../bench/README.md`](../bench/README.md). It uses prepared, funded Arc Testnet policies and owner-controlled mock feeds. The driver writes receipt evidence to `bench/results/<date>/runs.csv`; `bench/summary.mjs` derives the Markdown summary. Keep the keeper active for the 30 automatic cases. For the 10 permissionless cases, stop every keeper first; the driver starts a separate executor for each case. Live runs require testnet keys and prepared policies; do not use production keys or real oracles.
 
 ## Operating notes
 

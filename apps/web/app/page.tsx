@@ -29,11 +29,11 @@ export default function Landing() {
             <div className="hero-stage">
               <div className="hero-copy-col">
                 <div>
-                  <span className="technical-label">Arc Mainnet · Testnet</span>
+                  <span className="technical-label">Arc Testnet · unaudited · not on Mainnet</span>
                   <h1 id="hero-title" className="editorial-heading" style={{ marginTop: 28 }}>
                     Intelligent Protection.<br /><span className="dim">Resilient Capital.</span>
                   </h1>
-                  <p className="hero-sub">Autonomous loan protection on Arc, powered by programmable risk policies and USDC or EURC reserves.</p>
+                  <p className="hero-sub">Loan protection on Arc. A USDC or EURC reserve repays part of a loan when its health factor reaches a trigger you set, within limits the contract enforces.</p>
                   <div className="hero-actions">
                     <Link href="/dashboard" className="luminous-button">Launch app</Link>
                     <a href="#system" className="text-link">How it works ↓</a>
@@ -61,11 +61,11 @@ export default function Landing() {
             <Index n="02" label="How it works" title="Monitor. Trigger. Repay." />
             <ProtectionFlow />
             <dl className="arc-facts" aria-label="Why Arc">
-              <div><dt>~0.5 s</dt><dd>Block time. A keeper can re-check the health factor every block, as fast as the oracle updates.</dd></div>
-              <div><dt>&lt; 1 s</dt><dd>Deterministic finality. A committed repayment cannot be reorganised away.</dd></div>
+              <div><dt>~0.5 s</dt><dd>Block time, measured on Arc Testnet: 400 blocks in 202 s (2026-12-06). The testnet keeper polls every 15 s today; see the status section.</dd></div>
+              <div><dt>&lt; 1 s</dt><dd>Finality, per docs.arc.io. The repayment is final once its block commits.</dd></div>
               <div><dt>USDC</dt><dd>Native gas. Fees are paid in dollars, not a volatile token.</dd></div>
             </dl>
-            <p className="tiny muted" style={{ marginTop: 14 }}>Network figures from <a className="link" href="https://docs.arc.io" target="_blank" rel="noreferrer">docs.arc.io</a>. On Arc Testnet, Hedgora’s keeper is a script run by the operator; its uptime is not monitored.</p>
+            <p className="tiny muted" style={{ marginTop: 14 }}>Network figures from <a className="link" href="https://docs.arc.io" target="_blank" rel="noreferrer">docs.arc.io</a>, block time measured on chain. Hedgora’s testnet keeper is a script run by the operator on Railway; anyone else can execute a policy too, so the keeper is not a single point of failure.</p>
             <Link href="/docs#architecture" className="text-link" style={{ marginTop: 40, display: 'inline-block' }}>Full architecture →</Link>
           </div>
         </section>
@@ -103,7 +103,7 @@ export default function Landing() {
         {/* ---------- 05 THE APP ---------- */}
         <section className="ed-section technical-canvas" id="app">
           <div className="landing-container">
-            <Index n="05" label="The app" title="Nine screens. One loan, fully watched." />
+            <Index n="05" label="The app" title="Ten screens. One loan, fully watched." />
             <AppTour />
           </div>
         </section>
@@ -130,13 +130,14 @@ export default function Landing() {
             <div className="evidence-log" aria-label="Example event log">
               <div><span>ProtectionExecuted</span> repaid 1,000 USDC · example record, not on-chain</div>
             </div>
+            <p className="tiny muted" style={{ marginTop: 14 }}>Illustrative, not on-chain data. 0.1 cirBTC at $60,000 is $6,000 of collateral; × LT 80% ÷ debt 4,000 USDC = HF 1.20. After repaying 1,000 USDC the debt is 3,000 and HF = 6,000 × 0.8 ÷ 3,000 = 1.60. The repayment size is capped by the policy limits.</p>
           </div>
         </section>
 
         {/* ---------- 07 THE SECURITY ---------- */}
         <section className="ed-section technical-canvas" id="security">
           <div className="landing-container">
-            <Index n="07" label="The security" title="Bounded by design." lead="Four roles. Each one can do exactly one job." />
+            <Index n="07" label="The security" title="Bounded by design." lead="Four roles. Each one can do only what the contract allows." />
             <SecurityActors />
           </div>
         </section>

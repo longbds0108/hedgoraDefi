@@ -11,7 +11,10 @@
     "start": "node --env-file-if-exists=.env keeper.mjs",
     "once": "node --env-file-if-exists=.env keeper.mjs --once",
     "dry": "node --env-file-if-exists=.env keeper.mjs --dry-run",
-    "test": "node test/e2e.mjs"
+    "test": "node test/e2e.mjs",
+    "bench": "node --env-file-if-exists=.env ../bench/price-drop.mjs",
+    "bench:summary": "node ../bench/summary.mjs",
+    "bench:test": "node ../bench/test/summary.test.mjs"
   },
   "dependencies": {
     "viem": "2.58.10"

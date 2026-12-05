@@ -96,7 +96,7 @@ Fork tests are opt-in (`FORK_TESTS=true`); last run 6/6 passed.
 |---|---|
 | Foundry (`forge test`) | 109 passed, 3 skipped (fork tests without `FORK_TESTS`), 0 failed |
 | Foundry fork tests (`FORK_TESTS=true`) | 6 passed |
-| Keeper (`node test/e2e.mjs`, anvil) | 17 / 17 passed |
+| Keeper (`node test/e2e.mjs`, anvil) | 21 / 21 passed (2026-12-05, after the alert and WebSocket checks were added) |
 | Web (`npm test`) | 10 / 10 passed |
 
 # v1 deployment (deprecated), 2026-12-05

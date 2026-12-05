@@ -37,29 +37,29 @@ function NetRow({ id }: { id: 'testnet' | 'mainnet' }) {
     <div className="tour-net">
       <span className={`status-dot ${st.state === 'online' ? 'is-monitoring' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />
       <span>{n.label}</span>
-      <span className="tour-mono">{st.state === 'online' ? `#${fmtBlock(st.block)}` : st.state === 'offline' ? 'offline' : '…'}</span>
+      <span className="tour-mono">{st.state === 'online' ? `block #${fmtBlock(st.block)}` : st.state === 'offline' ? 'RPC unreachable' : ''}</span>
     </div>
   );
 }
 
 type Tag = 'live' | 'works' | 'pending';
 type Tile = { href: string; title: string; text: string; preview: ReactNode; tag: string; tone: Tag };
-const NEEDS = 'Needs deployment';
+const LIVE = 'Live on Arc Testnet';
 
 const TILES: Tile[] = [
   {
-    href: '/dashboard', title: 'Dashboard', tag: NEEDS, tone: 'pending',
+    href: '/dashboard', title: 'Dashboard', tag: LIVE, tone: 'live',
     text: 'Every loan, its health factor and your reserve on one screen.',
     preview: (
       <div className="tour-kpis is-empty">
-        {['Collateral', 'Worst HF', 'Protected'].map((l) => <div key={l}><span className="label">{l}</span><i className="tour-skel" /></div>)}
+        {['Collateral', 'Lowest HF', 'Policies'].map((l) => <div key={l}><span className="label">{l}</span><i className="tour-skel" /></div>)}
         <span className="tour-empty-note">Filled from your wallet and Hedgora contracts. No sample numbers.</span>
       </div>
     ),
   },
   {
-    href: '/positions', title: 'Positions & markets', tag: NEEDS, tone: 'pending',
-    text: 'Health factor, LTV and liquidation price for each position, ranked by risk.',
+    href: '/positions', title: 'Positions & markets', tag: LIVE, tone: 'live',
+    text: 'Collateral, debt, health factor and oracle price for each position, with its liquidation threshold.',
     preview: (
       <ul className="tour-rows">
         {([['safe', 'Safe', 'well above trigger'], ['watch', 'Watch', 'approaching trigger'], ['risk', 'At trigger', 'keeper may repay'], ['critical', 'Critical', 'near HF 1.00']] as const).map(([t, l, d]) => (
@@ -79,24 +79,24 @@ const TILES: Tile[] = [
     ),
   },
   {
-    href: '/activity', title: 'Activity', tag: NEEDS, tone: 'pending',
-    text: 'Every execution, skip and failure as a readable record.',
+    href: '/activity', title: 'Activity', tag: LIVE, tone: 'live',
+    text: 'Deposits, policy changes and every repayment, read from on-chain events.',
     preview: (
       <ol className="tour-log">
+        <li><span>policy</span>Policy created<em>tx on explorer</em></li>
+        <li><span>deposit</span>Reserve deposit<em>tx on explorer</em></li>
         <li><span>exec</span>Protection executed<em>tx on explorer</em></li>
-        <li><span>skip</span>Keeper check, above trigger<em>no tx</em></li>
-        <li><span className="t-danger">fail</span>Reverted, stale price<em>receipt</em></li>
       </ol>
     ),
   },
   {
     href: '/assistant', title: 'AI assistant', tag: 'DeepSeek · server key', tone: 'works',
-    text: 'Explains your on-chain risk and drafts policies. Read-only: it cannot sign. Needs the operator’s DeepSeek key.',
+    text: 'Explains your on-chain risk and drafts policies. Read-only: it cannot sign.',
     preview: (
       <div className="tour-chat">
         <span className="tour-bubble">Explain my health factor</span>
         <span className="tour-bubble">Draft a protection policy</span>
-        <span className="tour-chat-note"><ISpark size={14} />Answers appear only once a model service is connected.</span>
+        <span className="tour-chat-note"><ISpark size={14} />Answers come from a server-side model key, never from your wallet.</span>
       </div>
     ),
   },
@@ -124,7 +124,7 @@ export function AppTour() {
         ))}
       </div>
       <div className="tour-foot">
-        <p>Screens fill with real on-chain data once a wallet is connected and contracts are deployed. Until then they say so, with no sample numbers.</p>
+        <p>Screens fill with real on-chain data once a wallet is connected on Arc Testnet. Without one they say what to connect, with no sample numbers.</p>
         <Link href="/simulator" className="text-link">Open the simulator →</Link>
       </div>
     </>
@@ -134,8 +134,8 @@ export function AppTour() {
 /* ---------- Security: who can do what ---------- */
 const ACTORS: { icon: ReactNode; who: string; can: string; cannot: string }[] = [
   { icon: <IWallet size={22} />, who: 'You, the owner', can: 'Deposit, withdraw free balance, create, edit, pause and revoke policies.', cannot: 'Spend another owner’s reserve.' },
-  { icon: <IBolt size={22} />, who: 'Any executor', can: 'Call executeProtection when your health factor reaches the trigger, and earn the tip you set (if any).', cannot: 'Choose the amount, the recipient or any limit.' },
-  { icon: <ILock size={22} />, who: 'The admin', can: 'Allowlist lending adapters and pause the system in an emergency.', cannot: 'Reach any user reserve.' },
+  { icon: <IBolt size={22} />, who: 'Any executor', can: 'Call executeProtection once the health factor is at or below the trigger, and earn the policy’s tip, if set. A policy can restrict this to allowlisted keepers.', cannot: 'Choose the amount, the recipient or any limit.' },
+  { icon: <ILock size={22} />, who: 'The admin', can: 'Allowlist lending adapters and keepers, set the maximum oracle age, and pause or unpause the system.', cannot: 'Reach any user reserve or change a policy’s limits.' },
   { icon: <ISpark size={22} />, who: 'The assistant', can: 'Read the context you share and draft a policy for you to review.', cannot: 'Hold keys, sign or raise a limit.' },
 ];
 
@@ -159,8 +159,8 @@ export function SecurityActors() {
 
 /* ---------- Build status ---------- */
 const STATUS_COLS: { state: 'built' | 'next' | 'planned'; title: string; items: string[] }[] = [
-  { state: 'built', title: 'Built', items: ['Contracts on Arc Testnet (unaudited, source-verified)', 'Permissionless execution with an optional capped tip', 'Test markets with Circle testnet cirBTC collateral', 'CCTP V2 top-up from five testnets', 'Keeper on a dedicated wallet'] },
-  { state: 'next', title: 'Next', items: ['A fresh price feed on Arc (Stork adapter is built)', 'Morpho Blue and Aave V4 adapters are built and fork-tested: deploy where those protocols are live', 'Independent audit before any mainnet deploy'] },
+  { state: 'built', title: 'Built', items: ['Contracts on Arc Testnet, v2 (unaudited, all 14 source-verified)', 'Permissionless execution with an optional capped tip (≤ 0.5 %)', 'Test markets with Circle testnet cirBTC collateral; mcirBTC fallback', 'CCTP V2 top-up page: five source testnets, one transfer recorded', 'Testnet keeper on a dedicated wallet, polling every 15 s'] },
+  { state: 'next', title: 'Next', items: ['Block-subscription keeper and alert webhook: built and tested, not yet deployed', 'Price-drop benchmark on Arc Testnet (30 automatic and 10 fallback runs): not run yet', 'A fresh price feed on Arc (Stork adapter is built; needs an API key)', 'Morpho Blue and Aave V4 adapters: built, fork-tested, not deployed', 'Independent audit before any mainnet deploy'] },
   { state: 'planned', title: 'Planned · unverified', items: ['Circle Borrow (cirBTC) as a real market', 'Permit2 approvals', 'Gateway deposits'] },
 ];
 

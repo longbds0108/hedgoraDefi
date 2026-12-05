@@ -32,7 +32,7 @@ export function NetworkStatus({ variant = 'pill' }: { variant?: 'pill' | 'inline
   const n = NETWORKS[id];
   const net = useNetworkStatus(id);
   const tone = net.state === 'online' ? '' : net.state === 'offline' ? 'is-danger' : 'is-idle';
-  const text = net.state === 'online' ? `#${fmtBlock(net.block)}` : net.state === 'offline' ? 'RPC unreachable' : 'checking…';
+  const text = net.state === 'online' ? `#${fmtBlock(net.block)}` : net.state === 'offline' ? 'RPC unreachable' : '';
   return (
     <span className={variant === 'pill' ? 'net-status' : 'net-inline'} title={net.latency !== null ? `${n.label} RPC · ${net.latency} ms` : `${n.label} RPC`}>
       <span className={`status-dot ${tone} ${net.state === 'online' ? 'is-monitoring' : ''}`} />
@@ -49,7 +49,7 @@ function NetworkOption({ id, active, onPick }: { id: NetworkId; active: boolean;
     <button role="menuitemradio" aria-checked={active} className="net-option" onClick={onPick}>
       <span className={`status-dot ${st.state === 'online' ? 'is-monitoring' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />
       <span className="net-option-name">{n.label}<span className="muted">Chain {n.chainId}{n.realFunds ? ' · real funds' : ' · test funds'}</span></span>
-      <span className="net-option-block">{st.state === 'online' ? `#${fmtBlock(st.block)}` : st.state === 'offline' ? 'offline' : '…'}</span>
+      <span className="net-option-block">{st.state === 'online' ? `#${fmtBlock(st.block)}` : st.state === 'offline' ? 'offline' : ''}</span>
     </button>
   );
 }
@@ -226,7 +226,7 @@ function EcoCards({ live }: { live: string }) {
 export function HeroStrip() {
   const sel = useSelectedNetwork();
   const net = useNetworkStatus(sel);
-  const live = `${NETWORKS[sel].short} block ${net.state === 'online' ? fmtBlock(net.block) : net.state === 'offline' ? 'unreachable' : '…'}`;
+  const live = net.state === 'online' ? `${NETWORKS[sel].short} block ${fmtBlock(net.block)}` : net.state === 'offline' ? `${NETWORKS[sel].short} RPC unreachable` : NETWORKS[sel].short;
   return (
     <div className="hero-strip" role="region" aria-label="Ecosystem and integration status">
       <div className="strip-track" style={{ ['--copies' as string]: STRIP_COPIES }}>
@@ -245,7 +245,7 @@ export function SiteFooter() {
         <div className="footer-grid">
           <div className="stack">
             <BrandMark />
-            <p style={{ maxWidth: 320 }}>Autonomous loan protection, powered by programmable risk policies and USDC or EURC reserves on Arc.</p>
+            <p style={{ maxWidth: 320 }}>Loan protection on Arc: programmable risk policies and USDC or EURC reserves. Arc Testnet, unaudited.</p>
           </div>
           <div><h4>System</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/#app">The app</Link></li><li><Link href="/#status">Status</Link></li><li><Link href="/docs#architecture">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
           <div><h4>Application</h4><ul><li><Link href="/dashboard">Dashboard</Link></li><li><Link href="/protection">Protection</Link></li><li><Link href="/reserve">Reserve</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>

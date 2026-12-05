@@ -18,7 +18,7 @@
  */
 import { createServer } from 'node:http';
 import {
-  createPublicClient, createWalletClient, decodeErrorResult, defineChain, encodeFunctionData, formatUnits, http,
+  createPublicClient, createWalletClient, decodeErrorResult, defineChain, encodeFunctionData, formatUnits, http, webSocket,
   keccak256, parseAbi, parseEventLogs,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -31,12 +31,16 @@ const DRY = args.has('--dry-run');
 const env = (k, d) => (process.env[k] ?? '').trim() || d;
 const RPC = env('ARC_RPC_URL', 'https://rpc.testnet.arc.io');
 const MANAGER = env('PROTECTION_MANAGER', '0x856577feD956Add245664498053CAE2E607CAB7D');
-const INTERVAL_MS = Number(env('INTERVAL_MS', '15000'));
+const INTERVAL_MS = Number(env('INTERVAL_MS', '1000')); // fallback polling only; normal mode follows new blocks
 const MAX_TX_PER_ROUND = Number(env('MAX_TX_PER_ROUND', '5'));
 const MIN_GAS_USDC = Number(env('MIN_GAS_USDC', '0.5'));
 const RECEIPT_TIMEOUT_MS = Number(env('RECEIPT_TIMEOUT_MS', '60000'));
 // Optional: serve GET /health with the last successful round (503 once it is older than 4 intervals).
 const HEALTH_PORT = Number(env('HEALTH_PORT', '0'));
+const HEALTH_STALE_MS = Number(env('HEALTH_STALE_MS', '5000'));
+const ALERT_WEBHOOK_URL = env('ALERT_WEBHOOK_URL', '');
+const ALERT_MIN_INTERVAL_MS = Number(env('ALERT_MIN_INTERVAL_MS', '60000'));
+const WS_RPC = env('ARC_WS_URL', RPC.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:'));
 // Testnet only: mock feeds whose owner is this keeper get their current price re-posted before it goes stale.
 // This never changes a price. Real oracles are never written to; this path is off unless the list is set.
 const MOCK_FEEDS = env('REFRESH_MOCK_FEEDS', '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -101,7 +105,7 @@ function revertOf(e) {
   return null;
 }
 
-const pub = createPublicClient({ transport: http(RPC, { timeout: 15_000, retryCount: 3 }) });
+let pub = createPublicClient({ transport: http(RPC, { timeout: 15_000, retryCount: 3 }) });
 let chainId;
 for (let i = 0; ; i++) {
   try { chainId = await pub.getChainId(); break; }
@@ -112,7 +116,12 @@ for (let i = 0; ; i++) {
     await sleep(Math.min(30_000, 2_000 * (i + 1)));
   }
 }
-const chain = defineChain({ id: chainId, name: `Arc ${chainId}`, nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
+const chain = defineChain({
+  id: chainId, name: `Arc ${chainId}`, nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 },
+  rpcUrls: { default: { http: [RPC], webSocket: [WS_RPC] } },
+  contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
+});
+pub = createPublicClient({ chain, transport: http(RPC, { timeout: 15_000, retryCount: 3 }) });
 
 if (chainId !== TESTNET_ID && env('ALLOW_NON_TESTNET', '') !== 'yes') {
   log('error', 'Refusing to run: Hedgora is only deployed (unaudited) on Arc Testnet. Set ALLOW_NON_TESTNET=yes only for an audited deployment.', { chainId });
@@ -230,12 +239,28 @@ async function meta(token) {
 }
 const amt = (x, m) => `${formatUnits(x, m.decimals)} ${m.symbol}`;
 
-const state = { lastSuccessAt: null, lastRoundAt: null, consecutiveFailures: 0, rounds: 0, executions: 0, lastError: null, lastGasUsdc: null, tipsEarned: {} };
+const state = { lastSuccessAt: null, lastRoundAt: null, lastBlock: null, blockSource: null, consecutiveFailures: 0, rounds: 0, executions: 0, lastError: null, lastGasUsdc: null, tipsEarned: {} };
 const tipsRaw = {}; // per symbol, base units, since this process started
+const activeAlerts = new Map();
+const alertLastSent = new Map();
+async function alert(type, key, details = {}) {
+  if (!ALERT_WEBHOOK_URL) return;
+  const id = `${type}:${key}`;
+  const now = Date.now();
+  if ((alertLastSent.get(id) ?? 0) + ALERT_MIN_INTERVAL_MS > now) return;
+  alertLastSent.set(id, now);
+  const payload = { source: 'hedgora-keeper', type, key, at: new Date(now).toISOString(), chainId, manager: MANAGER, keeper: keeperAddress, ...details };
+  try {
+    const response = await fetch(ALERT_WEBHOOK_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(5000) });
+    if (!response.ok) log('warn', 'alert webhook returned non-2xx', { type, status: response.status });
+  } catch (e) { log('warn', 'alert webhook delivery failed', { type, error: errText(e) }); }
+}
+function clearAlert(type, key) { activeAlerts.delete(`${type}:${key}`); }
+function triggerAlert(type, key, details) { activeAlerts.set(`${type}:${key}`, true); void alert(type, key, details); }
 
-async function round() {
+async function round(blockNumber) {
   const t0 = Date.now();
-  const blk = await pub.getBlock();
+  const blk = blockNumber === undefined ? await pub.getBlock() : await pub.getBlock({ blockNumber });
   const now = Number(blk.timestamp);
   const [next, paused, maxAge] = await Promise.all([
     pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'nextPolicyId', blockNumber: blk.number }),
@@ -245,13 +270,43 @@ async function round() {
   const feeds = MOCK_FEEDS.length ? await refreshFeeds(maxAge, now) : [];
 
   const ids = []; for (let i = 1n; i < next; i++) ids.push(i);
-  const head = await pub.getBlock();
-  const quotes = await Promise.all(ids.map(async (id) => {
+  const head = blockNumber === undefined ? await pub.getBlock() : blk;
+  // Read policy status together, then quote every active policy in a single Multicall3 snapshot.
+  let policyRows = [];
+  if (ids.length) {
     try {
-      const q = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'quote', args: [id], blockNumber: head.number });
-      return { id, q, skip: SKIP[q.skip] ?? `Unknown${q.skip}` };
-    } catch (e) { return { id, error: errText(e) }; }
-  }));
+      policyRows = await pub.multicall({ contracts: ids.map((id) => ({ address: MANAGER, abi: pmAbi, functionName: 'policy', args: [id] })), allowFailure: true, blockNumber: head.number });
+      if (policyRows.some((row) => row.status === 'failure' && /aggregate3.*no data|contract function.*no data/i.test(errText(row.error)))) throw new Error('Multicall3 has no code at the configured address');
+    } catch (e) {
+      log('warn', 'Multicall3 unavailable; using per-policy reads for this round', { error: errText(e) });
+      policyRows = await Promise.all(ids.map(async (id) => {
+        try { return { status: 'success', result: await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'policy', args: [id], blockNumber: head.number }) }; }
+        catch (error) { return { status: 'failure', error }; }
+      }));
+    }
+  }
+  const active = ids.filter((_, i) => policyRows[i]?.status === 'success' && policyRows[i].result.status === 1);
+  let quoteRows = [];
+  if (active.length) {
+    try {
+      quoteRows = await pub.multicall({ contracts: active.map((id) => ({ address: MANAGER, abi: pmAbi, functionName: 'quote', args: [id] })), allowFailure: true, blockNumber: head.number });
+      if (quoteRows.some((row) => row.status === 'failure' && /aggregate3.*no data|contract function.*no data/i.test(errText(row.error)))) throw new Error('Multicall3 has no code at the configured address');
+    } catch (e) {
+      log('warn', 'Multicall3 unavailable for quotes; using per-policy reads for this round', { error: errText(e) });
+      quoteRows = await Promise.all(active.map(async (id) => {
+        try { return { status: 'success', result: await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'quote', args: [id], blockNumber: head.number }) }; }
+        catch (error) { return { status: 'failure', error }; }
+      }));
+    }
+  }
+  const quotes = ids.map((id, i) => {
+    const pr = policyRows[i];
+    if (pr?.status === 'failure') return { id, error: errText(pr.error) };
+    if (pr?.result?.status !== 1) return { id, q: { skip: 1, hf: 0n, debt: 0n, desired: 0n, amount: 0n, tip: 0n }, skip: 'NotActive' };
+    const j = active.indexOf(id), qr = quoteRows[j];
+    if (qr?.status !== 'success') return { id, error: qr?.status === 'failure' ? errText(qr.error) : 'multicall quote missing' };
+    return { id, q: qr.result, skip: SKIP[qr.result.skip] ?? `Unknown${qr.result.skip}` };
+  });
 
   const skips = {};
   const watch = []; // live policies: id, reason, hf, price age
@@ -269,6 +324,8 @@ async function round() {
     } catch { /* reported as null */ }
     // quote() fills hf only once it gets past the early checks (cooldown, expiry, stale price...).
     watch.push({ id: r.id, skip: r.skip, hf: r.q.hf === 0n ? null : hf(r.q.hf), debt: r.q.debt, priceAgeSec });
+    if (r.skip === 'StalePrice') triggerAlert('stale-price', `policy-${r.id}`, { policyId: r.id.toString(), priceAgeSec, maxOracleAge: Number(maxAge) });
+    else clearAlert('stale-price', `policy-${r.id}`);
     if (r.skip === 'None') ready.push(r);
     else if (r.skip === 'StalePrice' && STORK_API_KEY) {
       // Stork-priced market: a fresh signed price may make it executable; try it in a simulation first.
@@ -300,7 +357,16 @@ async function round() {
   });
   if (paused) log('warn', 'manager is paused by admin; nothing can execute');
   if (gasUsdc !== null && gasUsdc < MIN_GAS_USDC) log('warn', 'keeper gas balance is low', { keeper: keeperAddress, usdc: gasUsdc.toFixed(4), min: MIN_GAS_USDC });
-  for (const f of feeds) if (f.stale) log('warn', 'price feed is stale; policies on it cannot execute', { feed: f.feed, ageSec: f.ageSec, maxOracleAge: Number(maxAge) });
+  for (const f of feeds) {
+    const key = f.feed.toLowerCase();
+    if (f.stale) {
+      log('warn', 'price feed is stale; policies on it cannot execute', { feed: f.feed, ageSec: f.ageSec, maxOracleAge: Number(maxAge) });
+      triggerAlert('stale-price', key, { feed: f.feed, ageSec: f.ageSec, maxOracleAge: Number(maxAge) });
+    } else clearAlert('stale-price', key);
+  }
+  if (gasUsdc !== null && gasUsdc < MIN_GAS_USDC) triggerAlert('low-gas', keeperAddress, { gasUsdc, minGasUsdc: MIN_GAS_USDC });
+  else if (keeperAddress) clearAlert('low-gas', keeperAddress);
+  state.lastBlock = head.number.toString();
 
   let executed = 0, failed = 0, changed = 0;
   for (const { id, q, priceUpdate } of ready.slice(0, MAX_TX_PER_ROUND)) {
@@ -344,20 +410,29 @@ async function round() {
   return { executed, failed, changed };
 }
 
+function recordRoundFailure(e, block) {
+  state.consecutiveFailures++;
+  state.lastError = errText(e);
+  log(state.consecutiveFailures >= 4 ? 'error' : 'warn', 'round failed', { ...(block ? { block: block.toString() } : {}), error: state.lastError, consecutiveFailures: state.consecutiveFailures, lastSuccessAt: state.lastSuccessAt });
+  triggerAlert('round-failure', 'keeper', { ...(block ? { block: block.toString() } : {}), error: state.lastError, consecutiveFailures: state.consecutiveFailures, lastSuccessAt: state.lastSuccessAt });
+}
+function recordRoundSuccess() {
+  if (state.consecutiveFailures) log('info', 'recovered', { afterFailedRounds: state.consecutiveFailures });
+  clearAlert('round-failure', 'keeper');
+  state.consecutiveFailures = 0;
+  state.lastError = null;
+  state.lastSuccessAt = new Date().toISOString();
+}
+
 async function guardedRound() {
   state.lastRoundAt = new Date().toISOString();
   state.rounds++;
   try {
     const r = await round();
-    state.lastSuccessAt = new Date().toISOString();
-    if (state.consecutiveFailures) log('info', 'recovered', { afterFailedRounds: state.consecutiveFailures });
-    state.consecutiveFailures = 0;
-    state.lastError = null;
+    recordRoundSuccess();
     return r;
   } catch (e) {
-    state.consecutiveFailures++;
-    state.lastError = errText(e);
-    log(state.consecutiveFailures >= 4 ? 'error' : 'warn', 'round failed', { error: state.lastError, consecutiveFailures: state.consecutiveFailures, lastSuccessAt: state.lastSuccessAt });
+    recordRoundFailure(e);
     return null;
   }
 }
@@ -370,18 +445,63 @@ if (ONCE || DRY) {
 if (HEALTH_PORT) {
   createServer((req, res) => {
     const age = state.lastSuccessAt ? Date.now() - Date.parse(state.lastSuccessAt) : Infinity;
-    const ok = age < INTERVAL_MS * 4 + 30_000;
+    const ok = age < HEALTH_STALE_MS && state.consecutiveFailures === 0;
     res.writeHead(ok ? 200 : 503, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok, keeper: keeperAddress, ...state }));
   }).listen(HEALTH_PORT, () => log('info', 'health endpoint listening', { port: HEALTH_PORT }));
 }
 
 let stop = false;
-process.on('SIGINT', () => { stop = true; log('info', 'stopping after this round'); });
+process.on('SIGINT', () => { stop = true; log('info', 'stopping after current block round'); });
 process.on('SIGTERM', () => { stop = true; });
-while (!stop) {
-  await guardedRound();
-  for (let waited = 0; waited < INTERVAL_MS && !stop; waited += 250) await sleep(250);
-}
+let processing = Promise.resolve();
+let lastSeenBlock = null;
+let unwatch = null;
+let watcherMode = 'websocket';
+const enqueue = (block) => {
+  if (stop || (lastSeenBlock !== null && block.number <= lastSeenBlock)) return;
+  lastSeenBlock = block.number;
+  processing = processing.then(async () => {
+    if (stop) return;
+    state.blockSource = watcherMode;
+    state.lastRoundAt = new Date().toISOString();
+    state.rounds++;
+    try {
+      await round(block.number);
+      recordRoundSuccess();
+    } catch (e) {
+      recordRoundFailure(e, block.number);
+    }
+  });
+};
+const pollBlocks = async () => {
+  watcherMode = 'polling';
+  log('warn', 'WebSocket block subscription unavailable; falling back to 1-second polling', { wsRpc: WS_RPC });
+  while (!stop) {
+    const started = Date.now();
+    try {
+      const n = await pub.getBlockNumber();
+      if (lastSeenBlock === null || n > lastSeenBlock) {
+        const b = await pub.getBlock({ blockNumber: n });
+        enqueue(b);
+      }
+    } catch (e) { recordRoundFailure(e); }
+    await sleep(Math.max(0, INTERVAL_MS - (Date.now() - started)));
+  }
+};
+try {
+  const wsPub = createPublicClient({ chain, transport: webSocket(WS_RPC, { retryCount: 0, keepAlive: true }) });
+  await wsPub.getBlockNumber();
+  unwatch = wsPub.watchBlocks({ emitOnBegin: true, onBlock: (b) => enqueue(b), onError: (e) => {
+    log('warn', 'WebSocket block subscription failed; switching to polling', { error: errText(e) });
+    unwatch?.(); unwatch = null;
+    watcherMode = 'polling';
+  } });
+  log('info', 'watching Arc new blocks over WebSocket', { wsRpc: WS_RPC });
+  while (!stop && unwatch) await sleep(250);
+} catch (e) { log('warn', 'WebSocket connection failed; switching to polling', { error: errText(e) }); }
+unwatch?.();
+if (!stop) await pollBlocks();
+await processing;
 log('info', 'keeper stopped');
 process.exit(0);
