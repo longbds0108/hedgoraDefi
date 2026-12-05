@@ -1,14 +1,60 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { PageHeader } from '@/components/app-shell';
 import { RiskSimulator } from '@/components/simulator';
+import { fmtTok, priceWad, toWadUnits } from '@/components/hedgora-ui';
+import { SKIP_TEXT } from '@/lib/hedgora';
+import { usePortfolio } from '@/lib/portfolio';
+import { fmtHf } from '@/lib/risk';
+import type { Policy, Position } from '@/lib/types';
 
 export default function SimulatorPage() {
+  const { data } = usePortfolio();
+  const positions: Position[] = [];
+  const policies: Policy[] = [];
+  const onchain: Record<string, ReactNode> = {};
+
+  // Live positions of the connected wallet become starting points. Nothing is shown without a wallet.
+  for (const p of data?.positions ?? []) {
+    if (p.debt === 0n && p.collateral === 0n) continue;
+    const dec = 6;
+    const id = p.market.key;
+    positions.push({
+      id, protocol: `${p.market.label} (testnet mock)`, adapter: 'mock',
+      collateral: { symbol: p.market.collateral.symbol, color: 'var(--accent)', quantity: toWadUnits(p.collateral, p.market.collateral.decimals), price: priceWad(p) },
+      debt: { symbol: p.market.debt, color: 'var(--accent)', amount: toWadUnits(p.debt, dec) },
+      lt: p.lt, supported: true, updatedBlock: data!.block.toString(),
+    });
+    const pol = data!.policies.find((x) => x.id === p.livePolicyId);
+    if (!pol) continue;
+    policies.push({
+      id: Number(pol.id), positionId: id, status: pol.status === 'active' && !pol.expired ? 'active' : pol.status === 'paused' ? 'paused' : 'expired',
+      version: pol.version, trigger: pol.params.trigger, target: pol.params.target,
+      maxPerExecution: toWadUnits(pol.params.maxPerExecution, dec), dailyLimit: toWadUnits(pol.params.dailyLimit, dec),
+      spentToday: toWadUnits(pol.params.dailyLimit - pol.remainingDaily, dec), cooldownMin: Math.round(pol.params.cooldown / 60),
+      expiry: new Date(pol.params.expiry * 1000).toISOString(), allocation: toWadUnits(pol.allocation, dec),
+    });
+    const q = pol.quote;
+    onchain[id] = q ? (
+      <>
+        <div className="between"><strong className="tiny">On-chain quote() · policy #{pol.id.toString()}</strong><span className="badge">block {data!.block.toString()}</span></div>
+        <p className="tiny" style={{ margin: 0 }}>
+          {q.skip === 'None'
+            ? <>The keeper would repay <strong>{fmtTok(q.amount, dec, 6)} {p.market.debt}</strong> now (target needs {fmtTok(q.desired, dec, 6)}). HF {fmtHf(q.hf)}.</>
+            : <>{SKIP_TEXT[q.skip]}. Nothing would be repaid at this block.</>}
+        </p>
+        <p className="tiny muted" style={{ margin: 0 }}>This is what the contract itself computes; the estimate above uses the same arithmetic and rounding.</p>
+      </>
+    ) : null;
+  }
+
   return (
     <div className="page-container">
-      <PageHeader title="Risk simulator" sub="Stress-test a position and policy with the same deterministic maths as the policy preview. Estimates only, never a transaction." />
-      <RiskSimulator variant="full" positions={[]} policies={[]} />
-      <p className="tiny muted">Single-collateral model: HF = collateral × price × LT / debt; the simulator uses USDC debt at $1. EURC positions follow the same maths with EUR-quoted prices. Real adapters must follow each protocol’s own risk model and rounding.</p>
+      <PageHeader title="Risk simulator" sub="Stress-test a position and policy with the same integer arithmetic and rounding as ProtectionManager. Estimates only, never a transaction." />
+      <RiskSimulator variant="full" positions={positions} policies={policies} onchain={onchain} />
+      <p className="tiny muted">Single-collateral model, as in the testnet mock market: HF = collateral × price × LT / debt, with the collateral value truncated to the debt token&apos;s 6 decimals.
+        &quot;Start from&quot; lists the connected wallet&apos;s live positions; for a protected position the on-chain quote() is shown next to the estimate. Real adapters must follow each protocol&apos;s own risk model.</p>
     </div>
   );
 }

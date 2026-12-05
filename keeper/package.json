@@ -4,11 +4,16 @@
   "version": "0.1.0",
   "description": "Bounded keeper for Hedgora on Arc Testnet: calls executeProtection when quote() allows it.",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env keeper.mjs",
     "once": "node --env-file-if-exists=.env keeper.mjs --once",
-    "dry": "node --env-file-if-exists=.env keeper.mjs --dry-run"
+    "dry": "node --env-file-if-exists=.env keeper.mjs --dry-run",
+    "test": "node test/e2e.mjs"
   },
-  "dependencies": { "viem": "2.58.10" }
+  "dependencies": {
+    "viem": "2.58.10"
+  }
 }

@@ -84,7 +84,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const eth = window.ethereum;
     if (!eth?.on) return;
-    const onAccounts = (a: string[]) => setAddress((a[0] as Address) ?? null);
+    const onAccounts = (a: string[]) => {
+      // After "Disconnect" in Hedgora, an account switch in the wallet must not silently reconnect.
+      if (a[0] && localStorage.getItem('hedgora:connected') !== '1') return;
+      setAddress((a[0] as Address) ?? null);
+      if (!a[0]) localStorage.removeItem('hedgora:connected'); // disconnected from the wallet side
+    };
     const onChain = (c: string) => setChainId(parseInt(c, 16));
     eth.on('accountsChanged', onAccounts);
     eth.on('chainChanged', onChain);
@@ -142,8 +147,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const walletNetwork = networkByChainId(chainId);
   const setNetwork = useCallback((id: NetworkId) => setSelectedNetwork(id), []);
 
-  // Switching network invalidates every live read: never show one network's balance under the other's name.
-  useEffect(() => { reqId.current++; setLive({ status: 'idle', usdc: null, eurc: null, gas: null, block: null, at: null }); }, [network]);
+  // Switching network, account or wallet chain invalidates every live read: never show one wallet's or one
+  // network's balance under another's name, not even while the new read is in flight.
+  useEffect(() => { reqId.current++; setLive({ status: 'idle', usdc: null, eurc: null, gas: null, block: null, at: null }); }, [network, address, chainId]);
 
   const refresh = useCallback(async () => {
     if (!address || chainId !== net.chainId) return;

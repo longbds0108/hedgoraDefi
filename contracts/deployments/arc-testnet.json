@@ -104,7 +104,7 @@
       "hash": "0x4335b382e34a5cbdad7603afee0d395bc728e2d01b29bcf2262a2d4eead73ad8"
     },
     {
-      "step": "setKeeper(0xeB54…0089, true)",
+      "step": "setKeeper(0xeB54\u20260089, true)",
       "hash": "0x3e552fc17cbb5a2c4da3d01b94af1bee96e1ab85b8846c2416fedd355a054aed"
     },
     {
@@ -120,5 +120,71 @@
       "hash": "0x15879666439cb7e41e1c654c4f2218d5fc163ed6a7bb9c97d2eb26a8f3d548c8"
     }
   ],
-  "mockFeedOwner": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089"
+  "mockFeedOwner": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+  "demo": {
+    "date": "2026-12-05",
+    "evidence": "docs/TESTNET_EVIDENCE.md",
+    "demoWallet": "0xd3cC8602718285d51C82D62c7D73c0143F69Eab7",
+    "demoWalletNote": "Throwaway testnet wallet; key never in the repo.",
+    "policies": {
+      "3": "Railway keeper scenarios A-C (revoked after the run)",
+      "4": "full UI lifecycle (revoked)"
+    },
+    "railwayKeeperExecutions": [
+      {
+        "policy": 3,
+        "tx": "0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1",
+        "block": 75751175,
+        "amount": "1 USDC",
+        "limitedBy": "maxPerExecution",
+        "debt": "21 -> 20",
+        "hf": "1.5238 -> 1.6000",
+        "secondsAfterTrigger": 4
+      },
+      {
+        "policy": 3,
+        "tx": "0x4d01bd0a78f4b1dd490f1f798e70671b72bc0f030fc099317f2515c43b659658",
+        "block": 75751307,
+        "amount": "0.5 USDC",
+        "limitedBy": "dailyLimit",
+        "debt": "20 -> 19.5",
+        "hf": "1.6000 -> 1.6410"
+      },
+      {
+        "policy": 3,
+        "tx": "0x45e4b637d0daae02774d7ecf4906d1461643fe1a7a0a1de1a91eda7469ce48a3",
+        "block": 75751431,
+        "amount": "1.5 USDC",
+        "limitedBy": "allocation",
+        "debt": "19.5 -> 18",
+        "hf": "1.6410 -> 1.7778"
+      }
+    ],
+    "triggerTx": "0x019506d5b30b4eb8bf3a41df336159893957ad55e7b1b5ecae2fd068bb5328eb",
+    "pauseTx": "0x0a29908ae20d4652b7e43772331e31c5907963585c642aeaff7da62596ce9dc2",
+    "revokeTx": "0xc6ccac941a8397b77d952137b4300c23ce2c867af22b4a9a9f094db5c4cd6d9d",
+    "marketLiquidityAdded": {
+      "by": "admin",
+      "amount": "10 USDC",
+      "tx": "0x5ecb76dc8fbdd148d572a529986e71b0e7753f9621a4b032eebc1f104d81e4aa"
+    }
+  },
+  "adminKeyStatus": {
+    "checkedAtBlock": 75750848,
+    "owner": "0xF9642B695D4DDf58599c953a791F94c2e96b6a57",
+    "exposed": true,
+    "canStill": [
+      "setKeeper",
+      "setAdapter",
+      "setMaxOracleAge (1 s - 1 day)",
+      "pause/unpause"
+    ],
+    "cannot": [
+      "move reserves",
+      "change a policy's adapter, amounts or recipient",
+      "set mock prices (feeds owned by the keeper wallet)"
+    ],
+    "isKeeper": false,
+    "recommendation": "transferOwnership to a fresh operator wallet; never reuse for mainnet"
+  }
 }

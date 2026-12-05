@@ -119,7 +119,7 @@ export function LiveData({ children, what }: { children: ReactNode; what: string
   if (!data) {
     if (status === 'error') return (
       <div className="card"><EmptyState icon={<IAlert />} title={`Could not read ${what}`} body={<>{error} Nothing is shown in its place.</>}
-        action={<button className="btn btn-secondary" onClick={reload}><IRefresh size={14} />Retry</button>} /></div>
+        action={<button className="btn btn-secondary" onClick={() => reload()}><IRefresh size={14} />Retry</button>} /></div>
     );
     return <div className="card stack-sm" aria-busy="true"><div className="skeleton-loader" /><div className="skeleton-loader" /><div className="skeleton-loader" /></div>;
   }
@@ -138,7 +138,7 @@ export function BlockStamp() {
   return (
     <span className="row tiny muted" style={{ gap: 8 }}>
       Block {data.block.toLocaleString('en-US')} · {new Date(data.at).toLocaleTimeString()}
-      <button className="btn btn-ghost btn-sm" onClick={reload} disabled={status === 'loading'} aria-label="Refresh on-chain data"><IRefresh size={14} />{status === 'loading' ? 'Reading…' : 'Refresh'}</button>
+      <button className="btn btn-ghost btn-sm" onClick={() => reload()} disabled={status === 'loading'} aria-label="Refresh on-chain data"><IRefresh size={14} />{status === 'loading' ? 'Reading…' : 'Refresh'}</button>
     </span>
   );
 }

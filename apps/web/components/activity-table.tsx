@@ -2,7 +2,6 @@
 
 import { explorerTx, type ArcNetwork } from '@/lib/chain';
 import type { ActivityItem } from '@/lib/hedgora';
-import { fmtHf } from '@/lib/risk';
 import { fmtDate, fmtTok } from './hedgora-ui';
 
 export function ActivityTable({ items, net, compact }: { items: ActivityItem[]; net: ArcNetwork; compact?: boolean }) {
@@ -38,6 +37,7 @@ export function ActivityTable({ items, net, compact }: { items: ActivityItem[]; 
 }
 
 const STATUS = ['None', 'Active', 'Paused', 'Revoked'];
+const fmtHf3 = (x: bigint) => (x > 10n ** 30n ? '∞' : (Number(x / 10n ** 12n) / 1e6).toFixed(3));
 function describe(i: ActivityItem, net: ArcNetwork): [string, string] {
   const a = i.args as Record<string, any>;
   const tok = (addr: string | undefined) => {
@@ -51,6 +51,6 @@ function describe(i: ActivityItem, net: ArcNetwork): [string, string] {
     case 'PolicyUpdated': return ['Policy updated', `#${a.id} · version ${a.version}`];
     case 'PolicyStatusChanged': return ['Policy status', `#${a.id} → ${STATUS[Number(a.status)] ?? a.status}`];
     case 'AllocationChanged': return ['Allocation changed', `#${a.id} · now ${fmtTok(a.allocation, 6, 2)}`];
-    case 'ProtectionExecuted': { const t = tok(a.token); return ['Keeper repayment', `#${a.id} · repaid ${fmtTok(a.amount, t.d, 2)} ${t.s} · HF ${fmtHf(a.hfBefore)} → ${fmtHf(a.hfAfter)}`]; }
+    case 'ProtectionExecuted': { const t = tok(a.token); return ['Keeper repayment', `Policy #${a.id} · repaid ${fmtTok(a.amount, t.d, 6)} ${t.s} · debt ${fmtTok(a.debtBefore, t.d, 6)} → ${fmtTok(a.debtAfter, t.d, 6)} · HF ${fmtHf3(a.hfBefore)} → ${fmtHf3(a.hfAfter)} · keeper ${String(a.keeper).slice(0, 6)}…${String(a.keeper).slice(-4)}`]; }
   }
 }

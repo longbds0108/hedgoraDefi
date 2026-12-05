@@ -9,7 +9,7 @@ import { ConfirmDialog, Drawer, EmptyState, HfValue, Kv, Modal, Notice, Pair, Po
 import { IPause, IPlay, IPlus, IShield, ITrash } from '@/components/icons';
 import { protectionManagerAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
-import { STABLE_SIGN } from '@/lib/chain';
+import { STABLE_SIGN, explorerAddress } from '@/lib/chain';
 import { SKIP_TEXT, WAD, type PolicyLive, type PositionLive } from '@/lib/hedgora';
 import { usePortfolio } from '@/lib/portfolio';
 import { fmtAmt, fmtHf } from '@/lib/risk';
@@ -183,7 +183,8 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
   const now = data!.blockTime;
   const half = pos.debt / 2n > 0n ? pos.debt / 2n : pos.debt;
   const [f, setF] = useState(() => existing ? {
-    trigger: fmtHf(existing.params.trigger), target: fmtHf(existing.params.target),
+    // Exact values, never rounded for display: an edit must not silently change a limit.
+    trigger: plain(existing.params.trigger, 18), target: plain(existing.params.target, 18),
     maxPer: plain(existing.params.maxPerExecution, d), daily: plain(existing.params.dailyLimit, d),
     cooldown: String(Math.round(existing.params.cooldown / 60)), days: String(Math.max(1, Math.ceil((existing.params.expiry - now) / 86400))), alloc: '',
   } : {
@@ -215,7 +216,10 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
     const maxDebt = (pos.collateralValue * pos.lt) / target;
     const desired = pos.debt > maxDebt ? pos.debt - maxDebt : 0n;
     const allocation = existing ? existing.allocation : alloc!;
-    const amount = [desired, pos.debt, allocation, maxPer, existing ? existing.remainingDaily : daily].reduce((a, b) => (b < a ? b : a));
+    // Spent today stays with the policy when the daily limit is edited.
+    const spent = existing ? existing.params.dailyLimit - existing.remainingDaily : 0n;
+    const remaining = daily > spent ? daily - spent : 0n;
+    const amount = [desired, pos.debt, allocation, maxPer, remaining].reduce((a, b) => (b < a ? b : a));
     preview = { amount, hf: hfAfter(pos, -amount) };
   }
   const trigPrice = trigger ? priceAtHf(pos, trigger) : null;
@@ -253,6 +257,21 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
         {!existing && (
           <AmountField label="Allocate from free reserve" value={f.alloc} onChange={set('alloc')} symbol={stable} decimals={d} max={free} error={e.alloc} disabled={busy}
             hint={free === 0n ? <>No free {stable} reserve. <Link className="link" href="/reserve">Deposit first</Link>, or create now and add funds later.</> : 'The keeper can only spend this allocation, never more.'} />
+        )}
+        {valid && (
+          <div className="inset stack-sm" aria-label="What you are signing">
+            <strong className="tiny">You are signing</strong>
+            <Kv items={[
+              ['Loan', `${pos.market.label} · ${pos.market.collateral.symbol} / ${stable} · debt ${fmtTok(pos.debt, d, 6)} ${stable}`],
+              ['Repays in', `${stable} from this policy's reserve allocation (same asset, no swap)`],
+              ['Trigger → target HF', `${plain(trigger!, 18)} → ${plain(target!, 18)}`],
+              ['Allocation', existing ? `${fmtTok(existing.allocation, d, 6)} ${stable} (unchanged)` : `${fmtTok(alloc!, d, 6)} ${stable}`],
+              ['Max per repayment · per UTC day', `${fmtTok(maxPer!, d, 6)} · ${fmtTok(daily!, d, 6)} ${stable}`],
+              ['Cooldown', `${cooldown} min`],
+              ['Expires', fmtDate(now + days! * 86400)],
+              ['Contract', <a key="pm" className="link" href={explorerAddress(net, net.deployment.protectionManager as string)} target="_blank" rel="noreferrer">ProtectionManager ↗</a>],
+            ]} />
+          </div>
         )}
         <Notice tone={preview ? 'warning' : 'neutral'} title={preview ? 'HF is already at or below this trigger' : 'Keeper behaviour'}>
           {preview

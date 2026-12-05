@@ -20,7 +20,7 @@ interface PortfolioState {
   data: Portfolio | null;
   status: 'idle' | 'loading' | 'ok' | 'error';
   error?: string;
-  reload: () => Promise<void>;
+  reload: (minBlock?: bigint) => Promise<void>;
   activity: ActivityResult | null;
   activityStatus: 'idle' | 'loading' | 'ok' | 'error';
   activityError?: string;
@@ -62,12 +62,17 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     setRun(null);
   }, [key]);
 
-  const reload = useCallback(async () => {
+  /** `minBlock`: after a transaction, keep re-reading until the RPC has caught up with its receipt block. */
+  const reload = useCallback(async (minBlock?: bigint) => {
     if (!enabled || !address) return;
     const id = ++req.current;
     setStatus('loading');
     try {
-      const p = await readPortfolio(net, address);
+      let p = await readPortfolio(net, address);
+      for (let i = 0; minBlock && p.block < minBlock && i < 5; i++) {
+        await new Promise((r) => setTimeout(r, 1_000));
+        p = await readPortfolio(net, address);
+      }
       if (id !== req.current) return;
       setData(p); setStatus('ok'); setError(undefined);
     } catch (e: any) {
@@ -116,27 +121,38 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     const pub = readClient(net);
     const wallet = createWalletClient({ account: address, chain: net.chain, transport: custom(eth) });
     let ok = true;
+    let lastBlock: bigint | undefined;
     for (let i = 0; i < defs.length; i++) {
       const { call } = defs[i];
+      let sentHash: Hex | undefined;
       try {
+        // The wallet may have changed account or network since the page loaded: check right before signing.
+        const [cid, accts] = await Promise.all([eth.request({ method: 'eth_chainId' }), eth.request({ method: 'eth_accounts' })]);
+        if (parseInt(cid as string, 16) !== net.chainId) throw new Error(`Your wallet is on another network. Switch it to ${net.label} (chain ${net.chainId}) and try again. Nothing was sent.`);
+        if (String((accts as string[])[0] ?? '').toLowerCase() !== address.toLowerCase()) throw new Error('The wallet account changed. Reconnect with the account shown in Hedgora. Nothing was sent.');
         update(i, { state: 'simulating' });
         // Simulation catches every revert before the wallet opens, with the decoded reason.
         const { request } = await pub.simulateContract({ account: address, ...(call as any) });
         update(i, { state: 'signing' });
         const hash = await wallet.writeContract(request as any);
+        sentHash = hash;
         update(i, { state: 'mining', hash });
-        const rcpt = await pub.waitForTransactionReceipt({ hash, timeout: 90_000, pollingInterval: 1_000 });
+        const rcpt = await pub.waitForTransactionReceipt({ hash, timeout: 180_000, pollingInterval: 1_000 });
+        lastBlock = rcpt.blockNumber;
         if (rcpt.status !== 'success') throw new Error('The transaction reverted on-chain.');
         update(i, { state: 'done' });
-      } catch (e) {
-        update(i, { state: 'failed', error: explainError(e) });
+      } catch (e: any) {
+        const timedOut = sentHash && /timed out|timeout/i.test(String(e?.name ?? '') + String(e?.shortMessage ?? e?.message ?? ''));
+        update(i, { state: 'failed', error: timedOut
+          ? 'Sent, but not confirmed after 3 minutes. It may still confirm: open the tx link and check before trying again, so it is not sent twice.'
+          : explainError(e) });
         ok = false;
         break;
       }
     }
     setRun((r) => (r && r.id === runId ? { ...r, steps: [...steps], done: true, ok } : r));
     setBusy(false);
-    await reload();
+    await reload(lastBlock);
     refreshWallet();
     if (actAt.current) loadActivity(true);
     return ok;

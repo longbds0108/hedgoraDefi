@@ -56,13 +56,44 @@ After it starts, check that a `round` line appears every `INTERVAL_MS`. In the a
 | `MAX_TX_PER_ROUND` | `5` | Upper bound on transactions per round |
 | `MIN_GAS_USDC` | `0.5` | Warn when the keeper's USDC (gas) balance falls below this |
 | `REFRESH_MOCK_FEEDS` | empty | Testnet only, see below |
+| `RECEIPT_TIMEOUT_MS` | `60000` | How long to wait for a receipt before logging the execution as failed |
+| `HEALTH_PORT` | empty | Serve `GET /health` (JSON state; 503 when the last good round is older than 4 intervals) |
+| `KEEPER_ADDRESS` | empty | Dry-run only: report the gas balance of this address without a key |
 
 ### Mock price feeds (testnet)
 
 The testnet market uses mock price feeds that go stale after `maxOracleAge` (1 hour). While a price is stale the contract skips the policy (`StalePrice`). With `REFRESH_MOCK_FEEDS` set, the keeper re-posts each feed's **unchanged** price once half of that age has passed. This only works when the keeper wallet owns the feeds. Leave the variable empty with real oracles.
 
+## Logs
+
+One JSON object per line. Messages are stable so a log drain can alert on them:
+
+| `msg` | Level | Fields |
+|---|---|---|
+| `round` | info | `block`, `blockTime`, `skips` (count per skip reason), `live` (id, skip, hf, debt, `priceAgeSec` per live policy), `executable`, `feeds` (price, `ageSec`, `stale`), `gasUsdc`, `lastSuccessAt`, `ms` |
+| `execution sent` / `executed` | info | policy id, tx hash, nonce; then block, sender, repaid, debt and HF before/after |
+| `policy no longer executable at send time; nothing sent` | info | the simulation just before signing found a new skip reason (another keeper, the owner, a price move) |
+| `execution failed` | warn | tx hash if one was sent, decoded revert and skip reason |
+| `round failed` | warn, error from the 4th in a row | `consecutiveFailures`, `lastSuccessAt` |
+| `recovered` | info | number of failed rounds before this one |
+| `keeper gas balance is low` | warn | balance and threshold |
+| `price feed is stale; policies on it cannot execute` | warn | feed and age |
+| `mock feed refreshed` | info | `source: "mock-feed-refresh"`, kept apart from any real price source |
+
+## Safety of retries
+
+Each transaction is simulated, signed once, and the same signed bytes are re-sent on a transient RPC error (`method not
+supported`, timeout, 5xx). A retry can therefore never become a second transaction. Each round starts again from chain state,
+so a restart needs no local state.
+
+## Tests
+
+`npm test` starts a local anvil chain (Foundry), deploys the contracts from `../contracts/out` (`forge build` first) and
+runs the keeper as a child process: dry-run, `--once`, cooldown, two keepers in one block, daily limit, an RPC outage with
+recovery, a restart, an unregistered key and a lost send response. 13 checks.
+
 ## Operating notes
 
 - Use a dedicated keeper wallet that holds only gas money. The admin registers it with `setKeeper(address, true)` and removes the old one with `setKeeper(old, false)`. On the current testnet deployment the keeper is `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`; it also owns both mock price feeds.
-- Run more than one keeper for redundancy. A second keeper's call simply reverts with `NotExecutable(Cooldown)` once the first has repaid.
-- The app cannot see whether a keeper is running, so it never shows the keeper as "running". Add your own uptime monitoring (process manager plus alerting on `round` logs) before relying on it.
+- Run more than one keeper for redundancy. When two send in the same block, the contract executes only the first; the second either sees the new state in its pre-send simulation and sends nothing, or reverts on-chain and pays a little gas.
+- The app cannot see whether a keeper is running, so it never shows the keeper as "running". Add your own uptime monitoring before relying on it: alert when no `round` line arrives for a minute, on `round failed` at level error, and on `keeper gas balance is low`; or poll `/health` with `HEALTH_PORT` set.

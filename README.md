@@ -6,7 +6,7 @@ Loan protection on [Arc](https://docs.arc.io). You keep a USDC or EURC reserve a
 
 **Live (testnet): https://hedgora.vercel.app**
 
-**Status: working on Arc Testnet, unaudited, not on Arc Mainnet.** The contracts are deployed and source-verified on Arc Testnet. The app reads and writes them, and a keeper script executes protection. Collateral, prices and the lending market on testnet are Hedgora's own mocks. Details: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
+**Status: working on Arc Testnet, unaudited, not on Arc Mainnet.** The contracts are deployed and source-verified on Arc Testnet. The app reads and writes them, and a keeper running on Railway repays automatically: for example [1 USDC, debt 21 → 20, HF 1.52 → 1.60](https://explorer.testnet.arc.io/tx/0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1), 4 seconds after the trigger. Collateral, prices and the lending market on testnet are Hedgora's own mocks. Details: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md). Acceptance evidence and a two-minute demo script: [docs/TESTNET_EVIDENCE.md](docs/TESTNET_EVIDENCE.md).
 
 ## Repository
 
@@ -26,6 +26,7 @@ npm install
 npm run dev                                   # http://localhost:3000
 npx tsc --noEmit --incremental false -p .     # typecheck
 npm run build                                 # production build
+npm test                                      # simulator maths vs real testnet events
 ```
 
 With no configuration, the app uses the Arc Testnet deployment bundled in `lib/chain.ts`. The AI assistant needs `DEEPSEEK_API_KEY` in `apps/web/.env.local` (server-side only; see `.env.example`).
@@ -44,7 +45,7 @@ With no configuration, the app uses the Arc Testnet deployment bundled in `lib/c
 cd contracts
 npm install          # OpenZeppelin and forge-std via npm
 forge build
-forge test           # 52 tests: unit, edge cases, fuzz, invariants
+forge test           # 67 tests: unit, exact boundaries, edge cases, fuzz, invariants
 forge coverage
 ```
 
@@ -62,6 +63,7 @@ Addresses, transactions and verification status: [contracts/deployments/arc-test
 cd keeper
 npm install
 npm run dry          # read-only report
+npm test             # 13 checks on a local anvil chain (needs Foundry)
 ```
 
 Configuration, the Dockerfile and cloud deployment steps are in [keeper/README.md](keeper/README.md).

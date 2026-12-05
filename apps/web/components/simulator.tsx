@@ -1,7 +1,8 @@
 'use client';
 
-import { useDeferredValue, useMemo, useState } from 'react';
-import { compute, fmtAmt, fmtHf, fmtPct, fmtUsd, toNum, toWad, w, type LimitReason, type RiskInputs } from '@/lib/risk';
+import { formatUnits } from 'viem';
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
+import { compute, fmtAmt, fmtHf, fmtMoney, fmtPct, toNum, toWad, w, type LimitReason, type RiskInputs } from '@/lib/risk';
 import { RiskCurve } from './charts';
 import { Notice } from './ui';
 import type { Position, Policy } from '@/lib/types';
@@ -22,20 +23,29 @@ const LIMIT_TEXT: Record<LimitReason, string> = {
   daily: 'Clamped by remaining daily limit',
 };
 
+// Exact decimal strings (formatUnits), never floats: the simulator re-parses them to WAD.
+const ex = (x: bigint) => formatUnits(x, 18);
 function fromPosition(p: Position, pol?: Policy): Form {
   return {
-    quantity: String(toNum(p.collateral.quantity)), basePrice: String(toNum(p.collateral.price)), debt: String(toNum(p.debt.amount)),
-    lt: String(toNum(p.lt) * 100), trigger: pol ? toNum(pol.trigger).toFixed(2) : '1.30', target: pol ? toNum(pol.target).toFixed(2) : '1.60',
-    allocation: pol ? String(toNum(pol.allocation)) : '0', maxPerExecution: pol ? String(toNum(pol.maxPerExecution)) : '1000',
-    remainingDaily: pol ? String(toNum(pol.dailyLimit - pol.spentToday)) : '1500', cooldownLeft: '0',
+    quantity: ex(p.collateral.quantity), basePrice: ex(p.collateral.price), debt: ex(p.debt.amount),
+    lt: ex(p.lt * 100n), trigger: pol ? ex(pol.trigger) : '1.30', target: pol ? ex(pol.target) : '1.60',
+    allocation: pol ? ex(pol.allocation) : '0', maxPerExecution: pol ? ex(pol.maxPerExecution) : '1000',
+    remainingDaily: pol ? ex(pol.dailyLimit - pol.spentToday) : '1500', cooldownLeft: '0',
   };
 }
 
-export function RiskSimulator({ variant = 'full', positions = [], policies = [] }: { variant?: 'landing' | 'full'; positions?: Position[]; policies?: Policy[] }) {
+export function RiskSimulator({ variant = 'full', positions = [], policies = [], onchain = {} }: {
+  variant?: 'landing' | 'full'; positions?: Position[]; policies?: Policy[];
+  /** On-chain quote() panel per position id, shown next to the estimate when that position is selected. */
+  onchain?: Record<string, ReactNode>;
+}) {
   const [form, setForm] = useState<Form>(DEFAULTS);
   const [drop, setDrop] = useState(-25);
   const [customDrop, setCustomDrop] = useState('');
   const [sourceId, setSourceId] = useState('hypothetical');
+  const sym = positions.find((p) => p.id === sourceId)?.debt.symbol ?? 'USDC';
+  const fiat = sym === 'EURC' ? 'EUR' : 'USD';
+  const money = (x: bigint) => fmtMoney(x, sym);
   const deferred = useDeferredValue({ form, drop });
 
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -102,7 +112,7 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [] 
       </div>
       <input type="range" min={-60} max={30} step={1} value={Math.max(-60, Math.min(30, drop))} aria-label="Price shock, percent"
         onChange={(e) => { setDrop(Number(e.target.value)); setCustomDrop(''); }} />
-      <span className="field-hint mono">Scenario price {fmtUsd(parsed.inputs.price)} ({drop > 0 ? '+' : ''}{drop}%)</span>
+      <span className="field-hint mono">Scenario price {money(parsed.inputs.price)} ({drop > 0 ? '+' : ''}{drop}%)</span>
     </div>
   );
 
@@ -118,15 +128,16 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [] 
       </div>
       <dl className="kv">
         <div><dt>Trigger hit</dt><dd>{hasErr ? '—' : res.triggered ? 'Yes' : 'No'}</dd></div>
-        <div><dt>Needed to reach target</dt><dd>{fmtAmt(res.desiredRepay)} USDC</dd></div>
-        <div><dt>Allowed repayment</dt><dd className="t-primary">{fmtAmt(effRepay)} USDC</dd></div>
-        <div><dt>Remaining debt</dt><dd>{fmtAmt(effPostDebt)} USDC</dd></div>
-        <div><dt>Remaining allocation</dt><dd>{fmtAmt(parsed.inputs.allocation - effRepay)} USDC</dd></div>
+        <div><dt>Needed to reach target</dt><dd>{fmtAmt(res.desiredRepay, 2)} {sym}</dd></div>
+        <div><dt>Allowed repayment</dt><dd className="t-primary">{fmtAmt(effRepay, 2)} {sym}</dd></div>
+        <div><dt>Remaining debt</dt><dd>{fmtAmt(effPostDebt, 2)} {sym}</dd></div>
+        <div><dt>Remaining allocation</dt><dd>{fmtAmt(parsed.inputs.allocation - effRepay, 2)} {sym}</dd></div>
         {variant === 'full' && <div><dt>LTV at scenario</dt><dd>{fmtPct(res.ltv)}</dd></div>}
-        {variant === 'full' && <div><dt>Est. liquidation price</dt><dd>{res.liquidationPrice ? fmtUsd(res.liquidationPrice) : '—'}</dd></div>}
+        {variant === 'full' && <div><dt>Est. liquidation price</dt><dd>{res.liquidationPrice ? money(res.liquidationPrice) : '—'}</dd></div>}
       </dl>
       {!hasErr && res.limitedBy && !coolingDown && res.triggered && <p className="tiny muted">{LIMIT_TEXT[res.limitedBy]}.</p>}
       {res.state === 'partial' && !coolingDown && <Notice tone="warning" title="Partial protection">Limits cap the repayment below what the target needs. HF improves but does not reach {form.target}.</Notice>}
+      {onchain[sourceId] && drop === 0 && <div className="inset stack-sm">{onchain[sourceId]}</div>}
       {res.state === 'liquidatable' && <Notice tone="danger" title="Liquidation race">HF is already below 1.00 at this price. The position may be liquidated before any repayment confirms.</Notice>}
     </div>
   );
@@ -178,17 +189,17 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [] 
           {presetRow}
           <div className="grid-2" style={{ gap: 12 }}>
             {field({ k: 'quantity', label: 'Collateral quantity' })}
-            {field({ k: 'basePrice', label: 'Current price', suffix: 'USD' })}
-            {field({ k: 'debt', label: 'Outstanding debt', suffix: 'USDC' })}
+            {field({ k: 'basePrice', label: 'Current price', suffix: fiat })}
+            {field({ k: 'debt', label: 'Outstanding debt', suffix: sym })}
             {field({ k: 'lt', label: 'Liquidation threshold', suffix: '%' })}
           </div>
           <hr className="divider" />
           <div className="grid-2" style={{ gap: 12 }}>
             {field({ k: 'trigger', label: 'Trigger HF', hint: 'Repay when HF ≤ this' })}
             {field({ k: 'target', label: 'Target HF', hint: 'Repay up to this' })}
-            {field({ k: 'allocation', label: 'Reserve allocation', suffix: 'USDC' })}
-            {field({ k: 'maxPerExecution', label: 'Max per execution', suffix: 'USDC' })}
-            {field({ k: 'remainingDaily', label: 'Daily limit remaining', suffix: 'USDC' })}
+            {field({ k: 'allocation', label: 'Reserve allocation', suffix: sym })}
+            {field({ k: 'maxPerExecution', label: 'Max per execution', suffix: sym })}
+            {field({ k: 'remainingDaily', label: 'Daily limit remaining', suffix: sym })}
             {field({ k: 'cooldownLeft', label: 'Cooldown remaining', suffix: 'min', hint: '> 0 blocks execution' })}
           </div>
         </div>
@@ -209,10 +220,10 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [] 
             <tbody>{scenarios.map(({ d, r }) => (
               <tr key={d}>
                 <td className="mono">{d}%</td>
-                <td className="r mono">{fmtUsd((parsed.basePrice * BigInt(100 + d)) / 100n)}</td>
+                <td className="r mono">{money((parsed.basePrice * BigInt(100 + d)) / 100n)}</td>
                 <td className="r mono">{fmtHf(r.hf)}</td>
                 <td>{r.triggered ? 'Hit' : '—'}</td>
-                <td className="r mono">{fmtAmt(r.actualRepay)}</td>
+                <td className="r mono">{fmtAmt(r.actualRepay, 2)}</td>
                 <td className="r mono">{fmtHf(r.postHF)}</td>
                 <td>{r.state === 'healthy' ? 'No action' : r.state === 'full' ? 'Target reached' : r.state === 'partial' ? 'Partial' : r.state === 'insufficient' ? 'Insufficient' : r.state === 'liquidatable' ? 'Liquidation risk' : 'No debt'}</td>
               </tr>

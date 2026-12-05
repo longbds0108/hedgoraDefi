@@ -6,7 +6,7 @@
  * - The assistant is read-only: it cannot sign or send anything.
  */
 import { formatUnits, isAddress, type Address } from 'viem';
-import { NETWORKS, type NetworkId } from '@/lib/chain';
+import { NETWORKS, STABLES, type NetworkId } from '@/lib/chain';
 import { SKIP_TEXT, readPortfolio, type Portfolio } from '@/lib/hedgora';
 
 export const runtime = 'nodejs';
@@ -105,11 +105,20 @@ export async function POST(req: Request) {
   const netId: NetworkId = body.network === 'mainnet' ? 'mainnet' : 'testnet';
   const net = NETWORKS[netId];
   let context = 'ON-CHAIN SNAPSHOT: not shared. The user has not connected a wallet or chose not to share positions.';
+  // Told to the browser in a header so the page can say which data the answer rests on.
+  let snap: 'not-shared' | 'ok' | 'empty' | 'failed' | 'not-deployed' = 'not-shared';
+  let snapBlock = '';
   if (body.share && body.address && isAddress(body.address)) {
-    if (!net.deployed) context = `ON-CHAIN SNAPSHOT: Hedgora is not deployed on ${net.label}, so there are no positions or policies to read.`;
+    if (!net.deployed) { snap = 'not-deployed'; context = `ON-CHAIN SNAPSHOT: Hedgora is not deployed on ${net.label}, so there are no positions or policies to read.`; }
     else {
-      try { context = `ON-CHAIN SNAPSHOT (read by the server from the Hedgora contracts just now):\n${JSON.stringify(snapshot(netId, await readPortfolio(net, body.address as Address)))}`; }
-      catch (e: any) { context = `ON-CHAIN SNAPSHOT: the read failed (${e?.shortMessage || e?.message || 'RPC error'}). Do not guess the numbers.`; }
+      try {
+        const p = await readPortfolio(net, body.address as Address);
+        const s = snapshot(netId, p);
+        snapBlock = p.block.toString();
+        const empty = !p.positions.some((x) => x.debt > 0n || x.collateral > 0n) && !p.policies.length && !STABLES.some((k) => p.reserves[k].free > 0n || p.reserves[k].allocated > 0n);
+        snap = empty ? 'empty' : 'ok';
+        context = `ON-CHAIN SNAPSHOT (read by the server from the Hedgora contracts just now):\n${JSON.stringify(s)}${empty ? '\nThis wallet has no Hedgora position, reserve or policy yet: say so plainly and point to the Get started steps; do not invent numbers.' : ''}`;
+      } catch (e: any) { snap = 'failed'; context = `ON-CHAIN SNAPSHOT: the read failed (${e?.shortMessage || e?.message || 'RPC error'}). Do not guess the numbers; say the data could not be read.`; }
     }
   }
 
@@ -152,5 +161,5 @@ export async function POST(req: Request) {
     },
     cancel() { reader.cancel().catch(() => {}); },
   });
-  return new Response(stream, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+  return new Response(stream, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-hedgora-snapshot': snap, 'x-hedgora-block': snapBlock } });
 }

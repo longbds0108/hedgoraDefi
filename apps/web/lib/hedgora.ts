@@ -193,7 +193,7 @@ function decode(logs: RawLog[]): ActivityItem[] {
     } catch { /* not one of ours */ }
   }
   const seen = new Set<string>();
-  return out.filter((i) => { const k = `${i.tx}:${i.logIndex}`; if (seen.has(k)) return false; seen.add(k); return true; })
+  return out.filter((i) => { const k = `${i.tx.toLowerCase()}:${i.logIndex}`; if (seen.has(k)) return false; seen.add(k); return true; })
     .sort((a, b) => (a.block === b.block ? b.logIndex - a.logIndex : Number(b.block - a.block)));
 }
 
@@ -253,8 +253,8 @@ export async function readActivity(net: ArcNetwork, owner: Address, policyIds: b
   const [exp, rpc] = await Promise.allSettled([fromExplorer(), rpcLogs(net, owner, policyIds)]);
   if (exp.status === 'rejected' && rpc.status === 'rejected') throw exp.reason;
   const logs = exp.status === 'fulfilled' ? [...exp.value] : [];
-  const known = new Set(logs.map((l) => `${l.tx}:${l.logIndex}`));
-  const fresh = rpc.status === 'fulfilled' ? rpc.value.filter((l) => !known.has(`${l.tx}:${l.logIndex}`)) : [];
+  const known = new Set(logs.map((l) => `${l.tx.toLowerCase()}:${l.logIndex}`));
+  const fresh = rpc.status === 'fulfilled' ? rpc.value.filter((l) => !known.has(`${l.tx.toLowerCase()}:${l.logIndex}`)) : [];
   if (fresh.length) {
     const c = readClient(net);
     const blocks = [...new Set(fresh.map((l) => l.blockNumber))].slice(0, 40);

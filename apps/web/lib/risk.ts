@@ -59,42 +59,53 @@ export interface RiskResult {
   state: ProtectionState;
 }
 
-export function compute(i: RiskInputs): RiskResult {
-  const collateralValue = mulW(i.quantity, i.price);
+/**
+ * Same arithmetic and rounding as ProtectionManager._quote and MockLendingMarket:
+ * amounts live in debt-token base units (`debtDecimals`, 6 for USDC/EURC), collateral value is truncated
+ * to that unit, HF = value * lt / debt (WAD), desired = debt - floor(value * lt / target).
+ * Inputs and outputs stay WAD for display; only the internal maths is quantised.
+ */
+export function compute(i: RiskInputs, debtDecimals = 6): RiskResult {
+  const Q = 10n ** BigInt(18 - debtDecimals);
+  const up = (x: bigint) => x * Q;
+  const cv = mulW(i.quantity, i.price) / Q; // base units, truncated like the market
+  const debt = i.debt / Q;
+  const collateralValue = up(cv);
   const adjustedCollateral = mulW(collateralValue, i.lt);
   const denomLiq = mulW(i.quantity, i.lt);
   const liquidationPrice = i.debt > 0n && denomLiq > 0n ? divW(i.debt, denomLiq) : null;
 
-  if (i.debt === 0n) {
+  if (debt === 0n) {
     return { collateralValue, adjustedCollateral, hf: null, ltv: null, triggered: false, desiredRepay: 0n, actualRepay: 0n, limitedBy: null, postDebt: 0n, postHF: null, liquidationPrice, state: 'no-debt' };
   }
-  const hf = divW(adjustedCollateral, i.debt);
-  const ltv = collateralValue > 0n ? divW(i.debt, collateralValue) : null;
+  const hf = (cv * i.lt) / debt;
+  const ltv = cv > 0n ? divW(debt, cv) : null;
   const triggered = hf <= i.trigger;
 
-  let desiredRepay = 0n;
-  let actualRepay = 0n;
+  let desired = 0n;
+  let actual = 0n;
   let limitedBy: LimitReason | null = null;
   if (triggered && i.target > 0n) {
-    desiredRepay = max(0n, i.debt - divW(adjustedCollateral, i.target));
+    const maxDebtAtTarget = (cv * i.lt) / i.target;
+    desired = debt > maxDebtAtTarget ? debt - maxDebtAtTarget : 0n;
     const caps: [bigint, LimitReason][] = [
-      [desiredRepay, 'target'],
-      [i.debt, 'debt'],
-      [i.allocation, 'allocation'],
-      [i.maxPerExecution, 'per-execution'],
-      [i.remainingDaily, 'daily'],
+      [desired, 'target'],
+      [debt, 'debt'],
+      [i.allocation / Q, 'allocation'],
+      [i.maxPerExecution / Q, 'per-execution'],
+      [i.remainingDaily / Q, 'daily'],
     ];
-    actualRepay = min(...caps.map((c) => c[0]));
-    limitedBy = caps.find((c) => c[0] === actualRepay)![1];
+    actual = min(...caps.map((c) => c[0]));
+    limitedBy = caps.find((c) => c[0] === actual)![1];
   }
-  const postDebt = i.debt - actualRepay;
-  const postHF = postDebt > 0n ? divW(adjustedCollateral, postDebt) : null;
+  const post = debt - actual;
+  const postHF = post > 0n ? (cv * i.lt) / post : null;
 
   let state: ProtectionState = 'healthy';
   if (hf < WAD) state = 'liquidatable';
-  else if (triggered) state = actualRepay === 0n ? 'insufficient' : limitedBy === 'target' || limitedBy === 'debt' ? 'full' : 'partial';
+  else if (triggered) state = actual === 0n ? 'insufficient' : limitedBy === 'target' || limitedBy === 'debt' ? 'full' : 'partial';
 
-  return { collateralValue, adjustedCollateral, hf, ltv, triggered, desiredRepay, actualRepay, limitedBy, postDebt, postHF, liquidationPrice, state };
+  return { collateralValue, adjustedCollateral, hf, ltv, triggered, desiredRepay: up(desired), actualRepay: up(actual), limitedBy, postDebt: up(post), postHF, liquidationPrice, state };
 }
 
 /** HF for an arbitrary price (plotting). */
@@ -108,7 +119,7 @@ export function validatePolicy(p: PolicyLimits): Partial<Record<keyof PolicyLimi
   const e: Partial<Record<keyof PolicyLimits, string>> = {};
   if (p.trigger <= WAD) e.trigger = 'Trigger must be above 1.00 — at 1.00 the position is already liquidatable.';
   if (p.target <= p.trigger) e.target = 'Target must be higher than the trigger.';
-  if (p.target > 5n * WAD) e.target = 'Target above 5.00 is outside the supported range.';
+  if (p.target > 10n * WAD) e.target = 'Target above 10.00 is refused by the contract (MAX_TARGET).';
   if (p.maxPerExecution <= 0n) e.maxPerExecution = 'Must be greater than 0.';
   if (p.dailyLimit <= 0n) e.dailyLimit = 'Must be greater than 0.';
   else if (p.dailyLimit < p.maxPerExecution) e.dailyLimit = 'Daily limit cannot be lower than the per-execution limit.';

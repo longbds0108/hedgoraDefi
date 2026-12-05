@@ -9,7 +9,14 @@ import { useApp, shortAddr } from '@/lib/app-state';
 import { usePortfolio } from '@/lib/portfolio';
 
 const PROMPTS = ['Explain my health factor', 'What happens if BTC falls 20%?', 'How much reserve do I need?', 'Draft a protection policy for me', 'Why did the keeper skip my policy?'];
-type Msg = { role: 'user' | 'assistant'; content: string; error?: boolean };
+type Msg = { role: 'user' | 'assistant'; content: string; error?: boolean; basis?: string };
+const BASIS: Record<string, string> = {
+  ok: 'Based on the on-chain snapshot',
+  empty: 'Snapshot read: this wallet has no Hedgora position yet',
+  failed: 'The on-chain snapshot could not be read: this answer has no wallet numbers',
+  'not-shared': 'No wallet data shared: general answer',
+  'not-deployed': 'Hedgora is not deployed on this network',
+};
 type Status = { configured: boolean; provider: string; model: string } | null;
 
 export default function AssistantPage() {
@@ -48,12 +55,15 @@ export default function AssistantPage() {
         const j = await r.json().catch(() => ({}));
         throw new Error(j.error || `Request failed (${r.status})`);
       }
+      const snap = r.headers.get('x-hedgora-snapshot') ?? '';
+      const blk = r.headers.get('x-hedgora-block');
+      const basis = `${BASIS[snap] ?? ''}${snap === 'ok' && blk ? ` · block ${blk}` : ''}`;
       const reader = r.body.getReader(); const dec = new TextDecoder(); let acc = '';
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
         acc += dec.decode(value, { stream: true });
-        setMsgs((m) => { const c = [...m]; c[c.length - 1] = { role: 'assistant', content: acc }; return c; });
+        setMsgs((m) => { const c = [...m]; c[c.length - 1] = { role: 'assistant', content: acc, basis }; return c; });
       }
       if (!acc) throw new Error('The model returned an empty answer.');
     } catch (e: any) {
@@ -94,6 +104,7 @@ export default function AssistantPage() {
             ) : msgs.map((m, i) => (
               <div key={i} className={`chat-msg is-${m.role}${m.error ? ' is-error' : ''}`}>
                 {m.role === 'assistant' && !m.content && busy ? <span className="muted tiny">Reading on-chain data and thinking…</span> : m.role === 'assistant' && !m.error ? <Markdown text={m.content} /> : m.content}
+                {m.role === 'assistant' && m.basis && m.content && <div className={`tiny ${m.basis.startsWith('The on-chain snapshot could not') ? 't-warning' : 'muted'}`} style={{ marginTop: 6 }}>{m.basis}</div>}
               </div>
             ))}
             <div ref={endRef} />

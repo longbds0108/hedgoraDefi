@@ -4,15 +4,21 @@
  *
  * The keeper is deliberately dumb. The contract decides whether a policy may run and how much is repaid;
  * the keeper only picks the moment. It cannot choose an amount or a recipient, and an unregistered
- * keeper is refused on-chain.
+ * keeper is refused on-chain. It keeps no state between rounds: every round, and every restart,
+ * starts again from what the chain says.
  *
  *   node keeper.mjs             loop forever (INTERVAL_MS between rounds)
- *   node keeper.mjs --once      one round, then exit (exit code 1 if any execution failed)
+ *   node keeper.mjs --once      one round, then exit (exit code 1 if the round or an execution failed)
  *   node keeper.mjs --dry-run   read and report only, never send (no key needed)
  *
  * Configuration comes from the environment (see .env.example). The key is never logged.
+ * Every log line is one JSON object; `msg` is stable so a log drain can alert on it.
  */
-import { createPublicClient, createWalletClient, defineChain, formatUnits, http, parseAbi, parseEventLogs } from 'viem';
+import { createServer } from 'node:http';
+import {
+  createPublicClient, createWalletClient, decodeErrorResult, defineChain, encodeFunctionData, formatUnits, http,
+  keccak256, parseAbi, parseEventLogs,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 const args = new Set(process.argv.slice(2));
@@ -25,7 +31,11 @@ const MANAGER = env('PROTECTION_MANAGER', '0x9E9E5594e93EB5DF6B1055aD0dca43180Bd
 const INTERVAL_MS = Number(env('INTERVAL_MS', '15000'));
 const MAX_TX_PER_ROUND = Number(env('MAX_TX_PER_ROUND', '5'));
 const MIN_GAS_USDC = Number(env('MIN_GAS_USDC', '0.5'));
+const RECEIPT_TIMEOUT_MS = Number(env('RECEIPT_TIMEOUT_MS', '60000'));
+// Optional: serve GET /health with the last successful round (503 once it is older than 4 intervals).
+const HEALTH_PORT = Number(env('HEALTH_PORT', '0'));
 // Testnet only: mock feeds whose owner is this keeper get their current price re-posted before it goes stale.
+// This never changes a price. Real oracles are never written to; this path is off unless the list is set.
 const MOCK_FEEDS = env('REFRESH_MOCK_FEEDS', '').split(',').map((s) => s.trim()).filter(Boolean);
 const TESTNET_ID = 5042002;
 
@@ -36,13 +46,19 @@ const pmAbi = parseAbi([
   'function paused() view returns (bool)',
   'function maxOracleAge() view returns (uint256)',
   'function quote(uint256 id) view returns ((uint8 skip, uint256 hf, uint256 debt, uint256 desired, uint256 amount))',
+  'function policy(uint256 id) view returns ((address owner, address token, uint8 status, uint32 version, uint64 lastExecutedAt, uint64 spentDay, uint256 spentToday, (address adapter, bytes32 positionId, uint256 trigger, uint256 target, uint256 maxPerExecution, uint256 dailyLimit, uint32 cooldown, uint64 expiry) params))',
   'function executeProtection(uint256 id) returns (uint256 amount)',
   'event ProtectionExecuted(uint256 indexed id, address indexed keeper, address indexed token, uint256 amount, uint256 hfBefore, uint256 hfAfter, uint256 debtBefore, uint256 debtAfter)',
   'error NotKeeper()',
   'error NotExecutable(uint8 reason)',
   'error HfNotImproved(uint256 before, uint256 afterHf)',
+  'error ExecutorNotBound()',
   'error EnforcedPause()',
 ]);
+const adapterAbi = parseAbi([
+  'function positionState(bytes32) view returns ((address owner, address debtToken, uint256 debt, uint256 collateralValue, uint256 lt, uint256 priceUpdatedAt))',
+]);
+const erc20Abi = parseAbi(['function decimals() view returns (uint8)', 'function symbol() view returns (string)']);
 const feedAbi = parseAbi([
   'function owner() view returns (address)',
   'function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)',
@@ -50,11 +66,41 @@ const feedAbi = parseAbi([
 ]);
 
 const log = (level, msg, extra = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), level, msg, ...extra }, (_, v) => (typeof v === 'bigint' ? v.toString() : v)));
-const hf = (x) => (x > 10n ** 30n ? 'inf' : Number(formatUnits(x, 18)).toFixed(3));
+const hf = (x) => (x === undefined || x === null ? null : x > 10n ** 30n ? 'inf' : Number(formatUnits(x, 18)).toFixed(4));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const errText = (e) => (e?.shortMessage || e?.message || String(e)).split('\n')[0];
+
+/** Contract revert name and Skip reason, when the error carries revert data. */
+function revertOf(e) {
+  let cur = e;
+  while (cur) {
+    if (cur.data?.errorName) {
+      const name = cur.data.errorName;
+      const reason = name === 'NotExecutable' ? SKIP[Number(cur.data.args?.[0])] : undefined;
+      return { name, reason };
+    }
+    if (typeof cur.data === 'string' && cur.data.startsWith('0x') && cur.data.length >= 10) {
+      try {
+        const d = decodeErrorResult({ abi: pmAbi, data: cur.data });
+        return { name: d.errorName, reason: d.errorName === 'NotExecutable' ? SKIP[Number(d.args[0])] : undefined };
+      } catch { /* not ours */ }
+    }
+    cur = cur.cause;
+  }
+  return null;
+}
 
 const pub = createPublicClient({ transport: http(RPC, { timeout: 15_000, retryCount: 3 }) });
-const chainId = await pub.getChainId();
+let chainId;
+for (let i = 0; ; i++) {
+  try { chainId = await pub.getChainId(); break; }
+  catch (e) {
+    // The RPC may be briefly down when the container starts; do not crash-loop on it.
+    if (ONCE || DRY || i >= 20) { log('error', 'cannot reach RPC', { rpc: RPC, error: errText(e) }); process.exit(3); }
+    log('warn', 'RPC unreachable at start, retrying', { attempt: i + 1, error: errText(e) });
+    await sleep(Math.min(30_000, 2_000 * (i + 1)));
+  }
+}
 const chain = defineChain({ id: chainId, name: `Arc ${chainId}`, nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
 
 if (chainId !== TESTNET_ID && env('ALLOW_NON_TESTNET', '') !== 'yes') {
@@ -64,105 +110,238 @@ if (chainId !== TESTNET_ID && env('ALLOW_NON_TESTNET', '') !== 'yes') {
 
 let account = null;
 let wallet = null;
+let keeperAddress = null;
 if (!DRY) {
   const key = env('KEEPER_PRIVATE_KEY', '');
   if (!/^(0x)?[0-9a-fA-F]{64}$/.test(key)) { log('error', 'KEEPER_PRIVATE_KEY is missing or malformed. Use --dry-run to only read.'); process.exit(2); }
   account = privateKeyToAccount(key.startsWith('0x') ? key : `0x${key}`);
-  // retryCount 0 on writes: a retried send could double-submit. Sends are retried below only for known transient RPC errors.
+  keeperAddress = account.address;
+  // retryCount 0 on writes. A transaction is signed once and the same signed bytes are re-sent on a
+  // transient RPC error, so a retry can never become a second transaction.
   wallet = createWalletClient({ account, chain, transport: http(RPC, { timeout: 20_000, retryCount: 0 }) });
   const allowed = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'isKeeper', args: [account.address] });
   if (!allowed) { log('error', 'This address is not a registered keeper; executeProtection would revert.', { keeper: account.address }); process.exit(2); }
+} else if (/^0x[0-9a-fA-F]{40}$/.test(env('KEEPER_ADDRESS', ''))) {
+  keeperAddress = env('KEEPER_ADDRESS', ''); // dry-run: report gas and feed ownership for this address
 }
-log('info', 'keeper started', { chainId, manager: MANAGER, keeper: account?.address ?? null, mode: DRY ? 'dry-run' : ONCE ? 'once' : 'loop', interval: INTERVAL_MS, mockFeeds: MOCK_FEEDS.length });
+log('info', 'keeper started', {
+  chainId, rpc: RPC, manager: MANAGER, keeper: keeperAddress, mode: DRY ? 'dry-run' : ONCE ? 'once' : 'loop',
+  interval: INTERVAL_MS, maxTxPerRound: MAX_TX_PER_ROUND, minGasUsdc: MIN_GAS_USDC,
+  priceSource: MOCK_FEEDS.length ? 'mock feeds refreshed by this keeper (testnet)' : 'external (read only)', mockFeeds: MOCK_FEEDS,
+});
 
+/**
+ * Simulate, sign once, send the same raw bytes until the node accepts them.
+ * Returns { hash } or { changed: reason } when the simulation says the policy is no longer executable.
+ */
 async function send(req) {
-  const { request } = await pub.simulateContract({ account, ...req });
+  try {
+    await pub.simulateContract({ account, ...req });
+  } catch (e) {
+    const r = revertOf(e);
+    if (r?.name === 'NotExecutable') return { changed: r.reason };
+    throw e;
+  }
+  const prepared = await wallet.prepareTransactionRequest({
+    account, chain, to: req.address, data: encodeFunctionData({ abi: req.abi, functionName: req.functionName, args: req.args }),
+  });
+  const raw = await wallet.signTransaction(prepared);
+  const hash = keccak256(raw);
   for (let i = 0; ; i++) {
-    try { return await wallet.writeContract(request); }
+    // The wallet transport has retryCount 0: every re-send is decided (and logged) here.
+    try { await wallet.request({ method: 'eth_sendRawTransaction', params: [raw] }); return { hash, nonce: prepared.nonce }; }
     catch (e) {
-      const m = e.shortMessage || e.message || '';
-      // The public Arc RPC sometimes answers "method not supported" for eth_sendRawTransaction; nothing was sent.
-      if (i < 4 && /not supported|timeout|fetch failed/i.test(m)) { await sleep(1500 * (i + 1)); continue; }
+      const parts = [];
+      for (let c = e; c; c = c.cause) parts.push(errText(c), c.details ?? '', c.status ?? '');
+      const m = parts.join(' ');
+      // The node already has these exact bytes: the first attempt got through.
+      if (/already known|known transaction|already imported|nonce too low/i.test(m)) return { hash, nonce: prepared.nonce, resent: true };
+      // The public Arc RPC sometimes answers "method not supported"; timeouts and 5xx are transient too.
+      if (i < 5 && /not supported|timeout|timed out|fetch failed|ECONNRESET|ECONNREFUSED|socket|50[234]|rate limit|429/i.test(m)) {
+        log('warn', 'send retry with the same signed transaction', { hash, attempt: i + 1, error: errText(e) });
+        await sleep(1500 * (i + 1));
+        continue;
+      }
       throw e;
     }
   }
 }
 
-async function refreshFeeds(maxAge) {
-  if (DRY || chainId !== TESTNET_ID) return;
-  const now = Math.floor(Date.now() / 1000);
+async function refreshFeeds(maxAge, now) {
+  const out = [];
   for (const feed of MOCK_FEEDS) {
     try {
-      const [owner, round] = await Promise.all([
+      const [owner, rd] = await Promise.all([
         pub.readContract({ address: feed, abi: feedAbi, functionName: 'owner' }),
         pub.readContract({ address: feed, abi: feedAbi, functionName: 'latestRoundData' }),
       ]);
-      if (owner.toLowerCase() !== account.address.toLowerCase()) { log('warn', 'mock feed not owned by keeper, skipped', { feed }); continue; }
-      const age = now - Number(round[3]);
+      const age = now - Number(rd[3]);
+      const row = { feed, price: rd[1], ageSec: age, stale: age > Number(maxAge) };
+      out.push(row);
+      if (DRY || !account) continue;
+      if (owner.toLowerCase() !== account.address.toLowerCase()) { log('warn', 'mock feed not owned by keeper, not refreshed', { feed, owner }); continue; }
       if (age < Number(maxAge) / 2) continue;
-      const hash = await send({ address: feed, abi: feedAbi, functionName: 'setPrice', args: [round[1]] });
-      await pub.waitForTransactionReceipt({ hash });
-      log('info', 'mock feed refreshed with its unchanged price (testnet only)', { feed, price: round[1], ageBefore: age, tx: hash });
-    } catch (e) { log('warn', 'mock feed refresh failed', { feed, error: e.shortMessage || e.message }); }
+      const r = await send({ address: feed, abi: feedAbi, functionName: 'setPrice', args: [rd[1]] });
+      if (!r.hash) continue;
+      await pub.waitForTransactionReceipt({ hash: r.hash, timeout: RECEIPT_TIMEOUT_MS });
+      row.refreshedTx = r.hash;
+      row.ageSec = 0;
+      row.stale = false;
+      log('info', 'mock feed refreshed', { source: 'mock-feed-refresh', feed, price: rd[1], ageBefore: age, tx: r.hash });
+    } catch (e) { log('warn', 'mock feed refresh failed', { source: 'mock-feed-refresh', feed, error: errText(e) }); }
   }
+  return out;
 }
 
+// Adapter and position never change for a policy id, so this cache stays valid; it is rebuilt on restart.
+const posOf = new Map();
+const tokenMeta = new Map();
+async function policyPosition(id) {
+  if (!posOf.has(id)) {
+    const p = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'policy', args: [id] });
+    posOf.set(id, { adapter: p.params.adapter, positionId: p.params.positionId, token: p.token });
+  }
+  return posOf.get(id);
+}
+async function meta(token) {
+  if (!tokenMeta.has(token)) {
+    const [decimals, symbol] = await Promise.all([
+      pub.readContract({ address: token, abi: erc20Abi, functionName: 'decimals' }),
+      pub.readContract({ address: token, abi: erc20Abi, functionName: 'symbol' }).catch(() => '?'),
+    ]);
+    tokenMeta.set(token, { decimals, symbol });
+  }
+  return tokenMeta.get(token);
+}
+const amt = (x, m) => `${formatUnits(x, m.decimals)} ${m.symbol}`;
+
+const state = { lastSuccessAt: null, lastRoundAt: null, consecutiveFailures: 0, rounds: 0, executions: 0, lastError: null, lastGasUsdc: null };
+
 async function round() {
+  const t0 = Date.now();
+  const blk = await pub.getBlock();
+  const now = Number(blk.timestamp);
   const [next, paused, maxAge] = await Promise.all([
-    pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'nextPolicyId' }),
-    pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'paused' }),
-    pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'maxOracleAge' }),
+    pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'nextPolicyId', blockNumber: blk.number }),
+    pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'paused', blockNumber: blk.number }),
+    pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'maxOracleAge', blockNumber: blk.number }),
   ]);
-  if (paused) { log('warn', 'manager is paused by admin; nothing can execute'); return { executed: 0, failed: 0 }; }
-  if (MOCK_FEEDS.length) await refreshFeeds(maxAge);
+  const feeds = MOCK_FEEDS.length ? await refreshFeeds(maxAge, now) : [];
 
   const ids = []; for (let i = 1n; i < next; i++) ids.push(i);
-  const quotes = await Promise.all(ids.map((id) => pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'quote', args: [id] })
-    .then((q) => ({ id, q })).catch((e) => ({ id, error: e.shortMessage || e.message }))));
-  const counts = {};
+  const head = await pub.getBlock();
+  const quotes = await Promise.all(ids.map(async (id) => {
+    try {
+      const q = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'quote', args: [id], blockNumber: head.number });
+      return { id, q, skip: SKIP[q.skip] ?? `Unknown${q.skip}` };
+    } catch (e) { return { id, error: errText(e) }; }
+  }));
+
+  const skips = {};
+  const watch = []; // live policies: id, reason, hf, price age
   const ready = [];
   for (const r of quotes) {
-    if (r.error) { counts.QuoteError = (counts.QuoteError ?? 0) + 1; continue; }
-    const s = SKIP[r.q.skip] ?? `Unknown${r.q.skip}`;
-    counts[s] = (counts[s] ?? 0) + 1;
-    if (s === 'None') ready.push(r);
-  }
-  log('info', 'round', { block: await pub.getBlockNumber(), policies: ids.length, skips: counts, executable: ready.map((r) => ({ id: r.id, hf: hf(r.q.hf), amount: r.q.amount })) });
-
-  let executed = 0, failed = 0;
-  for (const { id, q } of ready.slice(0, MAX_TX_PER_ROUND)) {
-    if (DRY) { log('info', 'dry-run: would execute', { id, amount: q.amount, hf: hf(q.hf) }); continue; }
+    const k = r.error ? 'QuoteError' : r.skip;
+    skips[k] = (skips[k] ?? 0) + 1;
+    if (r.error) { watch.push({ id: r.id, skip: 'QuoteError', error: r.error }); continue; }
+    if (r.skip === 'NotActive') continue; // paused or revoked: counted, not listed
+    let priceAgeSec = null;
     try {
-      const hash = await send({ address: MANAGER, abi: pmAbi, functionName: 'executeProtection', args: [id] });
-      const rcpt = await pub.waitForTransactionReceipt({ hash, timeout: 60_000 });
-      if (rcpt.status !== 'success') throw new Error(`reverted on-chain (${hash})`);
+      const pos = await policyPosition(r.id);
+      const s = await pub.readContract({ address: pos.adapter, abi: adapterAbi, functionName: 'positionState', args: [pos.positionId], blockNumber: head.number });
+      priceAgeSec = Number(head.timestamp) - Number(s.priceUpdatedAt);
+    } catch { /* reported as null */ }
+    // quote() fills hf only once it gets past the early checks (cooldown, expiry, stale price...).
+    watch.push({ id: r.id, skip: r.skip, hf: r.q.hf === 0n ? null : hf(r.q.hf), debt: r.q.debt, priceAgeSec });
+    if (r.skip === 'None') ready.push(r);
+  }
+
+  let gasUsdc = null;
+  if (keeperAddress) {
+    gasUsdc = Number(formatUnits(await pub.getBalance({ address: keeperAddress }), 18));
+    state.lastGasUsdc = gasUsdc;
+  }
+  log('info', 'round', {
+    block: head.number, blockTime: Number(head.timestamp), paused, maxOracleAge: Number(maxAge), policies: ids.length,
+    skips, live: watch, executable: ready.map((r) => r.id), feeds, gasUsdc,
+    lastSuccessAt: state.lastSuccessAt, ms: Date.now() - t0,
+  });
+  if (paused) log('warn', 'manager is paused by admin; nothing can execute');
+  if (gasUsdc !== null && gasUsdc < MIN_GAS_USDC) log('warn', 'keeper gas balance is low', { keeper: keeperAddress, usdc: gasUsdc.toFixed(4), min: MIN_GAS_USDC });
+  for (const f of feeds) if (f.stale) log('warn', 'price feed is stale; policies on it cannot execute', { feed: f.feed, ageSec: f.ageSec, maxOracleAge: Number(maxAge) });
+
+  let executed = 0, failed = 0, changed = 0;
+  for (const { id, q } of ready.slice(0, MAX_TX_PER_ROUND)) {
+    const pos = await policyPosition(id);
+    const m = await meta(pos.token);
+    if (DRY) { log('info', 'dry-run: would execute', { id, amount: amt(q.amount, m), hf: hf(q.hf), debt: amt(q.debt, m) }); continue; }
+    try {
+      const r = await send({ address: MANAGER, abi: pmAbi, functionName: 'executeProtection', args: [id] });
+      if (r.changed) {
+        // Another keeper, the owner or a price move got there first. Nothing was sent.
+        log('info', 'policy no longer executable at send time; nothing sent', { id, reason: r.changed, quotedAmount: amt(q.amount, m) });
+        changed++;
+        continue;
+      }
+      log('info', 'execution sent', { id, tx: r.hash, nonce: r.nonce, quotedAmount: amt(q.amount, m) });
+      const rcpt = await pub.waitForTransactionReceipt({ hash: r.hash, timeout: RECEIPT_TIMEOUT_MS });
+      if (rcpt.status !== 'success') throw Object.assign(new Error(`reverted on-chain (${r.hash})`), { tx: r.hash });
       const ev = parseEventLogs({ abi: pmAbi, logs: rcpt.logs, eventName: 'ProtectionExecuted' })[0]?.args;
-      log('info', 'executed', { id, tx: hash, gasUsed: rcpt.gasUsed, repaid: ev?.amount ?? null, hfBefore: ev ? hf(ev.hfBefore) : hf(q.hf), hfAfter: ev ? hf(ev.hfAfter) : null, debtAfter: ev?.debtAfter ?? null });
+      log('info', 'executed', {
+        id, tx: r.hash, block: rcpt.blockNumber, sender: keeperAddress, gasUsed: rcpt.gasUsed,
+        repaid: ev ? amt(ev.amount, m) : null, debtBefore: ev ? amt(ev.debtBefore, m) : null, debtAfter: ev ? amt(ev.debtAfter, m) : null,
+        hfBefore: hf(ev?.hfBefore ?? q.hf), hfAfter: hf(ev?.hfAfter),
+      });
       executed++;
     } catch (e) {
-      // Another keeper, a price move or a cooldown can make a quote stale between read and send; the contract re-checks everything.
-      log('warn', 'execution failed', { id, error: e.shortMessage || e.message });
+      const rv = revertOf(e);
+      log('warn', 'execution failed', { id, tx: e.tx ?? null, error: errText(e), revert: rv?.name ?? null, reason: rv?.reason ?? null });
       failed++;
     }
   }
   if (ready.length > MAX_TX_PER_ROUND) log('info', 'more executable policies left for the next round', { left: ready.length - MAX_TX_PER_ROUND });
-  if (account) {
-    const bal = Number(formatUnits(await pub.getBalance({ address: account.address }), 18));
-    if (bal < MIN_GAS_USDC) log('warn', 'keeper gas balance is low', { usdc: bal.toFixed(4) });
+  state.executions += executed;
+  return { executed, failed, changed };
+}
+
+async function guardedRound() {
+  state.lastRoundAt = new Date().toISOString();
+  state.rounds++;
+  try {
+    const r = await round();
+    state.lastSuccessAt = new Date().toISOString();
+    if (state.consecutiveFailures) log('info', 'recovered', { afterFailedRounds: state.consecutiveFailures });
+    state.consecutiveFailures = 0;
+    state.lastError = null;
+    return r;
+  } catch (e) {
+    state.consecutiveFailures++;
+    state.lastError = errText(e);
+    log(state.consecutiveFailures >= 4 ? 'error' : 'warn', 'round failed', { error: state.lastError, consecutiveFailures: state.consecutiveFailures, lastSuccessAt: state.lastSuccessAt });
+    return null;
   }
-  return { executed, failed };
+}
+
+if (ONCE || DRY) {
+  const r = await guardedRound();
+  process.exit(!r || r.failed ? 1 : 0);
+}
+
+if (HEALTH_PORT) {
+  createServer((req, res) => {
+    const age = state.lastSuccessAt ? Date.now() - Date.parse(state.lastSuccessAt) : Infinity;
+    const ok = age < INTERVAL_MS * 4 + 30_000;
+    res.writeHead(ok ? 200 : 503, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok, keeper: keeperAddress, ...state }));
+  }).listen(HEALTH_PORT, () => log('info', 'health endpoint listening', { port: HEALTH_PORT }));
 }
 
 let stop = false;
 process.on('SIGINT', () => { stop = true; log('info', 'stopping after this round'); });
 process.on('SIGTERM', () => { stop = true; });
-
-if (ONCE || DRY) {
-  const r = await round();
-  process.exit(r.failed ? 1 : 0);
-}
 while (!stop) {
-  try { await round(); } catch (e) { log('error', 'round failed', { error: e.shortMessage || e.message }); }
-  for (let waited = 0; waited < INTERVAL_MS && !stop; waited += 500) await sleep(500);
+  await guardedRound();
+  for (let waited = 0; waited < INTERVAL_MS && !stop; waited += 250) await sleep(250);
 }
 log('info', 'keeper stopped');
+process.exit(0);

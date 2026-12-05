@@ -1,0 +1,279 @@
+#!/usr/bin/env node
+/**
+ * Keeper integration test on a local anvil chain (no testnet funds, no secrets).
+ *
+ * Deploys the real contracts from ../contracts/out (run `forge build` first), opens a mock position and a
+ * policy, then runs keeper.mjs as a child process and checks what it does:
+ *   1. dry-run above trigger: reports, sends nothing
+ *   2. dry-run below trigger: reports the quoted amount
+ *   3. --once: executes, amount capped by maxPerExecution, ProtectionExecuted logged with tx hash
+ *   4. --once again: Cooldown, nothing sent
+ *   5. two keepers in the same block: the debt is repaid once, the loser sends nothing or reverts on-chain
+ *   6. daily limit: partial amount, then NothingToRepay
+ *   7. loop through an RPC outage: rounds fail, keeper recovers and executes without a duplicate
+ *   8. restart: the new process reads the on-chain state (Cooldown) and sends nothing
+ *
+ * Usage: node test/e2e.mjs   (needs anvil on PATH or in ~/.foundry/bin)
+ */
+import { spawn } from 'node:child_process';
+import { readFileSync, existsSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { homedir } from 'node:os';
+import { createPublicClient, createWalletClient, defineChain, http, parseUnits } from 'viem';
+import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const OUT = join(here, '..', '..', 'contracts', 'out');
+const KEEPER = join(here, '..', 'keeper.mjs');
+const PORT = 18645, PROXY_PORT = 18646;
+const RPC = `http://127.0.0.1:${PORT}`;
+// anvil's default dev mnemonic: 0 admin/deployer, 1 keeper, 2 second keeper, 3 alice
+const KEYS = [0, 1, 2, 3].map((i) => `0x${Buffer.from(mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex: i }).getHdKey().privateKey).toString('hex')}`);
+const [admin, k1, k2, alice] = KEYS.map((k) => privateKeyToAccount(k));
+const USD = 1_000_000n;
+
+let failures = 0;
+const ok = (cond, name, extra) => {
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra !== undefined ? `  ${JSON.stringify(extra, (_, v) => (typeof v === 'bigint' ? v.toString() : v))}` : ''}`);
+  if (!cond) failures++;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const art = (name) => JSON.parse(readFileSync(join(OUT, `${name}.sol`, `${name}.json`), 'utf8'));
+
+// ------------------------------------------------------------------ chain
+const anvilBin = existsSync(join(homedir(), '.foundry/bin/anvil')) ? join(homedir(), '.foundry/bin/anvil') : 'anvil';
+const anvil = spawn(anvilBin, ['--chain-id', '5042002', '--port', String(PORT), '--silent'], { stdio: 'ignore' });
+process.on('exit', () => anvil.kill());
+const chain = defineChain({ id: 5042002, name: 'anvil-arc', nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
+const pub = createPublicClient({ chain, transport: http(RPC) });
+for (let i = 0; i < 50; i++) { try { await pub.getChainId(); break; } catch { await sleep(200); } }
+const w = (acct) => createWalletClient({ account: acct, chain, transport: http(RPC) });
+const rpc = (method, params = []) => pub.request({ method, params });
+
+async function deploy(name, args = []) {
+  const a = art(name);
+  const hash = await w(admin).deployContract({ abi: a.abi, bytecode: a.bytecode.object, args });
+  const r = await pub.waitForTransactionReceipt({ hash });
+  return { address: r.contractAddress, abi: a.abi };
+}
+async function tx(acct, c, fn, args = []) {
+  const { request } = await pub.simulateContract({ account: acct, address: c.address, abi: c.abi, functionName: fn, args });
+  const hash = await w(acct).writeContract(request);
+  const r = await pub.waitForTransactionReceipt({ hash });
+  if (r.status !== 'success') throw new Error(`${fn} reverted`);
+  return r;
+}
+const read = (c, fn, args = []) => pub.readContract({ address: c.address, abi: c.abi, functionName: fn, args });
+
+const usdc = await deploy('MockERC20', ['USD Coin (test)', 'USDC', 6]);
+const mbtc = await deploy('MockERC20', ['Mock cirBTC', 'mcirBTC', 8]);
+const feed = await deploy('MockPriceFeed', [8, 80_000n * 10n ** 8n]);
+const market = await deploy('MockLendingMarket', [mbtc.address, usdc.address, feed.address, parseUnits('0.8', 18)]);
+const adapter = await deploy('MockLendingAdapter', [market.address]);
+const vault = await deploy('ReserveVault', [[usdc.address]]);
+const manager = await deploy('ProtectionManager', [vault.address, admin.address, 3600n]);
+const executor = await deploy('RepayExecutor', [manager.address]);
+await tx(admin, manager, 'bindExecutor', [executor.address]);
+await tx(admin, manager, 'setAdapter', [adapter.address, true]);
+await tx(admin, manager, 'setKeeper', [k1.address, true]);
+await tx(admin, manager, 'setKeeper', [k2.address, true]);
+await tx(admin, vault, 'bind', [manager.address, executor.address]);
+await tx(admin, usdc, 'mint', [admin.address, 1_000_000n * USD]);
+await tx(admin, usdc, 'approve', [market.address, 1_000_000n * USD]);
+await tx(admin, market, 'supply', [1_000_000n * USD]);
+
+// alice: 0.1 cirBTC at 80,000, LT 0.8, debt 4,000 -> HF 1.6
+await tx(admin, mbtc, 'mint', [alice.address, 10_000_000n]);
+await tx(alice, mbtc, 'approve', [market.address, 10_000_000n]);
+await tx(alice, market, 'depositCollateral', [10_000_000n]);
+await tx(alice, market, 'borrow', [4_000n * USD]);
+await tx(admin, usdc, 'mint', [alice.address, 3_000n * USD]);
+await tx(alice, usdc, 'approve', [vault.address, 3_000n * USD]);
+await tx(alice, vault, 'deposit', [usdc.address, 3_000n * USD]);
+const block = await pub.getBlock();
+const params = {
+  adapter: adapter.address, positionId: `0x${alice.address.slice(2).toLowerCase().padStart(64, '0')}`,
+  trigger: parseUnits('1.3', 18), target: parseUnits('1.6', 18), maxPerExecution: 200n * USD, dailyLimit: 500n * USD,
+  cooldown: 30, expiry: block.timestamp + 86_400n * 30n,
+};
+await tx(alice, manager, 'createPolicy', [params, 1_000n * USD]);
+const debt = () => read(market, 'debtOf', [alice.address]);
+const warpFresh = async (secs, price) => {
+  await rpc('evm_increaseTime', [secs]);
+  await rpc('evm_mine');
+  const [, p] = await read(feed, 'latestRoundData');
+  await tx(admin, feed, 'setPrice', [price ?? p]);
+};
+
+// ------------------------------------------------------------------ keeper runner
+function runKeeper(argv, { key, rpc = RPC, envExtra = {}, timeoutMs = 60_000 } = {}) {
+  const child = spawn(process.execPath, [KEEPER, ...argv], {
+    env: { PATH: process.env.PATH, ARC_RPC_URL: rpc, PROTECTION_MANAGER: manager.address, KEEPER_PRIVATE_KEY: key ?? '', INTERVAL_MS: '1000', RECEIPT_TIMEOUT_MS: '20000', ...envExtra },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const lines = [];
+  let buf = '';
+  child.stdout.on('data', (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const l = buf.slice(0, i); buf = buf.slice(i + 1);
+      try { lines.push(JSON.parse(l)); } catch { lines.push({ raw: l }); }
+    }
+  });
+  child.stderr.on('data', (d) => lines.push({ stderr: String(d) }));
+  const done = new Promise((res) => {
+    const t = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    child.on('exit', (code) => { clearTimeout(t); res(code); });
+  });
+  return { child, lines, done, find: (msg) => lines.filter((l) => l.msg === msg) };
+}
+
+// 1. dry-run above trigger
+{
+  const k = runKeeper(['--dry-run']);
+  const code = await k.done;
+  const r = k.find('round')[0];
+  ok(code === 0 && r?.skips?.AboveTrigger === 1 && r.executable.length === 0, '1 dry-run above trigger reports AboveTrigger, sends nothing', r?.skips);
+}
+
+// 2. price drop -> HF 1.2, dry-run reports the quoted amount
+await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
+{
+  const k = runKeeper(['--dry-run']);
+  await k.done;
+  const would = k.find('dry-run: would execute')[0];
+  ok(would?.amount === '200 USDC' && (await debt()) === 4_000n * USD, '2 dry-run below trigger quotes 200 USDC (maxPerExecution) and sends nothing', would);
+}
+
+// 3. --once executes, capped by maxPerExecution
+{
+  const k = runKeeper(['--once'], { key: KEYS[1] });
+  const code = await k.done;
+  const ex = k.find('executed')[0];
+  ok(code === 0 && ex?.repaid === '200 USDC' && /^0x[0-9a-f]{64}$/.test(ex?.tx ?? '') && (await debt()) === 3_800n * USD,
+    '3 --once executes 200 USDC with tx hash, debt 4,000 -> 3,800', { tx: ex?.tx, hfBefore: ex?.hfBefore, hfAfter: ex?.hfAfter });
+  ok(ex?.hfAfter && Number(ex.hfAfter) < 1.6, '3b HF after stays below target because the cap binds', ex?.hfAfter);
+}
+
+// 4. --once again inside cooldown: nothing sent
+{
+  const nonce = await pub.getTransactionCount({ address: k1.address });
+  const k = runKeeper(['--once'], { key: KEYS[1] });
+  const code = await k.done;
+  ok(code === 0 && k.find('round')[0]?.skips?.Cooldown === 1 && (await pub.getTransactionCount({ address: k1.address })) === nonce,
+    '4 inside cooldown: skip Cooldown, no transaction', k.find('round')[0]?.skips);
+}
+
+// 5. two keepers race in the same block
+{
+  await warpFresh(31);
+  await rpc('evm_setAutomine', [false]);
+  await rpc('evm_setIntervalMining', [3]);
+  const a = runKeeper(['--once'], { key: KEYS[1] });
+  const b = runKeeper(['--once'], { key: KEYS[2] });
+  await Promise.all([a.done, b.done]);
+  await rpc('evm_setIntervalMining', [0]);
+  await rpc('evm_setAutomine', [true]);
+  const exec = [...a.find('executed'), ...b.find('executed')];
+  const lost = [...a.find('execution failed'), ...b.find('execution failed'), ...a.find('policy no longer executable at send time; nothing sent'), ...b.find('policy no longer executable at send time; nothing sent')];
+  ok(exec.length === 1 && lost.length === 1 && (await debt()) === 3_600n * USD,
+    '5 two keepers, one block: debt repaid once (3,800 -> 3,600), loser is refused by the contract', { winner: exec[0]?.tx, loser: lost[0]?.msg, reason: lost[0]?.reason ?? lost[0]?.revert ?? lost[0]?.error });
+}
+
+// 6. daily limit 500: 400 spent, so 100 is paid, then NothingToRepay. Price 55,000: HF 4,400 / 3,600 = 1.22
+{
+  await warpFresh(31, 55_000n * 10n ** 8n);
+  const k = runKeeper(['--once'], { key: KEYS[1] });
+  await k.done;
+  ok(k.find('executed')[0]?.repaid === '100 USDC' && (await debt()) === 3_500n * USD, '6 daily limit: only the 100 USDC left today is paid', k.find('executed')[0]?.repaid);
+  await warpFresh(31);
+  const k2 = runKeeper(['--once'], { key: KEYS[1] });
+  await k2.done;
+  ok(k2.find('round')[0]?.skips?.NothingToRepay === 1 && (await debt()) === 3_500n * USD, '6b daily limit reached: NothingToRepay, nothing sent', k2.find('round')[0]?.skips);
+}
+
+// 7. loop through an RPC outage
+{
+  let failing = false;
+  const proxy = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    if (failing) { res.writeHead(503); res.end('down'); return; }
+    try {
+      const r = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+      res.writeHead(r.status, { 'content-type': 'application/json' });
+      res.end(await r.text());
+    } catch { res.writeHead(502); res.end(); }
+  });
+  await new Promise((r) => proxy.listen(PROXY_PORT, r));
+  const k = runKeeper([], { key: KEYS[1], rpc: `http://127.0.0.1:${PROXY_PORT}`, timeoutMs: 120_000 });
+  for (let i = 0; i < 100 && !k.find('round').length; i++) await sleep(200);
+  failing = true;
+  // Make the policy executable again while the keeper cannot see the chain: raise the daily limit
+  // (alice's update) and move to a fresh day window is not needed: limit 2,000 leaves room today.
+  await tx(alice, manager, 'updatePolicy', [1n, { ...params, dailyLimit: 2_000n * USD }]);
+  await warpFresh(31);
+  for (let i = 0; i < 150 && k.find('round failed').length < 2; i++) await sleep(200);
+  const debtDuring = await debt();
+  failing = false;
+  for (let i = 0; i < 150 && !k.find('executed').length; i++) await sleep(200);
+  await sleep(2500); // a few more rounds: must not execute again (cooldown)
+  k.child.kill('SIGTERM');
+  await k.done;
+  proxy.close();
+  ok(k.find('round failed').length >= 2 && debtDuring === 3_500n * USD, '7 RPC down: rounds fail and are logged, nothing is sent', { failed: k.find('round failed').length });
+  ok(k.find('recovered').length >= 1 && k.find('executed').length === 1 && (await debt()) === 3_300n * USD,
+    '7b RPC back: keeper recovers and executes exactly once (3,500 -> 3,300)', { executed: k.find('executed').map((e) => e.tx) });
+  const lastRound = k.find('round').at(-1);
+  ok(!!lastRound?.lastSuccessAt && lastRound.gasUsdc > 0 && lastRound.live?.[0]?.priceAgeSec !== undefined,
+    '7c round log carries lastSuccessAt, gas balance, skip reasons and price age', { lastSuccessAt: lastRound?.lastSuccessAt, live: lastRound?.live });
+}
+
+// 8. restart: state comes from chain
+{
+  const nonce = await pub.getTransactionCount({ address: k1.address });
+  const k = runKeeper(['--once'], { key: KEYS[1] });
+  await k.done;
+  ok(k.find('round')[0]?.skips?.Cooldown === 1 && (await pub.getTransactionCount({ address: k1.address })) === nonce,
+    '8 restart inside cooldown: reads on-chain state, sends nothing', k.find('round')[0]?.skips);
+}
+
+// 9. an unregistered key is refused before any send
+{
+  await tx(admin, manager, 'setKeeper', [k2.address, false]);
+  const k = runKeeper(['--once'], { key: KEYS[2] });
+  const code = await k.done;
+  ok(code === 2 && k.lines.some((l) => /not a registered keeper/.test(l.msg ?? '')), '9 unregistered keeper exits before sending', code);
+}
+
+// 10. the node accepts a transaction but the answer is lost (504): the same signed bytes are re-sent,
+//     never a second transaction
+{
+  let dropped = 0;
+  const proxy = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const r = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    const text = await r.text();
+    if (!dropped && body.includes('eth_sendRawTransaction')) { dropped++; res.writeHead(504); res.end('gateway timeout'); return; }
+    res.writeHead(r.status, { 'content-type': 'application/json' });
+    res.end(text);
+  });
+  await new Promise((r) => proxy.listen(PROXY_PORT + 1, r));
+  await warpFresh(31, 50_000n * 10n ** 8n); // HF 4,000 / 3,300 = 1.21
+  const nonce = await pub.getTransactionCount({ address: k1.address });
+  const k = runKeeper(['--once'], { key: KEYS[1], rpc: `http://127.0.0.1:${PROXY_PORT + 1}` });
+  const code = await k.done;
+  proxy.close();
+  const retry = k.find('send retry with the same signed transaction')[0];
+  const ex = k.find('executed')[0];
+  ok(code === 0 && dropped === 1 && retry?.hash === ex?.tx && (await pub.getTransactionCount({ address: k1.address })) === nonce + 1,
+    '10 lost send response: same hash re-sent, exactly one transaction (nonce +1)', { retried: retry?.hash, executed: ex?.tx });
+}
+
+console.log(failures ? `\n${failures} check(s) failed` : '\nall keeper checks passed');
+anvil.kill();
+process.exit(failures ? 1 : 0);
