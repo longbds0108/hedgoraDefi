@@ -23,7 +23,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { fetchStorkUpdate, STORK_REST } from './stork.mjs';
-import { assertNoJump, fetchSpotPrice, parsePairs } from './price-source.mjs';
+import { assertNoJump, fetchPrice, parsePairs } from './price-source.mjs';
 
 const args = new Set(process.argv.slice(2));
 const ONCE = args.has('--once');
@@ -49,7 +49,8 @@ const WS_RPC = env('ARC_WS_URL', RPC.replace(/^https:/, 'wss:').replace(/^http:/
 // a due refresh publishes the public spot price instead (no API key). A failed read publishes nothing.
 const MOCK_FEEDS = env('REFRESH_MOCK_FEEDS', '').split(',').map((s) => s.trim()).filter(Boolean);
 const PRICE_SOURCE_ON = env('MOCK_PRICE_SOURCE', '') === 'coinbase';
-const PRICE_SOURCE_URL = env('PRICE_SOURCE_BASE_URL', 'https://api.coinbase.com');
+const COINBASE_URL = env('PRICE_SOURCE_BASE_URL', 'https://api.coinbase.com');
+const HYPERLIQUID_URL = env('HYPERLIQUID_API_URL', 'https://api.hyperliquid.xyz');
 const PRICE_PAIRS = PRICE_SOURCE_ON ? parsePairs(env('MOCK_PRICE_PAIRS', '')) : new Map();
 const TESTNET_ID = 5042002;
 // Optional: Stork signed prices. Lending adapters whose market reads a StorkPriceAdapter, as adapter:ASSET pairs.
@@ -230,15 +231,15 @@ async function refreshFeeds(maxAge, now) {
       if (age < Number(maxAge) / 2) continue; // not due yet: no price read, no source call
       // Default: the current price, re-posted. With a price source: the public spot price, or nothing if that read fails.
       let target = rd[1];
-      const pair = PRICE_PAIRS.get(feed.toLowerCase());
-      if (PRICE_SOURCE_ON && pair) {
+      const want = PRICE_PAIRS.get(feed.toLowerCase());
+      if (PRICE_SOURCE_ON && want) {
         try {
-          target = await fetchSpotPrice(pair, { baseUrl: PRICE_SOURCE_URL });
+          target = await fetchPrice(want, { coinbaseUrl: COINBASE_URL, hyperliquidUrl: HYPERLIQUID_URL });
           assertNoJump(rd[1], target);
           row.sourcePrice = target;
         } catch (e) {
           row.sourceError = errText(e);
-          log('warn', 'price source failed; mock feed not refreshed', { source: 'mock-feed-refresh', feed, pair, error: errText(e) });
+          log('warn', 'price source failed; mock feed not refreshed', { source: 'mock-feed-refresh', feed, pair: want.source + ':' + want.pair, error: errText(e) });
           continue;
         }
       }
@@ -251,7 +252,7 @@ async function refreshFeeds(maxAge, now) {
       row.refreshedTx = r.hash;
       row.ageSec = 0;
       row.stale = false;
-      log('info', 'mock feed refreshed', { source: 'mock-feed-refresh', feed, price: target, pair: pair ?? null, ageBefore: age, tx: r.hash });
+      log('info', 'mock feed refreshed', { source: 'mock-feed-refresh', feed, price: target, priceFrom: want ? want.source + ':' + want.pair : null, ageBefore: age, tx: r.hash });
     } catch (e) { log('warn', 'mock feed refresh failed', { source: 'mock-feed-refresh', feed, error: errText(e) }); }
   }
   return out;
