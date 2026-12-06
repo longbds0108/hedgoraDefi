@@ -7,7 +7,7 @@ type Mode = 'pending' | 'animated' | 'still' | 'fallback';
 /**
  * Luminous Protection Core.
  * WebGL artwork is imported only in the browser, after the page is interactive and the stage is near the viewport.
- * Reduced motion and low-power devices get a single rendered still frame. Small screens animate with lighter geometry.
+ * Reduced motion and data-saver requests get a single rendered still frame. Small screens and low-end devices animate with lighter geometry.
  * No WebGL → a hand-built SVG composition is kept.
  */
 export const LuminousCore = forwardRef<HTMLDivElement, { variant?: 'hero' | 'access'; className?: string }>(function LuminousCore(
@@ -26,9 +26,12 @@ export const LuminousCore = forwardRef<HTMLDivElement, { variant?: 'hero' | 'acc
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const small = window.matchMedia('(max-width: 768px)').matches;
     const nav = navigator as Navigator & { connection?: { saveData?: boolean }; deviceMemory?: number };
-    const lowPower = (nav.hardwareConcurrency ?? 8) <= 4 || (nav.deviceMemory ?? 8) <= 4 || !!nav.connection?.saveData;
-    // Small screens animate too, with the lighter geometry (light = true). Reduced motion and low-power devices stay still.
-    const animate = !reduce && !lowPower;
+    const saveData = !!nav.connection?.saveData;
+    // Low-end hardware (few cores, little memory) is common on phones, so it gets the light geometry and a lower
+    // pixel ratio, not a still frame. Still frames are reserved for reduced motion and data-saver requests.
+    const lowEnd = (nav.hardwareConcurrency ?? 8) <= 4 || (nav.deviceMemory ?? 8) <= 4;
+    const animate = !reduce && !saveData;
+    const light = small || lowEnd;
 
     const probe = document.createElement('canvas');
     const gl = probe.getContext('webgl2') || probe.getContext('webgl');
@@ -38,7 +41,7 @@ export const LuminousCore = forwardRef<HTMLDivElement, { variant?: 'hero' | 'acc
       try {
         const [THREE, { mountCore }] = await Promise.all([import('three'), import('@/lib/core-scene')]);
         if (cancelled) return;
-        dispose = mountCore(THREE, el, { animate, light: small || lowPower, variant, onReady: () => !cancelled && setReady(true) });
+        dispose = mountCore(THREE, el, { animate, light, variant, onReady: () => !cancelled && setReady(true) });
         setMode(animate ? 'animated' : 'still');
       } catch {
         if (!cancelled) setMode('fallback');

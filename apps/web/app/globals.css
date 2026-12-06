@@ -1219,3 +1219,56 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .landing-home .site-footer { color: var(--ink-muted); }
 .landing-home .footer-grid a { transition: color 160ms ease; }
 .landing-home .footer-grid a:hover, .landing-home .footer-grid a:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Visual audit (1440/1920/768/390): the grid behind section copy was cutting through headings and cards.
+   Quieter on all sizes, quieter again on tablet and phone. */
+.landing-home .technical-canvas::before { opacity: 0.55; }
+@media (max-width: 768px) { .landing-home .technical-canvas::before { opacity: 0.3; } }
+
+/* Dashboard preview: the empty fields were shimmering like a loading state. Show them as static, dashed
+   placeholders so the "no sample numbers" note reads as intended. */
+.landing-home .tour-skel { animation: none; background: none; border: 1px dashed var(--border-strong); height: 20px; }
+
+/* Reserve diagram labels were about 9 px on desktop and under 5 px on phones. */
+.landing-home .reserve-flow .chart-svg text { font-size: 12.5px; }
+@media (max-width: 680px) { .landing-home .reserve-flow .chart-svg text { font-size: 16px; } }
+
+/* Section system: corner-bracket panels, the risk terminal, policy identifiers, receipt framing. */
+.landing-home .lh-bracket { position: relative; }
+.landing-home .lh-bracket::before, .landing-home .lh-bracket::after { content: ''; position: absolute; width: 14px; height: 14px; border: 0 solid var(--accent); pointer-events: none; }
+.landing-home .lh-bracket::before { top: -1px; left: -1px; border-top-width: 1px; border-left-width: 1px; }
+.landing-home .lh-bracket::after { bottom: -1px; right: -1px; border-bottom-width: 1px; border-right-width: 1px; }
+
+/* Risk: one terminal, controls and chart above, results strip below. */
+.landing-home .lh-terminal { background: var(--surface); border: 1px solid var(--border); }
+.landing-home .lh-terminal > .ed-risk { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); padding: clamp(20px, 3vw, 40px) clamp(20px, 3vw, 40px) 0; }
+/* The controls column sizes the price move to itself, so a long value such as −14.75% stays inside its column. */
+.landing-home .lh-terminal > .ed-risk > .stack-lg { container-type: inline-size; min-width: 0; }
+.landing-home .lh-terminal .ed-giant { font-size: clamp(64px, 22cqi, 104px); }
+/* cirBTC and USDC stay on one row on desktop; the icons and text shrink a little to fit the column. */
+@media (min-width: 681px) {
+  .landing-home .lh-terminal .loan-visual { flex-wrap: nowrap; }
+  .landing-home .lh-terminal .loan-visual .coin-lg .token-icon { width: 60px !important; height: 60px !important; }
+  .landing-home .lh-terminal .loan-visual .coin-meta b { font-size: 18px; }
+  .landing-home .lh-terminal .loan-visual .loan-link { min-width: 16px; margin: 0 10px; }
+  .landing-home .lh-terminal .loan-visual .coin { gap: 12px; }
+}
+.landing-home .lh-strip { margin-top: clamp(24px, 3vw, 40px); padding: 0 clamp(20px, 3vw, 40px); }
+.landing-home .lh-strip > div { padding-bottom: clamp(20px, 3vw, 36px); }
+.landing-home .lh-protected { background: var(--primary-soft); }
+.landing-home .lh-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.landing-home .lh-presets button { font: 400 12px/1 var(--font-data); letter-spacing: 0.06em; padding: 9px 12px; background: none; color: var(--secondary); border: 1px solid var(--border-strong); cursor: pointer; transition: border-color 160ms ease, color 160ms ease, background 160ms ease; }
+.landing-home .lh-presets button:hover { border-color: var(--accent); color: var(--foreground); }
+.landing-home .lh-presets button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); background: var(--primary-soft); }
+.landing-home .lh-presets button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 900px) { .landing-home .lh-terminal > .ed-risk { grid-template-columns: minmax(0, 1fr); padding: 20px 20px 0; } .landing-home .lh-strip { padding: 0 20px; } }
+/* Phones: the chart keeps a readable size and scrolls sideways inside its frame instead of shrinking to ~5 px labels. */
+@media (max-width: 680px) { .landing-home .lh-terminal figure.frame { overflow-x: auto; } .landing-home .lh-terminal .chart-svg { min-width: 600px; } }
+
+/* Policy: each parameter carries its identifier. */
+.landing-home .lh-id { display: block; margin-bottom: 4px; font: 400 10.5px/1.2 var(--font-data); letter-spacing: 0.08em; color: var(--accent); }
+
+/* Evidence: receipt header and perforated divider between before and after. */
+.landing-home .lh-receipt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.landing-home .lh-status { font: 400 11px/1.4 var(--font-data); letter-spacing: 0.08em; text-transform: uppercase; color: var(--warning); }
+.landing-home .evidence > .arrow { border-inline-style: dashed; }

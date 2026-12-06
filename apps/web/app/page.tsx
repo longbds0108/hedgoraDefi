@@ -112,7 +112,11 @@ export default function Landing() {
         <section className="ed-section" id="evidence">
           <div className="landing-container">
             <Index n="06" label="The evidence" title="Every execution leaves a receipt." lead="Arc finality is deterministic: once the block commits, the receipt is final." />
-            <div className="evidence">
+            <div className="lh-receipt-head">
+              <span className="technical-label">Execution receipt</span>
+              <span className="lh-status">Illustrative simulation · not verified on-chain</span>
+            </div>
+            <div className="evidence lh-bracket">
               <div className="state">
                 <div className="between"><span className="label">Before</span><span className="pair-icons"><TokenIcon symbol="cirBTC" size={30} /><TokenIcon symbol="USDC" size={30} /></span></div>
                 <div><span className="label">Health factor</span><div className="big t-warning">1.20</div></div>
