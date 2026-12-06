@@ -23,6 +23,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { fetchStorkUpdate, STORK_REST } from './stork.mjs';
+import { assertNoJump, fetchSpotPrice, parsePairs } from './price-source.mjs';
 
 const args = new Set(process.argv.slice(2));
 const ONCE = args.has('--once');
@@ -43,9 +44,13 @@ const HEALTH_STALE_MS = Number(env('HEALTH_STALE_MS', '5000'));
 const ALERT_WEBHOOK_URL = env('ALERT_WEBHOOK_URL', '');
 const ALERT_MIN_INTERVAL_MS = Number(env('ALERT_MIN_INTERVAL_MS', '60000'));
 const WS_RPC = env('ARC_WS_URL', RPC.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:'));
-// Testnet only: mock feeds whose owner is this keeper get their current price re-posted before it goes stale.
-// This never changes a price. Real oracles are never written to; this path is off unless the list is set.
+// Testnet only: mock feeds whose owner is this keeper are re-posted before they go stale. Real oracles are never written to.
+// By default the price is re-posted unchanged. With MOCK_PRICE_SOURCE=coinbase and MOCK_PRICE_PAIRS (feed=BTC-USD, ...),
+// a due refresh publishes the public spot price instead (no API key). A failed read publishes nothing.
 const MOCK_FEEDS = env('REFRESH_MOCK_FEEDS', '').split(',').map((s) => s.trim()).filter(Boolean);
+const PRICE_SOURCE_ON = env('MOCK_PRICE_SOURCE', '') === 'coinbase';
+const PRICE_SOURCE_URL = env('PRICE_SOURCE_BASE_URL', 'https://api.coinbase.com');
+const PRICE_PAIRS = PRICE_SOURCE_ON ? parsePairs(env('MOCK_PRICE_PAIRS', '')) : new Map();
 const TESTNET_ID = 5042002;
 // Optional: Stork signed prices. Lending adapters whose market reads a StorkPriceAdapter, as adapter:ASSET pairs.
 // For those, a stale stored price is refreshed inside the execution (executeProtectionWithPrice). Key stays here.
@@ -222,16 +227,31 @@ async function refreshFeeds(maxAge, now) {
       const age = now - Number(rd[3]);
       const row = { feed, price: rd[1], ageSec: age, stale: age > Number(maxAge) };
       out.push(row);
+      if (age < Number(maxAge) / 2) continue; // not due yet: no price read, no source call
+      // Default: the current price, re-posted. With a price source: the public spot price, or nothing if that read fails.
+      let target = rd[1];
+      const pair = PRICE_PAIRS.get(feed.toLowerCase());
+      if (PRICE_SOURCE_ON && pair) {
+        try {
+          target = await fetchSpotPrice(pair, { baseUrl: PRICE_SOURCE_URL });
+          assertNoJump(rd[1], target);
+          row.sourcePrice = target;
+        } catch (e) {
+          row.sourceError = errText(e);
+          log('warn', 'price source failed; mock feed not refreshed', { source: 'mock-feed-refresh', feed, pair, error: errText(e) });
+          continue;
+        }
+      }
+      row.targetPrice = target;
       if (DRY || !account) continue;
       if (owner.toLowerCase() !== account.address.toLowerCase()) { log('warn', 'mock feed not owned by keeper, not refreshed', { feed, owner }); continue; }
-      if (age < Number(maxAge) / 2) continue;
-      const r = await send({ address: feed, abi: feedAbi, functionName: 'setPrice', args: [rd[1]] });
+      const r = await send({ address: feed, abi: feedAbi, functionName: 'setPrice', args: [target] });
       if (!r.hash) continue;
       await pub.waitForTransactionReceipt({ hash: r.hash, timeout: RECEIPT_TIMEOUT_MS });
       row.refreshedTx = r.hash;
       row.ageSec = 0;
       row.stale = false;
-      log('info', 'mock feed refreshed', { source: 'mock-feed-refresh', feed, price: rd[1], ageBefore: age, tx: r.hash });
+      log('info', 'mock feed refreshed', { source: 'mock-feed-refresh', feed, price: target, pair: pair ?? null, ageBefore: age, tx: r.hash });
     } catch (e) { log('warn', 'mock feed refresh failed', { source: 'mock-feed-refresh', feed, error: errText(e) }); }
   }
   return out;

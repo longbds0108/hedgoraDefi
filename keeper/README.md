@@ -77,6 +77,9 @@ After it starts, check for the `keeper started` line (chainId 5042002 and the v2
 | `ALERT_MIN_INTERVAL_MS` | `60000` | Per-alert-key webhook rate limit |
 | `HEALTH_STALE_MS` | `5000` | `/health` returns 503 if no successful block round is recent |
 | `REFRESH_MOCK_FEEDS` | empty | Testnet only, see below |
+| `MOCK_PRICE_SOURCE` | empty | Set to `coinbase` to publish public spot prices for the mock feeds listed in `MOCK_PRICE_PAIRS`. Testnet only, see below |
+| `MOCK_PRICE_PAIRS` | empty | Comma list `feed=BASE-QUOTE`, for example `0xE7…=BTC-USD,0x7a4b…=BTC-EUR` |
+| `PRICE_SOURCE_BASE_URL` | `https://api.coinbase.com` | Public price endpoint base URL |
 | `STORK_API_KEY` | empty | Stork REST API key. With it, a policy skipped for `StalePrice` on a Stork-priced market is executed with `executeProtectionWithPrice`, pushing a fresh signed price in the same transaction. Secret: host settings only. |
 | `STORK_ADAPTERS` | empty | Comma list `adapter:ASSET` (e.g. `0x…:BTCUSD`) of lending adapters priced by Stork |
 | `STORK_REST_URL` | `https://rest.jp.stork-oracle.network` | Stork REST endpoint |
@@ -89,7 +92,7 @@ No Stork-priced market is deployed on Arc Testnet yet (no API key; see `docs/SOU
 
 ### Mock price feeds (testnet)
 
-The testnet market uses mock price feeds that go stale after `maxOracleAge` (1 hour). While a price is stale the contract skips the policy (`StalePrice`). With `REFRESH_MOCK_FEEDS` set, the keeper re-posts each feed's **unchanged** price once half of that age has passed. This only works when the keeper wallet owns the feeds. Leave the variable empty with real oracles.
+The testnet market uses mock price feeds that go stale after `maxOracleAge` (1 hour). While a price is stale the contract skips the policy (`StalePrice`). With `REFRESH_MOCK_FEEDS` set, the keeper refreshes each feed once half of that age has passed. By default it re-posts the **unchanged** price, so the mock stays at its last value (80,000 USD for cirBTC/USD on the current deployment, verified on chain). With `MOCK_PRICE_SOURCE=coinbase` and `MOCK_PRICE_PAIRS` (for example `0xE7…=BTC-USD,0x7a4b…=BTC-EUR`), the refresh publishes the public Coinbase spot price instead. That endpoint needs no API key. A refresh that moves the price by more than 50 % is refused, and a failed price read publishes nothing, so the feed then goes stale. This only works when the keeper wallet owns the feeds. Leave the variable empty with real oracles.
 
 ## Logs
 
