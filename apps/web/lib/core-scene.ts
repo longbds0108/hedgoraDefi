@@ -6,7 +6,14 @@
 import type * as THREE_NS from 'three';
 
 type Three = typeof THREE_NS;
-export interface CoreOptions { animate: boolean; light: boolean; variant: 'hero' | 'access'; onReady?: () => void }
+export interface CoreOptions {
+  animate: boolean;
+  light: boolean;
+  variant: 'hero' | 'access';
+  onReady?: () => void;
+  /** Called once when a full-quality animation runs too slowly on this device. The caller remounts with light = true. */
+  onSlow?: () => void;
+}
 
 const NOISE = /* glsl */ `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
@@ -288,11 +295,22 @@ export function mountCore(THREE: Three, el: HTMLElement, opts: CoreOptions) {
   window.addEventListener('scroll', onScroll, { passive: true });
 
   let visible = true, raf = 0, last = performance.now(), t = 3.2;
+  const sample = { frames: 0, total: 0 };
+  let sampling = opts.animate && !opts.light && !!opts.onSlow;
   const baseRot = parallax.rotation.clone();
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
     if (!visible || document.hidden) { last = now; return; }
     const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+    // Frame-rate check for full quality: skip 30 warm-up frames, then average 120. Under ~38 fps means this device needs the light scene.
+    if (sampling) {
+      sample.frames++;
+      if (sample.frames > 30) sample.total += dt;
+      if (sample.frames === 150) {
+        sampling = false;
+        if (sample.total / 120 > 1 / 38) opts.onSlow?.();
+      }
+    }
     uTime.value = t;
     uBreath.value = 0.9 + 0.1 * Math.sin(t * 1.15);
     spin.rotation.y += dt * 0.045;

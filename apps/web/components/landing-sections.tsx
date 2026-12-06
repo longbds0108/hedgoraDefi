@@ -114,11 +114,8 @@ export function RiskStudy() {
           <span className="illustrative-tag">Illustrative</span>
         </figcaption>
         <p className="tiny muted" style={{ marginTop: 10 }}>
-          Illustrative policy: 0.1 cirBTC at ${Math.round(base).toLocaleString('en-US')}
-          {live.state === 'live' && live.updatedAt
-            ? ` (USD feed on Arc Testnet, read on page load, last update ${Math.max(0, Math.round((Date.now() / 1000 - live.updatedAt) / 60))} min ago)`
-            : live.state === 'loading' ? ' (reading the live feed…)' : ' (live feed unavailable, example price)'}
-          , 2,500 USDC debt, LT 80%. Trigger 1.30, target 1.60, at most 1,000 USDC per run, allocation and daily limit 1,500 USDC. Price falls in 0.25 % steps; not a backtest.
+          Starts at ${Math.round(base).toLocaleString('en-US')} {live.state === 'live' ? 'from the testnet USD feed' : live.state === 'loading' ? '(reading the feed…)' : '(example price)'}.
+          Trigger 1.30, target 1.60. Not a backtest.
         </p>
       </figure>
     </div>
@@ -176,7 +173,7 @@ export function PolicyLab() {
       <div className="frame lh-bracket stack-lg" style={{ alignSelf: 'start' }}>
         <div className="row" style={{ gap: 14 }}>
           <span className="pair-icons"><TokenIcon symbol="cirBTC" size={34} /><TokenIcon symbol="USDC" size={34} /></span>
-          <span><b style={{ fontWeight: 500 }}>cirBTC / USDC</b><span className="tiny muted" style={{ display: 'block' }}>Illustrative · 0.1 cirBTC · 2,500 USDC debt · LT 80% · example free reserve 2,500 USDC</span><span className="tiny muted" style={{ display: 'block' }}>Trigger price: {trigger.toFixed(2)} × 2,500 ÷ (0.1 × 0.8) = {Math.round(trigPrice).toLocaleString('en-US')} USD per cirBTC</span></span>
+          <span><b style={{ fontWeight: 500 }}>cirBTC / USDC</b><span className="tiny muted" style={{ display: 'block' }}>Illustrative · 2,500 USDC debt · LT 80%</span><span className="tiny muted" style={{ display: 'block' }}>Trigger price: {trigger.toFixed(2)} × 2,500 ÷ (0.1 × 0.8) = {Math.round(trigPrice).toLocaleString('en-US')} USD per cirBTC</span></span>
         </div>
         <div className="preview-grid">
           <div><span className="label">Trigger price</span><span className="ed-num">{fmtUsd(w(String(Math.round(trigPrice))))}</span></div>

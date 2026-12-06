@@ -122,8 +122,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="sidebar-status">
             <div className="technical-label" style={{ marginBottom: 6 }}>System</div>
             <NetworkStatus variant="inline" />
-            <ContractsStatus />
-            <KeeperStatus />
           </div>
           <button className="nav-item" style={{ width: '100%' }} onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed}>
             <span className="nav-code">{collapsed ? '»' : '«'}</span><span className="nav-label">Collapse</span>
@@ -163,15 +161,4 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: React
       {actions && <div className="actions">{actions}</div>}
     </div>
   );
-}
-
-/** Uptime of the keeper is not observable from the app, so it is never shown as "running". */
-function KeeperStatus() {
-  const { net } = useApp();
-  return <div title={net.deployed ? 'A script run by the operator. The app cannot see whether it is running right now.' : undefined}>Keeper · <span className="t-warning">{net.deployed ? 'operator-run' : 'none'}</span></div>;
-}
-
-function ContractsStatus() {
-  const { net } = useApp();
-  return <div>Contracts · <span className={net.deployed ? 't-success' : 't-warning'}>{net.deployed ? 'deployed' : 'not deployed'}</span></div>;
 }

@@ -140,7 +140,7 @@ const ANNOTATIONS: { code: string; text: string; at: [number, number]; label: [n
 export function HeroArt() {
   const art = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const [geo, setGeo] = useState<{ w: number; h: number; cx: number; cy: number; u: number } | null>(null);
+  const [geo, setGeo] = useState<{ w: number; h: number; cx: number; cy: number; u: number; compact: boolean } | null>(null);
 
   useLayoutEffect(() => {
     const a = art.current, s = stage.current;
@@ -150,7 +150,8 @@ export function HeroArt() {
       if (!ra.width || !rs.width) return;
       // Camera: fov 32°, so half the shorter stage side spans tan(16°) × 8.6 ≈ 2.466 world units.
       const u = Math.min(rs.width, rs.height) / 2 / 2.466;
-      setGeo({ w: ra.width, h: ra.height, cx: rs.left - ra.left + rs.width / 2, cy: rs.top - ra.top + rs.height / 2, u });
+      const compact = window.matchMedia('(max-width: 900px)').matches;
+      setGeo({ w: ra.width, h: ra.height, cx: rs.left - ra.left + rs.width / 2, cy: rs.top - ra.top + rs.height / 2, u, compact });
     };
     measure();
     const ro = new ResizeObserver(measure); ro.observe(a);
@@ -167,7 +168,11 @@ export function HeroArt() {
               const px = geo.cx + a.at[0] * geo.u, py = geo.cy - a.at[1] * geo.u;
               const lx = a.label[0] * geo.w + (a.side === 'l' ? 190 : -8), ly = a.label[1] * geo.h + 8;
               const ex = a.side === 'l' ? Math.max(lx + 24, px - 60) : Math.min(lx - 24, px + 60);
-              const d = `M${px.toFixed(1)},${py.toFixed(1)} L${ex.toFixed(1)},${ly.toFixed(1)} L${lx.toFixed(1)},${ly.toFixed(1)}`;
+              // Phones and tablets: a short horizontal leader from the box to its code, the same draw-in as desktop.
+              const dir = a.side === 'l' ? 1 : -1;
+              const d = geo.compact
+                ? `M${(px + dir * 11).toFixed(1)},${py.toFixed(1)} H${(px + dir * 30).toFixed(1)}`
+                : `M${px.toFixed(1)},${py.toFixed(1)} L${ex.toFixed(1)},${ly.toFixed(1)} L${lx.toFixed(1)},${ly.toFixed(1)}`;
               const delay = { animationDelay: `${0.5 + i * 0.18}s` };
               return (
                 <g key={a.code}>
@@ -178,13 +183,27 @@ export function HeroArt() {
               );
             })}
           </svg>
-          {ANNOTATIONS.map((a, i) => (
-            <div key={a.code} className="annot-label" data-side={a.side}
-              style={{ left: a.label[0] * geo.w, top: a.label[1] * geo.h, animationDelay: `${0.9 + i * 0.18}s` }}>
-              <span className="technical-label">[ {a.code} ]</span>
-              <p>{a.text}</p>
-            </div>
-          ))}
+          {ANNOTATIONS.map((a, i) => {
+            const delay = `${0.9 + i * 0.18}s`;
+            if (geo.compact) {
+              // Phones and tablets: each code sits beside its inspection box, so the artwork keeps its annotations.
+              const px = geo.cx + a.at[0] * geo.u, py = geo.cy - a.at[1] * geo.u;
+              // Left-side codes start right of their leader; right-side codes end left of it.
+              const pos = a.side === 'l' ? { left: px + 34, top: py - 8 } : { right: geo.w - px + 34, top: py - 8 };
+              return (
+                <div key={a.code} className="annot-label" data-side={a.side} style={{ ...pos, animationDelay: delay }}>
+                  <span className="technical-label">[ {a.code} ]</span>
+                </div>
+              );
+            }
+            return (
+              <div key={a.code} className="annot-label" data-side={a.side}
+                style={{ left: a.label[0] * geo.w, top: a.label[1] * geo.h, animationDelay: delay }}>
+                <span className="technical-label">[ {a.code} ]</span>
+                <p>{a.text}</p>
+              </div>
+            );
+          })}
         </div>
       )}
       <span className="crosshair" style={{ left: '4%', top: '3%' }} />
@@ -206,32 +225,24 @@ const STATUS = { testnet: 'Testnet', planned: 'Planned', unknown: 'Unverified', 
 
 const STRIP_COPIES = 3; // enough copies to cover very wide screens while the track loops
 
-function EcoCards({ live }: { live: string }) {
-  return ECOSYSTEM.map((e, i) => (
-    <li key={e.name} className="eco-card">
-      <img src={e.logo} alt="" width={40} height={40} />
-      <div className="eco-copy">
-        <span className="eco-head">
-          <span className="eco-name"><b>{e.name}</b><small>{e.role}</small></span>
-          <span className={`eco-state state-${e.status}`}>{STATUS[e.status]}</span>
-        </span>
-        <p>{e.desc}</p>
-        <span className={`eco-meta${i === 0 ? ' is-live' : ''}`}>{i === 0 ? live : e.note}</span>
-      </div>
+/** One chip per integration: logo, name, role and its verified status. Details live on the Settings page and in the docs. */
+function EcoCards() {
+  return ECOSYSTEM.map((e) => (
+    <li key={e.name} className="eco-card eco-chip">
+      <img src={e.logo} alt="" width={32} height={32} />
+      <span className="eco-name"><b>{e.name}</b><small>{e.role}</small></span>
+      <span className={`eco-state state-${e.status}`}>{STATUS[e.status]}</span>
     </li>
   ));
 }
 
 /** Ecosystem ticker under the hero: slow, continuous, right to left. Pauses on hover; static with reduced motion. */
 export function HeroStrip() {
-  const sel = useSelectedNetwork();
-  const net = useNetworkStatus(sel);
-  const live = net.state === 'online' ? `${NETWORKS[sel].short} block ${fmtBlock(net.block)}` : net.state === 'offline' ? `${NETWORKS[sel].short} RPC unreachable` : NETWORKS[sel].short;
   return (
     <div className="hero-strip" role="region" aria-label="Ecosystem and integration status">
       <div className="strip-track" style={{ ['--copies' as string]: STRIP_COPIES }}>
         {Array.from({ length: STRIP_COPIES }, (_, k) => (
-          <ul key={k} className="strip-set" aria-hidden={k > 0 || undefined}><EcoCards live={live} /></ul>
+          <ul key={k} className="strip-set" aria-hidden={k > 0 || undefined}><EcoCards /></ul>
         ))}
       </div>
     </div>
@@ -245,14 +256,14 @@ export function SiteFooter() {
         <div className="footer-grid">
           <div className="stack">
             <BrandMark />
-            <p style={{ maxWidth: 320 }}>Loan protection on Arc: programmable risk policies and USDC or EURC reserves. Arc Testnet, unaudited.</p>
+            <p style={{ maxWidth: 320 }}>Loan protection on Arc: programmable risk policies and USDC or EURC reserves.</p>
           </div>
           <div><h4>System</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/#app">The app</Link></li><li><Link href="/#status">Status</Link></li><li><Link href="/docs#architecture">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
           <div><h4>Application</h4><ul><li><Link href="/dashboard">Dashboard</Link></li><li><Link href="/protection">Protection</Link></li><li><Link href="/reserve">Reserve</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>
           <div><h4>Network</h4><ul><li><a href="https://docs.arc.io" target="_blank" rel="noreferrer">Arc docs ↗</a></li><li><a href={NETWORKS.mainnet.explorer} target="_blank" rel="noreferrer">Mainnet explorer ↗</a></li><li><a href={NETWORKS.testnet.explorer} target="_blank" rel="noreferrer">Testnet explorer ↗</a></li><li><a href={NETWORKS.testnet.funding.url} target="_blank" rel="noreferrer">Testnet faucet ↗</a></li></ul></div>
         </div>
         <div className="footer-base">
-          <span>Hedgora · testnet design · not audited</span>
+          <span>Hedgora · unaudited</span>
           <span>No token. No partnerships implied. Names belong to their owners.</span>
         </div>
       </div>

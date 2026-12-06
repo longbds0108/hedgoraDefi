@@ -29,7 +29,7 @@ export default function Landing() {
             <div className="hero-stage">
               <div className="hero-copy-col">
                 <div>
-                  <span className="technical-label">Arc Testnet · unaudited · not on Mainnet</span>
+                  <span className="technical-label">Arc Testnet · unaudited</span>
                   <h1 id="hero-title" className="editorial-heading" style={{ marginTop: 28 }}>
                     Intelligent Protection.<br /><span className="dim">Resilient Capital.</span>
                   </h1>
@@ -114,7 +114,7 @@ export default function Landing() {
             <Index n="06" label="The evidence" title="Every execution leaves a receipt." lead="Arc finality is deterministic: once the block commits, the receipt is final." />
             <div className="lh-receipt-head">
               <span className="technical-label">Execution receipt</span>
-              <span className="lh-status">Illustrative simulation · not verified on-chain</span>
+              <span className="lh-status">Illustrative example</span>
             </div>
             <div className="evidence lh-bracket">
               <div className="state">
@@ -132,9 +132,9 @@ export default function Landing() {
               </div>
             </div>
             <div className="evidence-log" aria-label="Example event log">
-              <div><span>ProtectionExecuted</span> repaid 1,000 USDC · example record, not on-chain</div>
+              <div><span>ProtectionExecuted</span> repaid 1,000 USDC · example record</div>
             </div>
-            <p className="tiny muted" style={{ marginTop: 14 }}>Illustrative, not on-chain data. 0.1 cirBTC at $60,000 is $6,000 of collateral; × LT 80% ÷ debt 4,000 USDC = HF 1.20. After repaying 1,000 USDC the debt is 3,000 and HF = 6,000 × 0.8 ÷ 3,000 = 1.60. The repayment size is capped by the policy limits.</p>
+            <p className="tiny muted" style={{ marginTop: 14 }}>Illustrative. 0.1 cirBTC at $60,000 with LT 80% and 4,000 USDC debt gives HF 1.20; repaying 1,000 USDC gives 1.60.</p>
           </div>
         </section>
 

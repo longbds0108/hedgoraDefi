@@ -797,6 +797,7 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .loan-link { flex: 1; min-width: 32px; max-width: 120px; height: 1px; margin: 0 20px; position: relative; background: linear-gradient(90deg, rgba(180, 223, 255, 0.5), rgba(39, 117, 202, 0.6)); }
 .loan-link i { position: absolute; top: -2px; width: 5px; height: 5px; background: #e6f4ff; box-shadow: 0 0 8px #b4dfff; animation: link-run 2.6s linear infinite; }
 @keyframes link-run { from { left: 0; } to { left: 100%; } }
+@keyframes link-run-v { from { top: -2px; } to { top: calc(100% - 3px); } }
 .reserve-flow .coin-halo { background: radial-gradient(closest-side, rgba(39, 117, 202, 0.28), rgba(180, 223, 255, 0.05) 60%, transparent); }
 .evidence .pair-icons .token-icon + .token-icon { margin-left: -10px; }
 
@@ -848,15 +849,18 @@ input[type='range']:focus-visible { outline-offset: 2px; }
   .sec-grid { grid-template-columns: minmax(0, 1fr); }
   .pflow { grid-template-columns: minmax(0, 1fr); }
   .pflow > li + li { border-left: 0; border-top: 1px solid var(--border); }
-  .pflow-link { display: none; }
+  /* One column here: the connector runs downward from each step to the next, under its icon, with the same running light. */
+  .pflow-link { display: block; top: 100%; right: auto; left: calc(clamp(20px, 2.6vw, 40px) + 36px); width: 1px; height: 28px; }
+  .pflow-link i { left: -2px; top: -2px; animation: link-run-v 2.2s linear infinite; }
   .sec-grid > div:nth-child(even) { padding-left: 0; border-left: 0; }
   .evidence { grid-template-columns: minmax(0, 1fr); }
   .evidence > .arrow { border-inline: 0; border-block: 1px solid var(--border); padding: 10px; transform: rotate(90deg); }
   .doc-layout { grid-template-columns: minmax(0, 1fr); }
   .doc-toc { position: static; }
-  .annot-label { display: none; }
-  .annotations .annot-line, .annotations .annot-box { display: none; }
-  .annot-list { display: grid; }
+  /* Phones and tablets keep the leader lines, boxes and crosshairs, with a short leader and a code beside each box. Descriptions go. */
+  .annot-label { width: auto; white-space: nowrap; }
+  .annot-label p { display: none; }
+  .annot-list { display: none; }
   .eco-table { grid-template-columns: minmax(0, 1fr); }
   .eco-table > div + div { border-left: 0; border-top: 1px solid var(--border); }
 }
@@ -882,7 +886,10 @@ input[type='range']:focus-visible { outline-offset: 2px; }
   .ed-risk .ed-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ed-risk .ed-facts > div + div { padding-left: 14px; border-left: 1px solid var(--border); border-top: 0; padding-top: 20px; }
   .ed-risk .ed-facts .ed-num { font-size: 28px; }
-  .loan-link { display: none; }
+  /* Phones stack the risk position vertically; the connector runs downward between the two coins. */
+  .landing-home .loan-visual { flex-direction: column; align-items: flex-start; gap: 0; }
+  .landing-home .loan-visual .loan-link { display: block; flex: none; width: 1px; height: 30px; min-width: 0; max-width: none; margin: 10px 0 10px 28px; }
+  .landing-home .loan-visual .loan-link i { left: -2px; top: -2px; animation: link-run-v 2.6s linear infinite; }
   .loan-visual .coin + .loan-link + .coin { margin-left: 0; }
   .annot-list { grid-template-columns: minmax(0, 1fr); }
   .preview-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1228,6 +1235,12 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 /* Dashboard preview: the empty fields were shimmering like a loading state. Show them as static, dashed
    placeholders so the "no sample numbers" note reads as intended. */
 .landing-home .tour-skel { animation: none; background: none; border: 1px dashed var(--border-strong); height: 20px; }
+
+/* Hero ecosystem ticker: one compact chip per integration (logo, name, role, verified status). */
+.landing-home .eco-chip { min-height: 0; width: auto; display: flex; align-items: center; gap: 12px; padding: 14px 22px; white-space: nowrap; }
+.landing-home .eco-chip img { width: 32px; height: 32px; flex: none; }
+.landing-home .eco-chip .eco-name small { white-space: normal; }
+.landing-home .eco-chip .eco-state { margin-left: 6px; }
 
 /* Reserve diagram labels were about 9 px on desktop and under 5 px on phones. */
 .landing-home .reserve-flow .chart-svg text { font-size: 12.5px; }
