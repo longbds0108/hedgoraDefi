@@ -5,8 +5,10 @@
  * Reads come from lib/hedgora.ts at one block; writes go simulate → wallet signature → receipt.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createWalletClient, custom, type Abi, type Address, type Hex } from 'viem';
+import { type Abi, type Address, type Hex } from 'viem';
+import { getAccount, getWalletClient } from 'wagmi/actions';
 import { useApp } from './app-state';
+import { wagmiConfig } from './wallet-config';
 import { explainError, readActivity, readClient, readPortfolio, type ActivityResult, type Portfolio } from './hedgora';
 
 export interface TxCall { address: Address; abi: Abi; functionName: string; args?: readonly unknown[] }
@@ -108,8 +110,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
   }, [enabled, address, net, key]);
 
   const send = useCallback(async (title: string, defs: TxStepDef[]) => {
-    const eth = typeof window !== 'undefined' ? window.ethereum : undefined;
-    if (!eth || !address || !enabled) return false;
+    if (typeof window === 'undefined' || !address || !enabled) return false;
     const runId = Date.now();
     const steps: TxStep[] = defs.map((d) => ({ label: d.label, state: 'waiting' }));
     const update = (i: number, s: Partial<TxStep>) => {
@@ -119,7 +120,6 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     setRun({ id: runId, title, steps: [...steps], done: false, ok: false });
     setBusy(true);
     const pub = readClient(net);
-    const wallet = createWalletClient({ account: address, chain: net.chain, transport: custom(eth) });
     let ok = true;
     let lastBlock: bigint | undefined;
     for (let i = 0; i < defs.length; i++) {
@@ -127,13 +127,14 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
       let sentHash: Hex | undefined;
       try {
         // The wallet may have changed account or network since the page loaded: check right before signing.
-        const [cid, accts] = await Promise.all([eth.request({ method: 'eth_chainId' }), eth.request({ method: 'eth_accounts' })]);
-        if (parseInt(cid as string, 16) !== net.chainId) throw new Error(`Your wallet is on another network. Switch it to ${net.label} (chain ${net.chainId}) and try again. Nothing was sent.`);
-        if (String((accts as string[])[0] ?? '').toLowerCase() !== address.toLowerCase()) throw new Error('The wallet account changed. Reconnect with the account shown in Hedgora. Nothing was sent.');
+        const acct = getAccount(wagmiConfig);
+        if (acct.chainId !== net.chainId) throw new Error(`Your wallet is on another network. Switch it to ${net.label} (chain ${net.chainId}) and try again. Nothing was sent.`);
+        if (String(acct.address ?? '').toLowerCase() !== address.toLowerCase()) throw new Error('The wallet account changed. Reconnect with the account shown in Hedgora. Nothing was sent.');
         update(i, { state: 'simulating' });
         // Simulation catches every revert before the wallet opens, with the decoded reason.
         const { request } = await pub.simulateContract({ account: address, ...(call as any) });
         update(i, { state: 'signing' });
+        const wallet = await getWalletClient(wagmiConfig, { chainId: net.chainId });
         const hash = await wallet.writeContract(request as any);
         sentHash = hash;
         update(i, { state: 'mining', hash });

@@ -10,11 +10,18 @@
     "test": "node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/risk.test.ts tests/tip.test.ts"
   },
   "dependencies": {
+    "@rainbow-me/rainbowkit": "^2.2.11",
+    "@tanstack/react-query": "^5.108.6",
+    "@x402/core": "^2.33.0",
+    "@x402/evm": "^2.33.0",
+    "@x402/extensions": "^2.33.0",
+    "@x402/svm": "^2.33.0",
     "next": "^16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0",
-    "viem": "^2.58.10"
+    "viem": "^2.58.10",
+    "wagmi": "^2.19.5"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

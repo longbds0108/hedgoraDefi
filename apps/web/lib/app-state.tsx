@@ -2,15 +2,10 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { erc20Abi, type Address } from 'viem';
+import { useAccount, useDisconnect, useSwitchChain } from 'wagmi';
+import { useConnectModal } from '@rainbow-me/rainbowkit';
 import { NETWORKS, networkByChainId, type ArcNetwork, type NetworkId } from './chain';
 import { publicClient, setSelectedNetwork, useSelectedNetwork } from './network';
-
-type Eip1193 = {
-  request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
-  on?: (ev: string, fn: (...a: any[]) => void) => void;
-  removeListener?: (ev: string, fn: (...a: any[]) => void) => void;
-};
-declare global { interface Window { ethereum?: Eip1193 } }
 
 export type DataSource = 'disconnected' | 'wrong-network' | 'live';
 export type ReadStatus = 'idle' | 'loading' | 'ok' | 'error';
@@ -35,12 +30,14 @@ interface AppState {
   setNetwork: (id: NetworkId) => void;
   /** The Arc network the wallet is on, if it is one (may differ from `net`). */
   walletNetwork: ArcNetwork | null;
+  /** Always true now that connections go through RainbowKit, which offers browser wallets and WalletConnect. */
   hasProvider: boolean;
   address: Address | null;
   chainId: number | null;
   connecting: boolean;
   walletError: string | null;
-  connect: () => Promise<void>;
+  /** Opens the RainbowKit wallet modal. */
+  connect: () => void;
   disconnect: () => void;
   switchNetwork: () => Promise<void>;
   live: LiveReads;
@@ -60,19 +57,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const network = useSelectedNetwork();
   const net = NETWORKS[network];
-  const [hasProvider, setHasProvider] = useState(false);
-  const [address, setAddress] = useState<Address | null>(null);
-  const [chainId, setChainId] = useState<number | null>(null);
-  const [connecting, setConnecting] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [live, setLive] = useState<LiveReads>({ status: 'idle', usdc: null, eurc: null, gas: null, block: null, at: null });
   const reqId = useRef(0);
+
+  // Wallet state comes from wagmi (reconnects on load, follows account and chain changes).
+  const account = useAccount();
+  const address = (account.address ?? null) as Address | null;
+  const chainId = account.chainId ?? null;
+  const connecting = account.status === 'connecting' || account.status === 'reconnecting';
+  const { openConnectModal } = useConnectModal();
+  const { disconnect: disconnectWallet } = useDisconnect();
+  const { switchChainAsync } = useSwitchChain();
 
   useEffect(() => {
     const t = (localStorage.getItem('hedgora:theme') as 'dark' | 'light') || 'dark';
     setTheme(t);
     localStorage.removeItem('hedgora:demo'); // demo mode was removed; drop the old flag
-    setHasProvider(typeof window !== 'undefined' && !!window.ethereum);
   }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
 
@@ -80,68 +81,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTheme((t) => { const n = t === 'dark' ? 'light' : 'dark'; localStorage.setItem('hedgora:theme', n); return n; });
   }, []);
 
-  // Wallet events
-  useEffect(() => {
-    const eth = window.ethereum;
-    if (!eth?.on) return;
-    const onAccounts = (a: string[]) => {
-      // After "Disconnect" in Hedgora, an account switch in the wallet must not silently reconnect.
-      if (a[0] && localStorage.getItem('hedgora:connected') !== '1') return;
-      setAddress((a[0] as Address) ?? null);
-      if (!a[0]) localStorage.removeItem('hedgora:connected'); // disconnected from the wallet side
-    };
-    const onChain = (c: string) => setChainId(parseInt(c, 16));
-    eth.on('accountsChanged', onAccounts);
-    eth.on('chainChanged', onChain);
-    // silent reconnect if already authorised
-    eth.request({ method: 'eth_accounts' }).then((a) => {
-      const list = a as string[];
-      if (list?.[0] && localStorage.getItem('hedgora:connected') === '1') {
-        setAddress(list[0] as Address);
-        eth.request({ method: 'eth_chainId' }).then((c) => setChainId(parseInt(c as string, 16)));
-      }
-    }).catch(() => {});
-    return () => { eth.removeListener?.('accountsChanged', onAccounts); eth.removeListener?.('chainChanged', onChain); };
-  }, [hasProvider]);
-
-  const connect = useCallback(async () => {
-    const eth = window.ethereum;
-    if (!eth) { setWalletError('No browser wallet detected. Install an EVM wallet such as MetaMask or Rabby.'); return; }
-    setConnecting(true); setWalletError(null);
-    try {
-      const accts = (await eth.request({ method: 'eth_requestAccounts' })) as string[];
-      setAddress((accts[0] as Address) ?? null);
-      setChainId(parseInt((await eth.request({ method: 'eth_chainId' })) as string, 16));
-      localStorage.setItem('hedgora:connected', '1');
-    } catch (e: any) {
-      setWalletError(e?.code === 4001 ? 'Connection request was rejected in the wallet.' : e?.message || 'Wallet connection failed.');
-    } finally { setConnecting(false); }
-  }, []);
+  const connect = useCallback(() => {
+    setWalletError(null);
+    openConnectModal?.();
+  }, [openConnectModal]);
 
   const disconnect = useCallback(() => {
-    localStorage.removeItem('hedgora:connected');
-    setAddress(null); setChainId(null);
+    disconnectWallet();
     setLive({ status: 'idle', usdc: null, eurc: null, gas: null, block: null, at: null });
-  }, []);
+  }, [disconnectWallet]);
 
   const switchNetwork = useCallback(async () => {
-    const eth = window.ethereum;
-    if (!eth) return;
     setWalletError(null);
     try {
-      await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: net.hex }] });
+      // wagmi adds the chain to the wallet first if the wallet does not know it yet.
+      await switchChainAsync({ chainId: net.chainId });
     } catch (e: any) {
-      if (e?.code === 4902) {
-        try {
-          await eth.request({ method: 'wallet_addEthereumChain', params: [{
-            chainId: net.hex, chainName: net.label,
-            nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 },
-            rpcUrls: [net.rpc], blockExplorerUrls: [net.explorer],
-          }] });
-        } catch (e2: any) { setWalletError(e2?.message || `Could not add ${net.label}.`); }
-      } else setWalletError(e?.code === 4001 ? 'Network switch was rejected.' : e?.message || 'Network switch failed.');
+      setWalletError(e?.code === 4001 || e?.name === 'UserRejectedRequestError' ? 'Network switch was rejected.' : e?.shortMessage || e?.message || 'Network switch failed.');
     }
-  }, [net]);
+  }, [net, switchChainAsync]);
 
   const source: DataSource = !address ? 'disconnected' : chainId !== net.chainId ? 'wrong-network' : 'live';
   const walletNetwork = networkByChainId(chainId);
@@ -182,10 +140,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [source, refresh]);
 
   const value = useMemo<AppState>(() => ({
-    theme, toggleTheme, source, network, net, setNetwork, walletNetwork, hasProvider, address, chainId, connecting, walletError,
+    theme, toggleTheme, source, network, net, setNetwork, walletNetwork, hasProvider: true, address, chainId, connecting, walletError,
     connect, disconnect, switchNetwork, live, refresh,
     explorer: net.explorer,
-  }), [theme, toggleTheme, source, network, net, setNetwork, walletNetwork, hasProvider, address, chainId, connecting, walletError, connect, disconnect, switchNetwork, live, refresh]);
+  }), [theme, toggleTheme, source, network, net, setNetwork, walletNetwork, address, chainId, connecting, walletError, connect, disconnect, switchNetwork, live, refresh]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { createWalletClient, custom, erc20Abi, pad, parseEventLogs, zeroHash, type Abi, type Address, type Chain, type Hex, type PublicClient } from 'viem';
+import { erc20Abi, pad, parseEventLogs, zeroHash, type Abi, type Address, type Chain, type Hex, type PublicClient } from 'viem';
+import { getAccount, getChainId, getWalletClient, switchChain } from 'wagmi/actions';
 import { PageHeader } from '@/components/app-shell';
+import { wagmiConfig } from '@/lib/wallet-config';
 import { AmountField, fmtTok, parseAmount, plain } from '@/components/hedgora-ui';
 import { Kv, Notice } from '@/components/ui';
 import { ICheck, IAlert } from '@/components/icons';
@@ -149,30 +151,20 @@ function TopUpFlow({ address }: { address: Address }) {
     setDepAmt((d) => d || plain(m < room ? m : room, USDC_DP));
   }, [flow?.minted, flow?.depositHash, arcBal]);
 
-  /** Switch the wallet to `chain`, adding it if the wallet does not know it. */
-  const ensureChain = async (chain: Chain, rpc: string) => {
-    const eth = window.ethereum!;
-    const hex = `0x${chain.id.toString(16)}`;
-    const cur = parseInt((await eth.request({ method: 'eth_chainId' })) as string, 16);
-    if (cur === chain.id) return;
-    try { await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: hex }] }); }
-    catch (e: any) {
-      if (e?.code !== 4902) throw e;
-      await eth.request({ method: 'wallet_addEthereumChain', params: [{ chainId: hex, chainName: chain.name, nativeCurrency: chain.nativeCurrency,
-        rpcUrls: [rpc], blockExplorerUrls: chain.blockExplorers ? [chain.blockExplorers.default.url] : [] }] });
-    }
-    const now = parseInt((await eth.request({ method: 'eth_chainId' })) as string, 16);
-    if (now !== chain.id) throw new Error(`The wallet is still on another network. Switch it to ${chain.name} and try again. Nothing was sent.`);
+  /** Switch the wallet to `chain`. wagmi adds the chain to the wallet first if the wallet does not know it. */
+  const ensureChain = async (chain: Chain) => {
+    if (getChainId(wagmiConfig) === chain.id) return;
+    await switchChain(wagmiConfig, { chainId: chain.id });
+    if (getChainId(wagmiConfig) !== chain.id) throw new Error(`The wallet is still on another network. Switch it to ${chain.name} and try again. Nothing was sent.`);
   };
 
   /** Simulate, sign, wait. Throws with a readable reason. */
-  const tx = async (chain: Chain, rpc: string, pub: PublicClient, call: { address: Address; abi: Abi; functionName: string; args: readonly unknown[] }) => {
-    const eth = window.ethereum!;
-    await ensureChain(chain, rpc);
-    const accts = (await eth.request({ method: 'eth_accounts' })) as string[];
-    if (String(accts[0] ?? '').toLowerCase() !== address.toLowerCase()) throw new Error('The wallet account changed. Reconnect with the account shown in Hedgora. Nothing was sent.');
+  const tx = async (chain: Chain, pub: PublicClient, call: { address: Address; abi: Abi; functionName: string; args: readonly unknown[] }) => {
+    await ensureChain(chain);
+    const acct = getAccount(wagmiConfig);
+    if (String(acct.address ?? '').toLowerCase() !== address.toLowerCase()) throw new Error('The wallet account changed. Reconnect with the account shown in Hedgora. Nothing was sent.');
     const { request } = await pub.simulateContract({ account: address, ...(call as any) });
-    const wallet = createWalletClient({ account: address, chain, transport: custom(eth) });
+    const wallet = await getWalletClient(wagmiConfig, { chainId: chain.id });
     const hash = await wallet.writeContract(request as any);
     const rcpt = await pub.waitForTransactionReceipt({ hash, timeout: 300_000, pollingInterval: 2_000 });
     if (rcpt.status !== 'success') throw new Error(`The transaction reverted on ${chain.name}.`);
@@ -197,10 +189,10 @@ function TopUpFlow({ address }: { address: Address }) {
     const allowance = (await pub.readContract({ address: s.usdc, abi: cctpAbi, functionName: 'allowance', args: [address, TOKEN_MESSENGER_V2] })) as bigint;
     if (allowance < value) {
       setBusy('approve');
-      await tx(s.chain, s.rpc, pub, { address: s.usdc, abi: cctpAbi as Abi, functionName: 'approve', args: [TOKEN_MESSENGER_V2, value] });
+      await tx(s.chain, pub, { address: s.usdc, abi: cctpAbi as Abi, functionName: 'approve', args: [TOKEN_MESSENGER_V2, value] });
     }
     setBusy('burn');
-    const { hash } = await tx(s.chain, s.rpc, pub, { address: TOKEN_MESSENGER_V2, abi: cctpAbi as Abi, functionName: 'depositForBurn',
+    const { hash } = await tx(s.chain, pub, { address: TOKEN_MESSENGER_V2, abi: cctpAbi as Abi, functionName: 'depositForBurn',
       args: [value, ARC_DOMAIN, pad(address), s.usdc, zeroHash, maxFee, fast ? FAST_THRESHOLD : STANDARD_THRESHOLD] });
     setFlow({ ...draft, burnHash: hash });
   });
@@ -215,7 +207,7 @@ function TopUpFlow({ address }: { address: Address }) {
         minted: (body?.amount ? BigInt(body.amount) - BigInt(body.feeExecuted ?? '0') : BigInt(flow.amount)).toString() });
       return;
     }
-    const { hash, rcpt } = await tx(net.chain, net.rpc, arc, { address: MESSAGE_TRANSMITTER_V2, abi: cctpAbi as Abi, functionName: 'receiveMessage', args: [msg.message, msg.attestation] });
+    const { hash, rcpt } = await tx(net.chain, arc, { address: MESSAGE_TRANSMITTER_V2, abi: cctpAbi as Abi, functionName: 'receiveMessage', args: [msg.message, msg.attestation] });
     const ev = parseEventLogs({ abi: cctpAbi, logs: rcpt.logs, eventName: 'MintAndWithdraw' })
       .find((l) => (l.args as any).mintRecipient?.toLowerCase() === address.toLowerCase());
     setFlow({ ...flow, mintHash: hash, mintedBy: 'you', minted: ((ev?.args as any)?.amount ?? BigInt(flow.amount)).toString() });
@@ -231,10 +223,10 @@ function TopUpFlow({ address }: { address: Address }) {
     const allowance = await arc.readContract({ address: usdcArc, abi: erc20Abi, functionName: 'allowance', args: [address, vault] });
     if (allowance < depValue) {
       setBusy('approve-deposit');
-      await tx(net.chain, net.rpc, arc, { address: usdcArc, abi: erc20Abi as Abi, functionName: 'approve', args: [vault, depValue] });
+      await tx(net.chain, arc, { address: usdcArc, abi: erc20Abi as Abi, functionName: 'approve', args: [vault, depValue] });
     }
     setBusy('deposit');
-    const { hash } = await tx(net.chain, net.rpc, arc, { address: vault, abi: reserveVaultAbi as Abi, functionName: 'deposit', args: [usdcArc, depValue] });
+    const { hash } = await tx(net.chain, arc, { address: vault, abi: reserveVaultAbi as Abi, functionName: 'deposit', args: [usdcArc, depValue] });
     setFlow({ ...flow, depositHash: hash, deposited: depValue.toString() });
   });
 
