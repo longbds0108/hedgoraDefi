@@ -20,7 +20,7 @@ function Index({ n, label, title, lead }: { n: string; label: string; title: Rea
 
 export default function Landing() {
   return (
-    <div className="landing-root" data-theme="dark">
+    <div className="landing-root landing-home" data-theme="dark">
       <SiteNav />
       <main id="main">
         {/* ---------- HERO ---------- */}

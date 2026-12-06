@@ -106,7 +106,7 @@ export function RiskStudy() {
         <figcaption className="chart-legend" style={{ marginTop: 12 }}>
           <span style={{ color: 'var(--accent)' }}><i />With policy</span>
           <span><i className="dashed" />Unprotected</span>
-          <span>Illustrative</span>
+          <span className="illustrative-tag">Illustrative</span>
         </figcaption>
         <p className="tiny muted" style={{ marginTop: 10 }}>Illustrative policy: 0.1 cirBTC at $80,000, 4,000 USDC debt, LT 80%. Trigger 1.30, target 1.60, at most 1,000 USDC per run, allocation and daily limit 1,500 USDC. Price falls in 0.25 % steps; not a backtest.</p>
       </figure>

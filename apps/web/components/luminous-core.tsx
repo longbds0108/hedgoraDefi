@@ -7,7 +7,7 @@ type Mode = 'pending' | 'animated' | 'still' | 'fallback';
 /**
  * Luminous Protection Core.
  * WebGL artwork is imported only in the browser, after the page is interactive and the stage is near the viewport.
- * Reduced motion, small screens and low-power devices get a single rendered still frame.
+ * Reduced motion and low-power devices get a single rendered still frame. Small screens animate with lighter geometry.
  * No WebGL → a hand-built SVG composition is kept.
  */
 export const LuminousCore = forwardRef<HTMLDivElement, { variant?: 'hero' | 'access'; className?: string }>(function LuminousCore(
@@ -27,7 +27,8 @@ export const LuminousCore = forwardRef<HTMLDivElement, { variant?: 'hero' | 'acc
     const small = window.matchMedia('(max-width: 768px)').matches;
     const nav = navigator as Navigator & { connection?: { saveData?: boolean }; deviceMemory?: number };
     const lowPower = (nav.hardwareConcurrency ?? 8) <= 4 || (nav.deviceMemory ?? 8) <= 4 || !!nav.connection?.saveData;
-    const animate = !reduce && !small && !lowPower;
+    // Small screens animate too, with the lighter geometry (light = true). Reduced motion and low-power devices stay still.
+    const animate = !reduce && !lowPower;
 
     const probe = document.createElement('canvas');
     const gl = probe.getContext('webgl2') || probe.getContext('webgl');
