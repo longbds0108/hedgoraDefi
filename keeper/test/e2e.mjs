@@ -392,8 +392,8 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
   proxy.close(); hookSrv.close();
   const low = hooks.find((h) => h.type === 'low-gas');
   const fail = hooks.find((h) => h.type === 'round-failure');
-  ok(!!low && low.source === 'hedgora-keeper' && typeof low.gasUsdc === 'number' && low.minGasUsdc === 1000000000,
-    '13 alert hook: low gas balance posts a low-gas alert to the webhook', { type: low?.type, gasUsdc: low?.gasUsdc });
+  ok(!!low && low.source === 'hedgora-keeper' && typeof low.gasUsdc === 'number' && low.minGasUsdc === 1000000000 && typeof low.text === 'string' && low.text.length > 0,
+    '13 alert hook: low gas balance posts a low-gas alert (with Slack text field) to the webhook', { type: low?.type, gasUsdc: low?.gasUsdc, text: low?.text });
   ok(!!fail && fail.source === 'hedgora-keeper' && fail.consecutiveFailures >= 1,
     '13b alert hook: failing RPC posts a round-failure alert', { type: fail?.type, consecutiveFailures: fail?.consecutiveFailures });
   ok(!k.lines.some((l) => JSON.stringify(l).includes('secret-hook-token')), '13c the webhook URL and its token never appear in the keeper log');

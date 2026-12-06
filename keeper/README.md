@@ -73,7 +73,7 @@ After it starts, check for the `keeper started` line (chainId 5042002 and the v2
 | `ROUND_MIN_INTERVAL_MS` | `2000` | Minimum time between rounds. Blocks that arrive during the wait are skipped; the next round reads the newest block. Arc's public RPC refuses bursts of reads (about 10 to 20 `eth_call` a second) |
 | `MAX_TX_PER_ROUND` | `5` | Upper bound on transactions per round |
 | `MIN_GAS_USDC` | `0.5` | Warn when the keeper's USDC (gas) balance falls below this |
-| `ALERT_WEBHOOK_URL` | empty | Optional webhook receiving JSON alerts for round failures, low gas, and stale prices; never logged |
+| `ALERT_WEBHOOK_URL` | empty | Optional webhook receiving JSON alerts for round failures, low gas, and stale prices; never logged. The JSON includes a `text` field, so a Slack incoming webhook accepts it as is |
 | `ALERT_MIN_INTERVAL_MS` | `60000` | Per-alert-key webhook rate limit |
 | `HEALTH_STALE_MS` | `5000` | `/health` returns 503 if no successful block round is recent |
 | `REFRESH_MOCK_FEEDS` | empty | Testnet only, see below |

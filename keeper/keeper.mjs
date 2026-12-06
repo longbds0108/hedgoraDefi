@@ -269,7 +269,8 @@ async function alert(type, key, details = {}) {
   const now = Date.now();
   if ((alertLastSent.get(id) ?? 0) + ALERT_MIN_INTERVAL_MS > now) return;
   alertLastSent.set(id, now);
-  const payload = { source: 'hedgora-keeper', type, key, at: new Date(now).toISOString(), chainId, manager: MANAGER, keeper: keeperAddress, ...details };
+  // `text` is what Slack incoming webhooks require; other receivers ignore it.
+  const payload = { text: `Hedgora keeper ${type} (chain ${chainId}): ${key}`, source: 'hedgora-keeper', type, key, at: new Date(now).toISOString(), chainId, manager: MANAGER, keeper: keeperAddress, ...details };
   try {
     const response = await fetch(ALERT_WEBHOOK_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(5000) });
     if (!response.ok) log('warn', 'alert webhook returned non-2xx', { type, status: response.status });

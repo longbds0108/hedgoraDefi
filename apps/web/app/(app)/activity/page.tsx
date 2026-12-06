@@ -33,7 +33,8 @@ function ActivityLive() {
       {activity?.note && <div style={{ marginBottom: 12 }}><Notice tone="warning">{activity.note}</Notice></div>}
       {activityStatus === 'error' && <Notice tone="danger" role="alert" title="Could not read events">{activityError}</Notice>}
       {!activity && activityStatus !== 'error' && <div className="stack-sm"><div className="skeleton-loader" /><div className="skeleton-loader" /><div className="skeleton-loader" /></div>}
-      {activity && activity.items.length === 0 && <EmptyState icon={<IList />} title="No activity yet" body="Deposits, policy changes and keeper repayments for this wallet will appear here." />}
+      {activity && activity.items.length === 0 && activity.source === 'rpc' && <EmptyState icon={<IList />} title="No events in the blocks read" body="The explorer is unavailable, so only the most recent blocks were read from RPC. Older events may exist: press Refresh later to read the explorer again." />}
+      {activity && activity.items.length === 0 && activity.source !== 'rpc' && <EmptyState icon={<IList />} title="No activity yet" body="Deposits, policy changes and keeper repayments for this wallet will appear here." />}
       {activity && activity.items.length > 0 && <ActivityTable items={activity.items} net={net} />}
     </div>
   );
