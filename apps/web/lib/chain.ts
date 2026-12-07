@@ -149,9 +149,11 @@ export const notDeployedReason = (net: ArcNetwork) =>
 export type IntegrationStatus = 'live' | 'testnet' | 'planned' | 'unknown';
 export const ECOSYSTEM: { name: string; role: string; status: IntegrationStatus; note: string; logo: string; desc: string }[] = [
   { name: 'Arc Network', role: 'Settlement network', status: 'live', note: 'Testnet 5042002 read on chain · no mainnet deployment', logo: '/eco/arc.png', desc: 'USDC as gas. Blocks measured at about 0.5 s; finality per docs.arc.io.' },
+  { name: 'Circle', role: 'Stablecoin issuer', status: 'live', note: 'Issuer of USDC and EURC; testnet cirBTC collateral', logo: '/eco/circle.png', desc: 'Issues the USDC and EURC used for debt and reserves, and the testnet cirBTC collateral.' },
   { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: 'Adapter built, not deployed: no Arc deployment', logo: '/eco/aave.png', desc: 'Loan, collateral and health factor data; repays debt through an approved position manager.' },
   { name: 'Chainlink', role: 'Oracle', status: 'unknown', note: 'Data Feeds on Arc Mainnet; no testnet feed found', logo: '/eco/chainlink.png', desc: 'Price data behind health factors and triggers, where a feed exists.' },
   { name: 'Circle USDC', role: 'Reserve & gas asset', status: 'live', note: 'Read on both networks', logo: '/eco/usdc.png', desc: 'USDC and EURC for debt, reserves and repayment.' },
   { name: 'Circle CCTP', role: 'USDC top-up', status: 'testnet', note: 'Top-up page · one transfer recorded on testnet', logo: '/eco/usdc.png', desc: 'Moves testnet USDC from five chains to Arc, then into the reserve.' },
+  { name: 'RainbowKit', role: 'Wallet connection', status: 'testnet', note: 'Wallet modal on Arc Testnet · WalletConnect needs a project ID', logo: '/eco/rainbow.png', desc: 'Connects the wallet through wagmi 2; switches the network before each transaction.' },
   { name: 'Morpho', role: 'Lending adapter', status: 'planned', note: 'Adapter built, not deployed: Arc Mainnet only', logo: '/eco/morpho.png', desc: 'Morpho Blue markets, with accrued debt and the oracle price.' },
 ];
