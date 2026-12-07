@@ -7,6 +7,9 @@ import { useConnectModal } from '@rainbow-me/rainbowkit';
 import { NETWORKS, networkByChainId, type ArcNetwork, type NetworkId } from './chain';
 import { publicClient, setSelectedNetwork, useSelectedNetwork } from './network';
 
+/** EIP-1193 provider as exposed by a wagmi connector. */
+type Eip1193Provider = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> };
+
 export type DataSource = 'disconnected' | 'wrong-network' | 'live';
 export type ReadStatus = 'idle' | 'loading' | 'ok' | 'error';
 
@@ -65,6 +68,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const account = useAccount();
   const address = (account.address ?? null) as Address | null;
   const chainId = account.chainId ?? null;
+  const connector = account.connector;
   const connecting = account.status === 'connecting' || account.status === 'reconnecting';
   const { openConnectModal } = useConnectModal();
   const { disconnect: disconnectWallet } = useDisconnect();
@@ -93,13 +97,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const switchNetwork = useCallback(async () => {
     setWalletError(null);
+    const rejected = (e: any) => e?.code === 4001 || e?.name === 'UserRejectedRequestError';
+    const unknownChain = (e: any) => e?.code === 4902 || e?.cause?.code === 4902 || e?.data?.originalError?.code === 4902;
     try {
-      // wagmi adds the chain to the wallet first if the wallet does not know it yet.
+      await switchChainAsync({ chainId: net.chainId });
+      return;
+    } catch (e: any) {
+      if (rejected(e)) { setWalletError('Network switch was rejected.'); return; }
+      if (!unknownChain(e)) { setWalletError(e?.shortMessage || e?.message || 'Network switch failed.'); return; }
+    }
+    // The wallet does not have this chain yet (4902): add Arc with the network details shown on the Settings page, then switch.
+    try {
+      const provider = (await connector?.getProvider()) as Eip1193Provider | undefined;
+      if (!provider) throw new Error(`This wallet cannot add networks. Add ${net.label} manually: chain ID ${net.chainId}, RPC ${net.rpc}.`);
+      await provider.request({
+        method: 'wallet_addEthereumChain',
+        params: [{
+          chainId: net.hex,
+          chainName: net.label,
+          nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 },
+          rpcUrls: [net.rpc],
+          blockExplorerUrls: [net.explorer],
+        }],
+      });
       await switchChainAsync({ chainId: net.chainId });
     } catch (e: any) {
-      setWalletError(e?.code === 4001 || e?.name === 'UserRejectedRequestError' ? 'Network switch was rejected.' : e?.shortMessage || e?.message || 'Network switch failed.');
+      if (rejected(e)) setWalletError('Network was not added. The request was rejected in the wallet.');
+      else setWalletError(e?.shortMessage || e?.message || `Could not add ${net.label} to the wallet.`);
     }
-  }, [net, switchChainAsync]);
+  }, [net, connector, switchChainAsync]);
 
   const source: DataSource = !address ? 'disconnected' : chainId !== net.chainId ? 'wrong-network' : 'live';
   const walletNetwork = networkByChainId(chainId);
