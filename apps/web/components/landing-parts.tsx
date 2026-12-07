@@ -264,7 +264,6 @@ export function SiteFooter() {
         </div>
         <div className="footer-base">
           <span>Hedgora · unaudited</span>
-          <span>No token. No partnerships implied. Names belong to their owners.</span>
         </div>
       </div>
     </footer>

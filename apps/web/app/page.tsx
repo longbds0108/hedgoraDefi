@@ -65,7 +65,6 @@ export default function Landing() {
               <div><dt>&lt; 1 s</dt><dd>Finality, per docs.arc.io. The repayment is final once its block commits.</dd></div>
               <div><dt>USDC</dt><dd>Native gas. Fees are paid in dollars, not a volatile token.</dd></div>
             </dl>
-            <p className="tiny muted" style={{ marginTop: 14 }}>Network figures from <a className="link" href="https://docs.arc.io" target="_blank" rel="noreferrer">docs.arc.io</a>, block time measured on chain. Hedgora’s testnet keeper is a script run by the operator on Railway; anyone else can execute a policy too, so the keeper is not a single point of failure.</p>
             <Link href="/docs#architecture" className="text-link" style={{ marginTop: 40, display: 'inline-block' }}>Full architecture →</Link>
           </div>
         </section>
