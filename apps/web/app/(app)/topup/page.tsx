@@ -153,9 +153,13 @@ function TopUpFlow({ address }: { address: Address }) {
 
   /** Switch the wallet to `chain`. wagmi adds the chain to the wallet first if the wallet does not know it. */
   const ensureChain = async (chain: Chain) => {
-    if (getChainId(wagmiConfig) === chain.id) return;
+    // Ask the connector: wagmi's cached chain can be stale when a mobile wallet switches network silently.
+    const acct = getAccount(wagmiConfig);
+    const walletChain = acct.connector ? await acct.connector.getChainId() : getChainId(wagmiConfig);
+    if (walletChain === chain.id) return;
     await switchChain(wagmiConfig, { chainId: chain.id });
-    if (getChainId(wagmiConfig) !== chain.id) throw new Error(`The wallet is still on another network. Switch it to ${chain.name} and try again. Nothing was sent.`);
+    const after = acct.connector ? await acct.connector.getChainId() : getChainId(wagmiConfig);
+    if (after !== chain.id) throw new Error(`The wallet is still on another network. Switch it to ${chain.name} and try again. Nothing was sent.`);
   };
 
   /** Simulate, sign, wait. Throws with a readable reason. */

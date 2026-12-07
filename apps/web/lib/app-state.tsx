@@ -106,7 +106,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (rejected(e)) { setWalletError('Network switch was rejected.'); return; }
       if (!unknownChain(e)) { setWalletError(e?.shortMessage || e?.message || 'Network switch failed.'); return; }
     }
-    // The wallet does not have this chain yet (4902): add Arc with the network details shown on the Settings page, then switch.
+    // The wallet does not have this chain yet (4902). wagmi may already have added it while handling that error,
+    // so try the switch once more before asking the wallet to add the chain again (a second add prompt is confusing).
+    try {
+      await switchChainAsync({ chainId: net.chainId });
+      return;
+    } catch (e: any) {
+      if (rejected(e)) { setWalletError('Network switch was rejected.'); return; }
+      if (!unknownChain(e)) { setWalletError(e?.shortMessage || e?.message || 'Network switch failed.'); return; }
+    }
+    // Add Arc with the network details shown on the Settings page, then switch.
     try {
       const provider = (await connector?.getProvider()) as Eip1193Provider | undefined;
       if (!provider) throw new Error(`This wallet cannot add networks. Add ${net.label} manually: chain ID ${net.chainId}, RPC ${net.rpc}.`);

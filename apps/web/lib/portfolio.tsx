@@ -6,7 +6,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { type Abi, type Address, type Hex } from 'viem';
-import { getAccount, getWalletClient } from 'wagmi/actions';
+import { getAccount, getWalletClient, switchChain } from 'wagmi/actions';
 import { useApp } from './app-state';
 import { wagmiConfig } from './wallet-config';
 import { explainError, readActivity, readClient, readPortfolio, type ActivityResult, type Portfolio } from './hedgora';
@@ -130,6 +130,10 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
         const acct = getAccount(wagmiConfig);
         if (acct.chainId !== net.chainId) throw new Error(`Your wallet is on another network. Switch it to ${net.label} (chain ${net.chainId}) and try again. Nothing was sent.`);
         if (String(acct.address ?? '').toLowerCase() !== address.toLowerCase()) throw new Error('The wallet account changed. Reconnect with the account shown in Hedgora. Nothing was sent.');
+        // wagmi's cached chain can be stale: mobile wallets often switch network without telling the page.
+        // Ask the connector for the chain the wallet is really on, and switch it before signing if needed.
+        const walletChain = acct.connector ? await acct.connector.getChainId() : acct.chainId;
+        if (walletChain !== net.chainId) await switchChain(wagmiConfig, { chainId: net.chainId });
         update(i, { state: 'simulating' });
         // Simulation catches every revert before the wallet opens, with the decoded reason.
         const { request } = await pub.simulateContract({ account: address, ...(call as any) });
