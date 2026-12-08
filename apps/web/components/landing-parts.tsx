@@ -104,7 +104,7 @@ export function SiteNav() {
   return (
     <header className="site-nav" data-scrolled={scrolled || open}>
       <div className="landing-container inner">
-        <Link href="/" aria-label="Hedgora home"><BrandMark /></Link>
+        <Link href="/" aria-label="Hedgora home" className="site-logo-link"><img src="/brand/hedgora-logo.png" alt="Hedgora" className="site-logo" width={96} height={32} /></Link>
         <nav className="links" aria-label="Primary">
           {NAV.map(([n, l, h]) => <Link key={h} href={h}><span className="n">{n}</span>{l}</Link>)}
         </nav>
