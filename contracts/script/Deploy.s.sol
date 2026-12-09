@@ -16,11 +16,13 @@ import {MockLendingAdapter} from "../src/mocks/MockLendingAdapter.sol";
 /// The deployer (a throwaway keystore) wires everything, then offers ownership to ADMIN_ADDRESS. The admin's key
 /// is never used here; the admin takes control by calling acceptOwnership() on ProtectionManager.
 /// Usage:
-///   ADMIN_ADDRESS=0x... KEEPER_ADDRESS=0x... ARC_TESTNET_USDC=0x3600000000000000000000000000000000000000 \
+///   ADMIN_ADDRESS=0x... KEEPER_ADDRESS=0x... FEED_OWNER_ADDRESS=0x... ARC_TESTNET_USDC=0x3600000000000000000000000000000000000000 \
 ///   ARC_TESTNET_EURC=0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a \
 ///   forge script script/Deploy.s.sol --rpc-url arc_testnet --account <throwaway-keystore> --broadcast
 /// The public RPC sometimes refuses eth_sendRawTransaction for a moment; script/deploy-testnet.mjs re-sends the
-/// same signed bytes and is the script used for the live v2 deployment.
+/// same signed bytes and is the script used for the live deployments.
+/// The mock feeds go to FEED_OWNER_ADDRESS, a wallet that is not the keeper: the keeper only executes, and moving a
+/// test price is a separate role (keeper/feed-refresher.mjs). Without it the deployer keeps the feeds.
 contract Deploy is Script {
     uint256 internal constant ARC_TESTNET = 5042002;
     address internal constant EXPOSED_V1_ADMIN = 0xF9642B695D4DDf58599c953a791F94c2e96b6a57;
@@ -29,7 +31,6 @@ contract Deploy is Script {
         require(block.chainid == ARC_TESTNET, "Arc Testnet only: mocks never go to mainnet");
         address usdc = vm.envAddress("ARC_TESTNET_USDC");
         address eurc = vm.envAddress("ARC_TESTNET_EURC");
-        address keeper = vm.envOr("KEEPER_ADDRESS", address(0));
         address admin = vm.envAddress("ADMIN_ADDRESS");
         require(admin != EXPOSED_V1_ADMIN, "ADMIN_ADDRESS is the exposed v1 admin");
 
@@ -56,11 +57,7 @@ contract Deploy is Script {
         MockLendingAdapter adapterEur = new MockLendingAdapter(marketEur);
 
         (ProtectionManager manager, RepayExecutor executor) = _core(vault, deployer, adapterUsd, adapterEur);
-        if (keeper != address(0)) {
-            manager.setKeeper(keeper, true); // only consulted by keeperOnly policies
-            feedUsd.transferOwnership(keeper); // the keeper re-posts mock prices before they go stale
-            feedEur.transferOwnership(keeper);
-        }
+        _roles(manager, feedUsd, feedEur);
         manager.transferOwnership(admin); // pending until the admin calls acceptOwnership()
 
         vm.stopBroadcast();
@@ -78,6 +75,19 @@ contract Deploy is Script {
         console2.log("Adapter USDC                  ", address(adapterUsd));
         console2.log("Adapter EURC                  ", address(adapterEur));
         console2.log("Admin (pending: call acceptOwnership)", admin);
+    }
+
+    /// @dev KEEPER_ADDRESS is allowlisted (only consulted by keeperOnly policies). FEED_OWNER_ADDRESS receives the mock
+    ///      feeds; it re-posts mock prices before they go stale, and it must not be the keeper.
+    function _roles(ProtectionManager manager, MockPriceFeed feedUsd, MockPriceFeed feedEur) internal {
+        address keeper = vm.envOr("KEEPER_ADDRESS", address(0));
+        address feedOwner = vm.envOr("FEED_OWNER_ADDRESS", address(0));
+        require(feedOwner == address(0) || feedOwner != keeper, "the feed owner must not be the keeper");
+        if (keeper != address(0)) manager.setKeeper(keeper, true);
+        if (feedOwner != address(0)) {
+            feedUsd.transferOwnership(feedOwner);
+            feedEur.transferOwnership(feedOwner);
+        }
     }
 
     /// @dev The two adapters are enabled at construction; any later adapter change waits 24 hours.

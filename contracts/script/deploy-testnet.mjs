@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 /**
- * Hedgora v2 deployment to Arc Testnet (chain 5042002). Run `forge build` first; bytecode comes from ./out.
+ * Hedgora v3 deployment to Arc Testnet (chain 5042002). Run `forge build` first; bytecode comes from ./out.
  *
- *   DEPLOYER_KEY=0x...      a fresh, throwaway key that pays gas and wires the system. Env only, never a file.
+ *   DEPLOYER_KEY=0x...      the key that pays gas and wires the system. If unset, DEPLOYER_PRIVATE_KEY is read from
+ *                           contracts/.env (git-ignored). The key is never printed or written anywhere.
+ *   FEED_OWNER_ADDRESS=0x.. the wallet that receives the two mock price feeds (it moves the test price). If unset, the
+ *                           address is derived from FEED_OWNER_PRIVATE_KEY in keeper/.env (only the address is used).
+ *                           Required, and it must not be the keeper: the keeper only executes.
  *   ADMIN_ADDRESS=0x...     the new admin. Its key is never needed here: ownership is offered with
  *                           transferOwnership and becomes final when the admin calls acceptOwnership().
  *                           Optional: without it the deployer stays the owner (testnet decision), and script/handover.mjs
  *                           offers ownership later.
  *   KEEPER_ADDRESS=0x...    optional: allowlisted keeper (only matters for keeperOnly policies)
- *   HOLD_FEEDS=1            optional: keep the mock feeds with the deployer (handover.mjs passes them to the keeper)
  *   SUPPLY_USDC=10          optional: testnet liquidity, split over the two USDC markets, from the deployer
  *   SUPPLY_EURC=0           optional: same for EURC
  *
@@ -40,14 +43,31 @@ const CIRBTC = '0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF';
 // v1 admin whose key was exposed: refused as the new admin.
 const EXPOSED_V1_ADMIN = '0xF9642B695D4DDf58599c953a791F94c2e96b6a57';
 
-const need = (k) => { const v = (process.env[k] || '').trim(); if (!v) { console.error(`${k} is required`); process.exit(2); } return v; };
-const key = need('DEPLOYER_KEY');
+// Reads one variable from a git-ignored .env file. The value is returned, never printed.
+function fromEnvFile(file, name) {
+  if (!existsSync(file)) return '';
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const m = line.match(/^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m && m[1] === name) return m[2].replace(/^['"]|['"]$/g, '');
+  }
+  return '';
+}
+const hex = (k) => (k.startsWith('0x') ? k : `0x${k}`);
+const key = (process.env.DEPLOYER_KEY || '').trim() || fromEnvFile(join(here, '..', '.env'), 'DEPLOYER_PRIVATE_KEY');
+if (!key) { console.error('No deployer key: set DEPLOYER_PRIVATE_KEY in contracts/.env (or DEPLOYER_KEY in the environment).'); process.exit(2); }
 const admin = process.env.ADMIN_ADDRESS ? getAddress(process.env.ADMIN_ADDRESS) : null;
 const keeper = process.env.KEEPER_ADDRESS ? getAddress(process.env.KEEPER_ADDRESS) : null;
+const feedOwnerKey = fromEnvFile(join(here, '..', '..', 'keeper', '.env'), 'FEED_OWNER_PRIVATE_KEY');
+const feedOwner = process.env.FEED_OWNER_ADDRESS
+  ? getAddress(process.env.FEED_OWNER_ADDRESS)
+  : feedOwnerKey ? privateKeyToAccount(hex(feedOwnerKey)).address : null;
+if (!feedOwner) { console.error('No feed owner: set FEED_OWNER_PRIVATE_KEY in keeper/.env (or FEED_OWNER_ADDRESS).'); process.exit(2); }
+if (keeper && feedOwner === keeper) { console.error('The feed owner must not be the keeper.'); process.exit(2); }
 if (admin === getAddress(EXPOSED_V1_ADMIN)) { console.error('ADMIN_ADDRESS is the exposed v1 admin. Use a new address.'); process.exit(2); }
-const deployer = privateKeyToAccount(key.startsWith('0x') ? key : `0x${key}`);
+const deployer = privateKeyToAccount(hex(key));
+if (feedOwner === deployer.address) { console.error('The feed owner must be a separate wallet, not the deployer.'); process.exit(2); }
 if (admin && deployer.address === admin) { console.error('The deployer must not be the admin: the admin key is never used by this script.'); process.exit(2); }
-if (deployer.address === getAddress(EXPOSED_V1_ADMIN)) { console.error('Do not deploy v2 with the exposed v1 key.'); process.exit(2); }
+if (deployer.address === getAddress(EXPOSED_V1_ADMIN)) { console.error('Do not deploy with the exposed v1 key.'); process.exit(2); }
 
 const chain = defineChain({ id: CHAIN_ID, name: 'Arc Testnet', nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
 const pub = createPublicClient({ chain, transport: http(RPC, { retryCount: 3 }) });
@@ -83,7 +103,7 @@ async function deploy(name, args, label = name) {
 const call = (c, fn, args, label) => sendRaw({ to: c.address, data: encodeFunctionData({ abi: c.abi, functionName: fn, args }) }, label ?? `${fn}`);
 
 const startBlock = Number(await pub.getBlockNumber());
-console.log(`deployer ${deployer.address}  admin ${admin ?? '(deployer: testnet owner by decision)'}  keeper ${keeper ?? '-'}  from block ${startBlock}`);
+console.log(`deployer ${deployer.address}  admin ${admin ?? '(deployer: testnet owner by decision)'}  keeper ${keeper ?? '-'}  feed owner ${feedOwner}  from block ${startBlock}`);
 
 const vault = await deploy('ReserveVault', [[USDC, EURC]]);
 
@@ -113,11 +133,8 @@ await call(manager, 'bindExecutor', [executor.address]);
 await call(vault, 'bind', [manager.address, executor.address], 'vault.bind');
 
 if (keeper) await call(manager, 'setKeeper', [keeper, true], 'setKeeper (keeperOnly policies)');
-const feedsTo = keeper && !process.env.HOLD_FEEDS ? keeper : null;
-if (feedsTo) {
-  await call(feedUsd, 'transferOwnership', [feedsTo], 'feed cirBTC/USD owner -> keeper');
-  await call(feedEur, 'transferOwnership', [feedsTo], 'feed cirBTC/EUR owner -> keeper');
-}
+await call(feedUsd, 'transferOwnership', [feedOwner], 'feed cirBTC/USD owner -> feed owner');
+await call(feedEur, 'transferOwnership', [feedOwner], 'feed cirBTC/EUR owner -> feed owner');
 const erc20 = [{ type: 'function', name: 'approve', stateMutability: 'nonpayable', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [{ type: 'bool' }] }];
 for (const [sym, token] of [['USDC', USDC], ['EURC', EURC]]) {
   const total = parseUnits(process.env[`SUPPLY_${sym}`] || (sym === 'USDC' ? '10' : '0'), 6);
@@ -132,9 +149,26 @@ for (const [sym, token] of [['USDC', USDC], ['EURC', EURC]]) {
 // ---- hand over: the admin must call acceptOwnership() to take control ----
 if (admin) await call(manager, 'transferOwnership', [admin], 'transferOwnership -> admin (pending)');
 
+// ---- checks on chain: code at every address, feed owners, v3 interface ----
+const checkedAt = new Date().toISOString().slice(0, 10);
+const all = [vault, mbtc, feedUsd, feedEur, manager, executor, ...markets.flatMap((m) => [m.market, m.adapter])];
+for (const c of all) {
+  const code = await pub.getCode({ address: c.address });
+  if (!code || code === '0x') throw new Error(`no code at ${c.address}`);
+}
+const ownerAbi = [{ type: 'function', name: 'owner', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] }];
+const feedOwners = {};
+for (const [label, f] of [['MockFeedCirBtcUsd', feedUsd], ['MockFeedCirBtcEur', feedEur]]) {
+  const o = getAddress(await pub.readContract({ address: f.address, abi: ownerAbi, functionName: 'owner' }));
+  if (o !== feedOwner) throw new Error(`${label} owner is ${o}, expected ${feedOwner}`);
+  feedOwners[label] = o;
+}
+const adminDelay = await pub.readContract({ address: manager.address, abi: manager.abi, functionName: 'ADMIN_DELAY' });
+console.log(`checked ${all.length} addresses have code; both feeds owned by ${feedOwner}; ADMIN_DELAY ${adminDelay}s (${checkedAt})`);
+
 const deployBlock = txs[0].block;
 const manifest = {
-  version: 2,
+  version: 3,
   network: 'arc-testnet', chainId: CHAIN_ID, deployedAt: new Date().toISOString(), deployBlock,
   compiler: { solc: '0.8.28', optimizer: true, runs: 200, evmVersion: 'cancun', tool: 'forge build + script/deploy-testnet.mjs' },
   audited: false,
@@ -143,7 +177,9 @@ const manifest = {
     : { address: null, interimOwner: deployer.address, status: 'Testnet: the deployer 0x6908…446B remains owner by decision; a mainnet deployment would use a new multisig.' },
   deployer: { address: deployer.address, note: 'throwaway key; owner only until the admin accepts, then no role. ReserveVault.deployer can only call bind(), already done.' },
   execution: 'permissionless by default; per-policy keeperOnly opt-in; optional executor tip (<= 50 bps, tipMax), paid from the policy allocation after the repayment is verified',
-  keeper: keeper ? { address: keeper, allowlisted: true, mockFeedOwner: Boolean(feedsTo) } : null,
+  keeper: keeper ? { address: keeper, allowlisted: true, mockFeedOwner: false } : null,
+  feedOwner: { address: feedOwner, note: 'owns the two mock price feeds (moves the test price); not the keeper', verified: `owner() read on both feeds on ${checkedAt}`, feeds: feedOwners },
+  contract: 'v3: 24 h timelock on adapters and the oracle window, pause of new exposure for at most 7 days, MIN_TIP 0.01, executeProtection(id, expectedVersion), createPolicyWithDeposit / topUpPolicy (+ permit), previewPolicy',
   core: { ProtectionManager: manager.address, ReserveVault: vault.address, RepayExecutor: executor.address },
   tokens: { USDC: { address: USDC, decimals: 6 }, EURC: { address: EURC, decimals: 6 }, cirBTC: { address: CIRBTC, decimals: 8, source: 'Circle testnet cirBTC, docs.arc.io contract-addresses' } },
   testnetMocks: {
@@ -158,14 +194,15 @@ const manifest = {
   },
   transactions: txs,
   verification: 'pending',
-  previous: 'deployments/arc-testnet-v1.json (deprecated)',
+  previous: ['deployments/arc-testnet-v2.json (replaced by v3)', 'deployments/arc-testnet-v1.json (deprecated)'],
+  checks: { codeAtEveryAddress: true, checkedAt },
 };
 if (existsSync(MANIFEST)) {
   const old = JSON.parse(readFileSync(MANIFEST, 'utf8'));
-  if (!old.version || old.version < 2) {
-    old.deprecated = `Replaced by v2 on ${manifest.deployedAt.slice(0, 10)}: its admin key was exposed and execution was keeper-only.`;
-    writeFileSync(join(here, '..', 'deployments', 'arc-testnet-v1.json'), JSON.stringify(old, null, 2) + '\n');
+  if (old.version === 2) {
+    old.replaced = `Replaced by v3 on ${checkedAt}: v2 has no timelock, a pause that blocks execution, no tip floor and no expected-version check.`;
+    writeFileSync(join(here, '..', 'deployments', 'arc-testnet-v2.json'), JSON.stringify(old, null, 2) + '\n');
   }
 }
 writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
-console.log(`\nmanifest written: ${MANIFEST}\n${admin ? `Next: the admin calls acceptOwnership() on ${manager.address}` : 'Next: script/handover.mjs with ADMIN_ADDRESS (and KEEPER_ADDRESS for the feeds)'}`);
+console.log(`\nmanifest written: ${MANIFEST}\n${admin ? `Next: the admin calls acceptOwnership() on ${manager.address}` : 'Next: verify the sources on the explorer, then update apps/web/lib/chain.ts and the ABI (script/gen-abi.mjs)'}`);

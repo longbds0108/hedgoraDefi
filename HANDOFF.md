@@ -26,8 +26,10 @@ FIX 1 → 2 → 4 → 5 → 6 → 7 → UX-1 (phần contract, nằm trong bản
 | FIX 6: `executeProtection(id, expectedVersion)`, keeper + bench nhận v2/v3 | xong, đã push (nút UI chuyển ở FIX 8) | `c392eaf` |
 | FIX 7: Slither, coverage, CI fork-test, THREAT_MODEL | xong, commit local (chưa push) | xem `git log` |
 | UX-1: createPolicyWithDeposit, topUpPolicy, depositAndAllocate, previewPolicy, permit (đã xác minh EIP-2612 trên USDC/EURC testnet) | xong, commit local (chưa push) | xem `git log` |
-| FIX 8 | **tiếp theo: phải hỏi chủ dự án chữ "deploy" trước** (gửi số test forge + danh sách contract) | |
+| FIX 8 | **đang chờ chủ dự án: (1) tạo `contracts/.env` với `DEPLOYER_PRIVATE_KEY`, (2) thêm `FEED_OWNER_PRIVATE_KEY` vào `keeper/.env`, (3) nói chữ "deploy"**. Script đã sẵn sàng và đã diễn tập trên anvil (xem dưới) | |
 | FIX 3, UX-2..7 | chưa làm | |
+
+Chuẩn bị FIX 8 (2026-12-09): `deploy-testnet.mjs` tự đọc `DEPLOYER_PRIVATE_KEY` từ `contracts/.env` và địa chỉ (chỉ địa chỉ) của `FEED_OWNER_PRIVATE_KEY` trong `keeper/.env`; từ chối nếu feed owner trùng keeper hoặc deployer; sau deploy kiểm tra code ở mọi địa chỉ, `owner()` của 2 feed, `ADMIN_DELAY`; ghi manifest v3 và lưu bản v2 thành `arc-testnet-v2.json`. Diễn tập trên anvil (chain id 5042002, khoá test công khai của anvil): 23 giao dịch, 14,78 triệu gas ≈ 0,37 USDC ở 25 gwei, không lộ khoá trong log/manifest. Lệnh chạy thật: `cd contracts && forge build && KEEPER_ADDRESS=0xeB547BF08F04bcF8911dCCD0989175513a9E0089 SUPPLY_USDC=0 node script/deploy-testnet.mjs`. Số dư lúc đó: deployer 4,71 USDC / 0 EURC; ví bench và proof đều 0. Thanh khoản market (USDC và EURC) thêm sau ở FIX 3 khi đã nạp tiền (`market.supply`).
 
 Kết quả QA lúc UX-1: forge 213 pass / 0 fail / 4 skip, PM 100 % line / 98.63 % branch, Slither 0 Medium trở lên (23 kết quả Low/Info), keeper e2e 25/25, bench test đạt. `previewPolicy` trả giá dưới dạng tỉ lệ WAD so với giá hiện tại (adapter chỉ báo collateralValue, không có giá đơn vị): UI nhân với giá hiện tại.
 
