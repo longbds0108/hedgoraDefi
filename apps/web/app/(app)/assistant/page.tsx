@@ -1,9 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/app-shell';
-import { Kv, Notice, Switch } from '@/components/ui';
+import { Kv, Switch } from '@/components/ui';
 import { ISend, ISpark } from '@/components/icons';
 import { useApp, shortAddr } from '@/lib/app-state';
 import { usePortfolio } from '@/lib/portfolio';
@@ -90,11 +89,6 @@ export default function AssistantPage() {
             <div className="row"><ISpark className="t-primary" /><span className="card-title">Assistant</span></div>
             <span className="badge">{status === null ? <>Checking…</> : ready ? <><span className="status-dot" />{status.provider} · {status.model}</> : <><span className="status-dot is-idle" />Not configured</>}</span>
           </div>
-          {status && !ready && (
-            <Notice tone="warning" title="Assistant backend is not configured">
-              The server has no <code>DEEPSEEK_API_KEY</code>, so no answers are shown. Deterministic calculations are available in the <Link className="link" href="/simulator">Risk simulator</Link>.
-            </Notice>
-          )}
           <div className="chat-thread" aria-live="polite">
             {msgs.length === 0 ? (
               <div className="stack chat-empty">

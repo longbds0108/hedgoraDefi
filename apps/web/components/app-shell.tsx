@@ -7,7 +7,7 @@ import { shortAddr, useApp } from '@/lib/app-state';
 import { explorerAddress } from '@/lib/chain';
 import { fmtAmt } from '@/lib/risk';
 import { BrandMark, NetworkStatus, NetworkSwitch, ThemeToggle } from './landing-parts';
-import { Drawer, Notice } from './ui';
+import { Drawer } from './ui';
 import { IChevron, IChevronDown, ICopy, IExternal, IMenu, IRefresh, IWallet } from './nav-icons';
 
 export const NAV_GROUPS = [
@@ -105,7 +105,7 @@ function WalletMenu() {
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const crumb = findCrumb(path);
-  const { walletError, net } = useApp();
+  const { walletError } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => { setCollapsed(localStorage.getItem('hedgora:sidebar') === 'collapsed'); }, []);
@@ -143,13 +143,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             <WalletMenu />
           </div>
         </header>
-        {net.readOnly && (
-          <div className="page-container" style={{ paddingBottom: 0 }} data-testid="readonly-banner">
-            <Notice tone="warning" title="Arc Mainnet is read-only in Hedgora">
-              Every write action is disabled on this network. Switch to Arc Testnet to try the protection flow.
-            </Notice>
-          </div>
-        )}
         {walletError && <div className="page-container" style={{ paddingBottom: 0 }}><div className="notice notice-danger" role="alert">{walletError}</div></div>}
         <main id="main" style={{ flex: 1 }}>{children}</main>
       </div>

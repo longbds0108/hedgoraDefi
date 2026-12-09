@@ -5,14 +5,14 @@ import { useEffect, useState } from 'react';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, NumField, TxPanel, ago, fmtDate, fmtTok, hfAfter, parseAmount, plain, priceAtHf } from '@/components/hedgora-ui';
-import { ConfirmDialog, Drawer, EmptyState, HfValue, Kv, Modal, Notice, Pair, PolicyBadge } from '@/components/ui';
+import { ConfirmDialog, Drawer, EmptyState, HfValue, Kv, Modal, Pair, PolicyBadge } from '@/components/ui';
 import { IPause, IPlay, IPlus, IShield, ITrash } from '@/components/icons';
 import { protectionManagerAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
 import { READ_ONLY_REASON, STABLE_SIGN, explorerAddress } from '@/lib/chain';
 import { SKIP_TEXT, WAD, type PolicyLive, type PositionLive } from '@/lib/hedgora';
 import { usePortfolio } from '@/lib/portfolio';
-import { fmtAmt, fmtHf, splitBudget } from '@/lib/risk';
+import { fmtAmt, fmtHf } from '@/lib/risk';
 import { DEFAULT_TIP_MAX_DISPLAY, measuredCostShort, tipGasWarning } from '@/lib/tip';
 
 const MAX_TARGET = 10n * WAD;
@@ -230,19 +230,6 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
   else if (alloc > free) e.alloc = `More than your free ${stable} reserve (${fmtTok(free, d, 2)})`;
   const valid = Object.keys(e).length === 0;
 
-  // What the keeper would do at the current price, with these limits (same maths as ProtectionManager._quote).
-  let preview: { amount: bigint; tip: bigint; hf: bigint | null } | null = null;
-  if (valid && pos.hf !== null && trigger && target && maxPer && daily && pos.hf <= trigger) {
-    const maxDebt = (pos.collateralValue * pos.lt) / target;
-    const desired = pos.debt > maxDebt ? pos.debt - maxDebt : 0n;
-    const allocation = existing ? existing.allocation : alloc!;
-    // Spent today stays with the policy when the daily limit is edited.
-    const spent = existing ? existing.params.dailyLimit - existing.remainingDaily : 0n;
-    const remaining = daily > spent ? daily - spent : 0n;
-    const budget = [allocation, maxPer, remaining].reduce((a, b) => (b < a ? b : a));
-    const { amount, tip } = splitBudget(desired, pos.debt, budget, tipBps!, tipMax!);
-    preview = { amount, tip, hf: hfAfter(pos, -amount) };
-  }
   const trigPrice = trigger ? priceAtHf(pos, trigger) : null;
 
   const submit = async () => {
@@ -303,11 +290,6 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
             ]} />
           </div>
         )}
-        <Notice tone={preview ? 'warning' : 'neutral'} title={preview ? 'HF is already at or below this trigger' : 'Execution'}>
-          {preview
-            ? <>The next execution would repay {fmtTok(preview.amount, d, 2)} {stable} from the allocation{preview.tip > 0n ? <> plus a {fmtTok(preview.tip, d, 2)} {stable} executor tip</> : null}, moving HF to {fmtHf(preview.hf)}.</>
-            : <>When HF reaches the trigger, {f.keeperOnly ? 'an allowlisted keeper' : 'anyone (normally the Hedgora keeper)'} can call executeProtection: the contract repays from this policy&apos;s allocation toward the target, capped by every limit above, and pays any tip only after the repayment is verified. The caller chooses nothing and can never withdraw, borrow or touch other funds.</>}
-        </Notice>
         <TxPanel />
       </div>
     </Drawer>

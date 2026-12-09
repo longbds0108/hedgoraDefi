@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { PageHeader } from '@/components/app-shell';
 import { IntegrationBadge, Kv, Notice, Switch } from '@/components/ui';
 import { useApp } from '@/lib/app-state';
-import { CCTP_DOMAIN_ARC, ECOSYSTEM, NETWORKS, NETWORK_IDS, explorerAddress, notDeployedReason, type NetworkId } from '@/lib/chain';
+import { CCTP_DOMAIN_ARC, ECOSYSTEM, NETWORKS, NETWORK_IDS, explorerAddress, type NetworkId } from '@/lib/chain';
 import { fmtBlock, useNetworkStatus } from '@/lib/network';
 
 const TABS = ['General', 'Wallet & Network', 'Security', 'Notifications', 'Developer'] as const;

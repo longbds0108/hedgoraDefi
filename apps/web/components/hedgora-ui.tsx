@@ -126,7 +126,6 @@ export function LiveData({ children, what }: { children: ReactNode; what: string
   return (
     <>
       {status === 'error' && <Notice tone="warning" role="alert" title="Latest read failed, showing the previous block as stale">{error}</Notice>}
-      {data.paused && <Notice tone="warning" title="Hedgora is paused by the admin">New policies, resumes and keeper executions are blocked. Withdrawals and revokes still work.</Notice>}
       {children}
     </>
   );

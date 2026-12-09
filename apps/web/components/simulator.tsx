@@ -4,7 +4,6 @@ import { formatUnits } from 'viem';
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { compute, fmtAmt, fmtHf, fmtMoney, fmtPct, toNum, toWad, w, type LimitReason, type RiskInputs } from '@/lib/risk';
 import { RiskCurve } from './charts';
-import { Notice } from './ui';
 import type { Position, Policy } from '@/lib/types';
 
 type Form = Record<'quantity' | 'basePrice' | 'debt' | 'lt' | 'trigger' | 'target' | 'allocation' | 'maxPerExecution' | 'remainingDaily' | 'cooldownLeft', string>;
@@ -136,9 +135,7 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
         {variant === 'full' && <div><dt>Est. liquidation price</dt><dd>{res.liquidationPrice ? money(res.liquidationPrice) : '—'}</dd></div>}
       </dl>
       {!hasErr && res.limitedBy && !coolingDown && res.triggered && <p className="tiny muted">{LIMIT_TEXT[res.limitedBy]}.</p>}
-      {res.state === 'partial' && !coolingDown && <Notice tone="warning" title="Partial protection">Limits cap the repayment below what the target needs. HF improves but does not reach {form.target}.</Notice>}
       {onchain[sourceId] && drop === 0 && <div className="inset stack-sm">{onchain[sourceId]}</div>}
-      {res.state === 'liquidatable' && <Notice tone="danger" title="Liquidation race">HF is already below 1.00 at this price. The position may be liquidated before any repayment confirms.</Notice>}
     </div>
   );
 
