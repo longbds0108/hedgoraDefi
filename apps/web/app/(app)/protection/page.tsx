@@ -13,7 +13,7 @@ import { READ_ONLY_REASON, STABLE_SIGN, explorerAddress } from '@/lib/chain';
 import { SKIP_TEXT, WAD, type PolicyLive, type PositionLive } from '@/lib/hedgora';
 import { usePortfolio } from '@/lib/portfolio';
 import { fmtAmt, fmtHf } from '@/lib/risk';
-import { DEFAULT_TIP_MAX_DISPLAY, measuredCostShort, tipGasWarning } from '@/lib/tip';
+import { DEFAULT_TIP_BPS, defaultTipMax, measuredCostShort, tipGasWarning, tipMaxError } from '@/lib/tip';
 
 const MAX_TARGET = 10n * WAD;
 const MAX_TIP_BPS = 50; // ProtectionManager.MAX_TIP_BPS
@@ -202,9 +202,9 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
   } : {
     trigger: '1.30', target: '1.60', maxPer: plain(half, d), daily: plain(half * 2n, d), cooldown: '60', days: '30',
     alloc: plain(free < pos.debt ? free : pos.debt, d),
-    // Small default tip so a third party has a reason to execute if the Hedgora keeper is down.
-    // The cap is at least the measured gas cost of one execution (lib/tip.ts), so a tip can cover it.
-    tipBps: '10', tipMax: DEFAULT_TIP_MAX_DISPLAY, keeperOnly: false,
+    // Small default tip so a third party has a reason to execute if the Hedgora keeper is down: 0.1 %, at least the
+    // contract's 0.01 floor (above the measured gas of one execution, lib/tip.ts), at most 1.00.
+    tipBps: String(DEFAULT_TIP_BPS), tipMax: plain(defaultTipMax(half), d), keeperOnly: false,
   });
   const set = (k: Exclude<keyof typeof f, 'keeperOnly'>) => (v: string) => setF((s) => ({ ...s, [k]: v }));
 
@@ -226,6 +226,7 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
   if (tipBps === null || tipBps > MAX_TIP_BPS) e.tipBps = `Whole basis points, 0 to ${MAX_TIP_BPS}`;
   if (tipMax === null) e.tipMax = 'Enter a valid amount';
   else if (maxPer !== null && tipMax > maxPer) e.tipMax = 'At most the max per repayment';
+  else if (tipBps !== null && tipMaxError(tipBps, tipMax)) e.tipMax = tipMaxError(tipBps, tipMax)!;
   const tipWarn = tipMax !== null && tipBps ? tipGasWarning(tipMax) : null;
   if (alloc === null) e.alloc = 'Enter a valid amount';
   else if (alloc > free) e.alloc = `More than your free ${stable} reserve (${fmtTok(free, d, 2)})`;

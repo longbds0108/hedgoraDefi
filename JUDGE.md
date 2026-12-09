@@ -29,6 +29,7 @@ Owner: `0x6908c98155284A07b44a53e796592e602F7b446B`. Testnet: the deployer 0x690
 - `executeProtection` on v2, tx `0x56d817e41d4f21f20bb8d87e111608ee3d2705fda3d50a337e5a4c6acb12a364`: gasUsed 290,752 × 25 gwei = 0.0072688 USDC.
 - v1 keeper execution, tx `0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1`: gasUsed 269,785 × 25 gwei = 0.006744625 USDC.
 - The v2 permissionless run above paid a 0.003855 USDC tip, which is below its gas cost. The policy form now defaults the tip cap to 0.01 USDC (at least the measured cost) and warns when a cap is set below the measured cost.
+- From contract v3 (source in this repo, not yet deployed), a policy that offers a tip pays at least `MIN_TIP` = 0.01 (1.38 × the measured gas): `tip = min(max(amount × tipBps / 10,000, 0.01), tipMax, amount)`, and `tipMax ≥ 0.01` is required when `tipBps > 0`. From 2 units of repayment up, the tip stays within 0.5 % of the repayment. `amount + tip ≤ budget` still holds, and no tip leaves the vault unless the repayment is verified (fuzzed in `contracts/test/TipEconomics.t.sol`). The form defaults are 0.1 %, floor 0.01, cap 1.00 (`apps/web/lib/tip.ts`). There is no per-policy floor: a second field would change the policy struct for little gain, since the contract floor already covers the measured gas and the percentage scales with larger repayments. A v3 receipt comparing tip with gas will be added after the v3 deployment.
 
 ## Latency
 

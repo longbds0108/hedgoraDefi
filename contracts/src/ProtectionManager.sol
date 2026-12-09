@@ -34,14 +34,21 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///   desired = debt - collateralValue * lt / target          (rounds up, so the target is reached)
 ///   budget  = min(allocation, maxPerExecution, dailyLimit - spentToday)
 ///   amount  = min(desired, debt, budget)
-///   tip     = min(amount * tipBps / 10_000, tipMax)
+///   tip     = min(max(amount * tipBps / 10_000, MIN_TIP), tipMax, amount)   (0 when tipBps == 0)
 ///   if amount + tip > budget: amount = budget - tip(budget), tip = tip(amount)   (tip never breaks a cap)
+///   The tip grows with the amount, so tip(amount) <= tip(budget) and amount + tip <= budget always holds.
+///   From 2 units of 6-dp stablecoin up, MIN_TIP is below 0.5 % and the tip is at most MAX_TIP_BPS of the repayment;
+///   below that the floor applies, never above the repayment itself.
 contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     uint256 internal constant WAD = 1e18;
     uint256 public constant MAX_TARGET = 10e18;
     uint256 public constant MAX_ORACLE_AGE_CAP = 1 days;
     /// @notice Highest executor tip a policy may set: 0.5 % of the repayment.
     uint16 public constant MAX_TIP_BPS = 50;
+    /// @notice Smallest tip a policy that offers one pays: 0.01 of a 6-dp stablecoin (USDC, EURC), about 1.4x the
+    ///         measured gas of a permissionless execution on Arc Testnet (0.0072688 USDC, apps/web/lib/tip.ts).
+    ///         A policy with tipBps > 0 must allow at least this much (tipMax >= MIN_TIP).
+    uint256 public constant MIN_TIP = 10_000;
     /// @notice Wait between queueing an adapter or oracle-window change and executing it.
     uint256 public constant ADMIN_DELAY = 24 hours;
     /// @notice A queued change not executed within this window after it is ready expires (queue it again).
@@ -81,7 +88,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         uint32 cooldown; // seconds between executions
         uint64 expiry; // unix timestamp
         uint16 tipBps; // executor tip, basis points of the repayment, <= MAX_TIP_BPS (0 = no tip)
-        uint256 tipMax; // absolute cap on the tip, debt-token units
+        uint256 tipMax; // absolute cap on the tip, debt-token units; >= MIN_TIP when tipBps > 0
         bool keeperOnly; // true: only allowlisted keepers may execute; false (default): anyone
     }
 
@@ -509,9 +516,12 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         return q;
     }
 
-    function _tipOf(Params storage p, uint256 amount) internal view returns (uint256) {
+    /// @dev Non-decreasing in `amount` (each step is), which the budget adjustment in _quote relies on.
+    function _tipOf(Params storage p, uint256 amount) internal view returns (uint256 tip) {
         if (p.tipBps == 0 || p.tipMax == 0) return 0;
-        return _min((amount * p.tipBps) / 10_000, p.tipMax);
+        tip = (amount * p.tipBps) / 10_000;
+        if (tip < MIN_TIP) tip = MIN_TIP;
+        tip = _min(_min(tip, p.tipMax), amount);
     }
 
     function _hf(ILendingAdapter.PositionState memory s) internal pure returns (uint256) {
@@ -527,6 +537,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         if (p.dailyLimit < p.maxPerExecution) revert InvalidParams("dailyLimit");
         if (p.expiry <= block.timestamp) revert InvalidParams("expiry");
         if (p.tipBps > MAX_TIP_BPS) revert InvalidParams("tip");
+        if (p.tipBps > 0 && p.tipMax < MIN_TIP) revert InvalidParams("tipMax");
     }
 
     function _owned(uint256 id) internal view returns (Policy storage pol) {

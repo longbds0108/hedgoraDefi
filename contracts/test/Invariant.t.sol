@@ -97,7 +97,7 @@ contract Handler is Test {
             cooldown: 0,
             expiry: uint64(block.timestamp + 365 days),
             tipBps: uint16(bound(tipBps, 0, 50)),
-            tipMax: bound(tipMax, 0, 50 * USD),
+            tipMax: bound(tipBps, 0, 50) > 0 ? bound(tipMax, 10_000, 50 * USD) : bound(tipMax, 0, 50 * USD),
             keeperOnly: false
         });
         vm.prank(a);

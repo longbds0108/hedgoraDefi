@@ -129,7 +129,7 @@ The keeper subscribes to new Arc blocks over WebSocket and falls back to polling
 - The Morpho Blue adapter is deployed on Arc Mainnet only (v1, integration testing). The Aave V4 adapter is not deployed on any Arc network. The Stork adapter is built, not deployed (no API key; the on-chain BTCUSD value is 166.7 days old).
 - The testnet keeper has no alert webhook configured yet.
 - Execution latency has not been measured on Arc Testnet.
-- A tip can be smaller than the gas: the v2 permissionless run paid a 0.003855 USDC tip against a measured gas cost of 0.0072688 USDC. The policy form defaults the tip cap to 0.01 USDC and warns below the measured cost.
+- A tip can be smaller than the gas on v2: the v2 permissionless run paid a 0.003855 USDC tip against a measured gas cost of 0.0072688 USDC. Contract v3 (source here, not yet deployed) adds a 0.01 minimum tip whenever a tip is offered; see [JUDGE.md](JUDGE.md#gas-and-tip-economics-measured-from-receipts).
 - Refund bug: `executeProtectionWithPrice` did not refund unused `msg.value`, and `StorkPriceAdapter` kept the ETH of skipped updates. The fix is in source with tests (`contracts/test/PriceRefund.t.sol`), but the deployed testnet v2 and mainnet v1 code still has the old behaviour. The Stork path that triggers it is not deployed.
 - Testnet: the deployer 0x6908…446B remains owner by decision. Mainnet v1 owner is a single key, `0x4682F12D04C44cD8FBb83C21142e1255626E58D1`, not a multisig.
 - Activity uses the explorer API and RPC, not a dedicated indexer.

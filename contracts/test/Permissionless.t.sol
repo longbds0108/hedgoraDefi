@@ -133,7 +133,13 @@ contract PermissionlessTest is BaseTest {
     }
 
     function test_TipZeroWhenOnlyOneSideConfigured() public {
-        _setTip(id, alice, adapterUsd, 50, 0);
+        // a percentage without a cap of at least MIN_TIP is refused (it could never pay the floor)
+        ProtectionManager.Params memory p = _params(adapterUsd, alice);
+        p.tipBps = 50;
+        p.tipMax = 0;
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.InvalidParams.selector, "tipMax"));
+        manager.updatePolicy(id, p);
         feedUsd.setPrice(60_000e8);
         assertEq(manager.quote(id).tip, 0);
         _setTip(id, alice, adapterUsd, 0, 100 * USD);
@@ -242,7 +248,7 @@ contract PermissionlessTest is BaseTest {
         maxPer = bound(maxPer, 1, 2_000 * USD);
         daily = bound(daily, maxPer, 4_000 * USD);
         bps = uint16(bound(bps, 0, 50));
-        tipMax = bound(tipMax, 0, 500 * USD);
+        tipMax = bps > 0 ? bound(tipMax, manager.MIN_TIP(), 500 * USD) : bound(tipMax, 0, 500 * USD);
 
         // reset the allocation to `alloc`
         vm.startPrank(alice);
@@ -262,7 +268,14 @@ contract PermissionlessTest is BaseTest {
         assertLe(q.amount + q.tip, maxPer, "maxPerExecution");
         assertLe(q.amount + q.tip, daily, "daily limit");
         assertLe(q.tip, tipMax, "tipMax");
-        assertLe(q.tip, (q.amount * bps) / 10_000, "tipBps");
+        assertLe(q.tip, q.amount, "never more than the repayment");
+        uint256 pct = (q.amount * bps) / 10_000;
+        assertLe(q.tip, pct > manager.MIN_TIP() ? pct : manager.MIN_TIP(), "tipBps or the floor");
+        if ((q.amount * manager.MAX_TIP_BPS()) / 10_000 >= manager.MIN_TIP()) {
+            assertLe(q.tip, (q.amount * manager.MAX_TIP_BPS()) / 10_000, "0.5 % once the amount is large");
+        }
+        if (bps > 0 && q.amount >= manager.MIN_TIP()) assertGe(q.tip, manager.MIN_TIP(), "floor paid");
+        if (bps == 0) assertEq(q.tip, 0, "no tip unless offered");
         assertLe(q.amount, q.desired, "never more than the target needs");
         if (q.skip != ProtectionManager.Skip.None) return;
 
