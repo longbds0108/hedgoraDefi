@@ -48,7 +48,14 @@ export interface ArcNetwork {
   deployBlock: bigint | null;
   /** Markets with a registered adapter. Empty when nothing is deployed. */
   markets: MarketRef[];
+  /** True when no write action may be sent from the app on this network (Arc Mainnet). */
+  readOnly: boolean;
 }
+/** Status wording used everywhere in the app and docs. Keep these identical to README, JUDGE.md and IMPLEMENTATION_STATUS.md. */
+export const STATUS_TESTNET = 'Arc Testnet = live, unaudited';
+export const STATUS_MAINNET = 'Arc Mainnet = contracts deployed for integration testing, paused, unaudited, single-key owner, do not use with real funds';
+/** Shown wherever a write action is blocked on a read-only network. */
+export const READ_ONLY_REASON = 'Mainnet is read-only in Hedgora: the contracts are for integration testing, are unaudited, and must not be used with real funds.';
 
 export const CCTP_DOMAIN_ARC = 26; // same domain on Mainnet and Testnet
 const USDC_IFACE: Token = { address: '0x3600000000000000000000000000000000000000', decimals: 6 };
@@ -104,7 +111,24 @@ const TESTNET_MARKETS: MarketRef[] = TESTNET_MOCKS.markets.map(({ circle, ...m }
 const testnetDeployment = deployment(process.env.NEXT_PUBLIC_PROTECTION_MANAGER || TESTNET_CORE.protectionManager, process.env.NEXT_PUBLIC_RESERVE_VAULT || TESTNET_CORE.reserveVault);
 /** The bundled mocks and deploy block belong to TESTNET_CORE only; a different manager from env gets neither. */
 const bundledTestnet = testnetDeployment.protectionManager.toLowerCase() === TESTNET_CORE.protectionManager.toLowerCase();
-const mainnetDeployment = deployment(process.env.NEXT_PUBLIC_MAINNET_PROTECTION_MANAGER, process.env.NEXT_PUBLIC_MAINNET_RESERVE_VAULT);
+/** Arc Mainnet v1 deployment (contracts/deployments/arc-mainnet.json): unaudited, single-key owner, paused by script
+ *  once contracts/script/mainnet-pause.mjs has run. The app shows the live paused() state, read from the chain. */
+export const MAINNET_CORE = {
+  protectionManager: '0x2E44FC2C0ef6817c24Df7bB62d6CfbcD3f80c40f',
+  reserveVault: '0x91cc26085cb1a0a9a0B0dc8694426dB582Da7bBa',
+  repayExecutor: '0x0b9d49b04AF6aEeb375053A214883467c78E32d4',
+  morphoAdapter: '0x981EB9ea7662d07dDC190b5709CF23BDA76F2498',
+} as const;
+const mainnetDeployment = deployment(process.env.NEXT_PUBLIC_MAINNET_PROTECTION_MANAGER || MAINNET_CORE.protectionManager, process.env.NEXT_PUBLIC_MAINNET_RESERVE_VAULT || MAINNET_CORE.reserveVault);
+const bundledMainnet = mainnetDeployment.protectionManager.toLowerCase() === MAINNET_CORE.protectionManager.toLowerCase();
+/** Morpho Blue's cirBTC / USDC market (86 % LLTV), read through the Hedgora adapter on Arc Mainnet. */
+const MAINNET_MARKETS: MarketRef[] = bundledMainnet ? [{
+  key: 'cirbtc-usdc-morpho', label: 'Morpho cirBTC / USDC · Arc Mainnet', debt: 'USDC',
+  market: '0x34CD04070dD72b14E241112F6d83812Df5Af7fCD', adapter: MAINNET_CORE.morphoAdapter,
+  feed: '0x7777547914e03BCbB04Ae034942765a0dbb26aE3',
+  collateral: { symbol: 'cirBTC', address: '0x171A4217b86A807A64eB94757Db6849fb4bDbAA0', decimals: 8, mintable: false },
+  mock: false,
+}] : [];
 
 export const NETWORKS: Record<NetworkId, ArcNetwork> = {
   testnet: {
@@ -121,6 +145,7 @@ export const NETWORKS: Record<NetworkId, ArcNetwork> = {
     deployment: testnetDeployment, deployed: Boolean(testnetDeployment.protectionManager && testnetDeployment.reserveVault),
     deployBlock: bundledTestnet ? 75762973n : null,
     markets: bundledTestnet ? TESTNET_MARKETS : [],
+    readOnly: false,
   },
   mainnet: {
     id: 'mainnet', label: 'Arc Mainnet', short: 'Mainnet',
@@ -134,8 +159,9 @@ export const NETWORKS: Record<NetworkId, ArcNetwork> = {
     },
     infra: infra({ tm: '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d', mt: '0x81D40F21F12A8F0E3252Bccb954D722d4c464B64', gw: '0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE', gm: '0x2222222d7164433c4C09B0b0D809a9b52C04C205', fx: '0xe2E5F173576B513d994073CCbDaCBE027d43DFe6' }),
     deployment: mainnetDeployment, deployed: Boolean(mainnetDeployment.protectionManager && mainnetDeployment.reserveVault),
-    deployBlock: null,
-    markets: [],
+    deployBlock: bundledMainnet ? 35394445n : null,
+    markets: MAINNET_MARKETS,
+    readOnly: true,
   },
 };
 

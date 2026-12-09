@@ -19,6 +19,8 @@ export interface TxRun { id: number; title: string; steps: TxStep[]; done: boole
 
 interface PortfolioState {
   enabled: boolean;
+  /** True on a read-only network (Arc Mainnet): every write is blocked and the UI says why. */
+  readOnly: boolean;
   data: Portfolio | null;
   status: 'idle' | 'loading' | 'ok' | 'error';
   error?: string;
@@ -44,6 +46,7 @@ export const usePortfolio = () => {
 export function PortfolioProvider({ children }: { children: ReactNode }) {
   const { source, net, address, refresh: refreshWallet } = useApp();
   const enabled = source === 'live' && net.deployed && !!address;
+  const readOnly = net.readOnly;
   const [data, setData] = useState<Portfolio | null>(null);
   const [status, setStatus] = useState<PortfolioState['status']>('idle');
   const [error, setError] = useState<string>();
@@ -110,7 +113,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
   }, [enabled, address, net, key]);
 
   const send = useCallback(async (title: string, defs: TxStepDef[]) => {
-    if (typeof window === 'undefined' || !address || !enabled) return false;
+    if (typeof window === 'undefined' || !address || !enabled || readOnly) return false;
     const runId = Date.now();
     const steps: TxStep[] = defs.map((d) => ({ label: d.label, state: 'waiting' }));
     const update = (i: number, s: Partial<TxStep>) => {
@@ -161,12 +164,12 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     refreshWallet();
     if (actAt.current) loadActivity(true);
     return ok;
-  }, [address, enabled, net, reload, refreshWallet, loadActivity]);
+  }, [address, enabled, net, readOnly, reload, refreshWallet, loadActivity]);
 
   const clearRun = useCallback(() => setRun(null), []);
 
   const value = useMemo<PortfolioState>(() => ({
-    enabled, data, status, error, reload, activity, activityStatus, activityError, loadActivity, run, busy, send, clearRun,
-  }), [enabled, data, status, error, reload, activity, activityStatus, activityError, loadActivity, run, busy, send, clearRun]);
+    enabled, readOnly, data, status, error, reload, activity, activityStatus, activityError, loadActivity, run, busy, send, clearRun,
+  }), [enabled, readOnly, data, status, error, reload, activity, activityStatus, activityError, loadActivity, run, busy, send, clearRun]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

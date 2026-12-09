@@ -49,6 +49,18 @@ contract MockLendingAdapter is ILendingAdapter, IPriceUpdatable {
     /// @notice Forwards a signed price update to the market's feed. Works when the feed is a StorkPriceAdapter;
     ///         reverts for a MockPriceFeed, which has no signed update path.
     function updatePrice(bytes calldata data) external payable {
-        IPriceUpdatable(address(market.feed())).updatePrice{value: msg.value}(data);
+        address feed = address(market.feed());
+        uint256 before = address(this).balance - msg.value;
+        IPriceUpdatable(feed).updatePrice{value: msg.value}(data);
+        uint256 back = address(this).balance - before;
+        if (back != 0) {
+            (bool ok,) = msg.sender.call{value: back}("");
+            require(ok, "refund failed");
+        }
+    }
+
+    /// @dev Only the feed may send ETH here, as a refund of an update's unused value.
+    receive() external payable {
+        require(msg.sender == address(market.feed()), "unexpected ether");
     }
 }

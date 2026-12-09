@@ -12,7 +12,8 @@ import {IStork, StorkStructs} from "./IStork.sol";
 ///         and its publish time, so the reader's own staleness check (ProtectionManager.maxOracleAge) still applies.
 /// @dev    Stork values carry 18 decimals. An update for another feed is refused. An update that is not fresher than
 ///         the stored value is skipped instead of reverting, so two executors racing with the same update do not fail
-///         on the oracle; the fee sent with a skipped update stays here (Stork's fee is 1 wei on Arc Testnet).
+///         on the oracle. Only Stork's fee is paid to Stork; any value not used (including all of it when the update is
+///         skipped) is sent back to the caller, so no ETH stays in this contract.
 contract StorkPriceAdapter is AggregatorV3Interface, IPriceUpdatable {
     IStork public immutable stork;
     bytes32 public immutable feedId;
@@ -24,6 +25,7 @@ contract StorkPriceAdapter is AggregatorV3Interface, IPriceUpdatable {
     error WrongFeed(bytes32 expected, bytes32 got);
     error OneUpdateOnly();
     error InvalidPrice();
+    error RefundFailed();
 
     constructor(IStork stork_, string memory assetId) {
         stork = stork_;
@@ -51,10 +53,21 @@ contract StorkPriceAdapter is AggregatorV3Interface, IPriceUpdatable {
         try stork.getTemporalNumericValueUnsafeV1(feedId) returns (StorkStructs.TemporalNumericValue memory stored) {
             if (stored.timestampNs >= ts) {
                 emit PriceUpdateSkipped(feedId, ts, stored.timestampNs);
+                _refund(msg.sender, msg.value);
                 return;
             }
         } catch {} // never written: the update is the first value
-        stork.updateTemporalNumericValuesV1{value: msg.value}(inputs); // reverts InvalidSignature on a bad signature
+        // Pay exactly Stork's fee. A short payment is forwarded as is, so Stork reverts with its own InsufficientFee.
+        uint256 fee = stork.getUpdateFeeV1(inputs);
+        uint256 pay = msg.value < fee ? msg.value : fee;
+        stork.updateTemporalNumericValuesV1{value: pay}(inputs); // reverts InvalidSignature on a bad signature
+        _refund(msg.sender, msg.value - pay);
         emit PriceUpdated(feedId, ts, inputs[0].temporalNumericValue.quantizedValue);
+    }
+
+    function _refund(address to, uint256 amount) internal {
+        if (amount == 0) return;
+        (bool ok,) = to.call{value: amount}("");
+        if (!ok) revert RefundFailed();
     }
 }

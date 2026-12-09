@@ -11,7 +11,7 @@ import { ILayers, IShield } from '@/components/icons';
 import { PriceLab } from '@/components/price-lab';
 import { mockErc20Abi, mockMarketAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
-import { STABLE_SIGN, explorerAddress } from '@/lib/chain';
+import { READ_ONLY_REASON, STABLE_SIGN, explorerAddress } from '@/lib/chain';
 import { WAD, type PositionLive } from '@/lib/hedgora';
 import { usePortfolio, type TxStepDef } from '@/lib/portfolio';
 import { fmtAmt, fmtHf } from '@/lib/risk';
@@ -51,7 +51,7 @@ function PositionsLive() {
         </Notice>
       )}
       <div className="grid-2">{data!.positions.map((p) => <PositionCard key={p.market.key} p={p} onManage={() => setOpen(p.market.key)} />)}</div>
-      <PriceLab />
+      {!net.readOnly && <PriceLab />}
       {current && <ManageDrawer p={current} initialOp={initialOp} onClose={() => { setOpen(null); setInitialOp(undefined); }} />}
     </div>
   );
@@ -91,7 +91,7 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
       {stale && !empty && <p className="tiny t-warning" style={{ margin: 0 }}>The price is older than the {ago(data!.maxOracleAge)} limit, so the keeper cannot act until the feed is updated.</p>}
       <div className="row-wrap">
         <button className="btn btn-secondary" onClick={onManage}>{empty ? 'Open test position' : 'Manage position'}</button>
-        {!policy && p.debt > 0n && <Link className="btn btn-primary" href={`/protection?create=${p.market.key}`}><IShield size={16} />Protect</Link>}
+        {!policy && p.debt > 0n && !net.readOnly && <Link className="btn btn-primary" href={`/protection?create=${p.market.key}`}><IShield size={16} />Protect</Link>}
         <a className="link tiny" style={{ marginLeft: 'auto' }} href={explorerAddress(net, p.market.market)} target="_blank" rel="noreferrer">Market ↗</a>
       </div>
     </div>
@@ -103,7 +103,7 @@ const OPS: [Op, string][] = [['mint', 'Get mcirBTC'], ['collateral', 'Add collat
 
 function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () => void; initialOp?: Op }) {
   const { net, address } = useApp();
-  const { send, busy } = usePortfolio();
+  const { send, busy, readOnly } = usePortfolio();
   const col = p.market.collateral;
   const ops = OPS.filter(([o]) => o !== 'mint' || col.mintable);
   const [op, setOp] = useState<Op>(() => {
@@ -158,7 +158,8 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
 
   return (
     <Drawer open onClose={onClose} title={`${col.symbol} / ${debt} position`} sub={`${p.market.label} · ${net.label}`}
-      footer={<button className="btn btn-primary btn-block" onClick={submit} disabled={busy || !value || !!error}>{busy ? 'Waiting for the current transaction…' : OPS.find((o) => o[0] === op)![1]}</button>}>
+      footer={<button className="btn btn-primary btn-block" onClick={submit} disabled={busy || readOnly || !value || !!error}
+        title={readOnly ? READ_ONLY_REASON : undefined}>{busy ? 'Waiting for the current transaction…' : OPS.find((o) => o[0] === op)![1]}</button>}>
       <div className="stack">
         <div className="segmented" role="group" aria-label="Position action">
           {ops.map(([k, l]) => <button key={k} aria-pressed={op === k} onClick={() => { setOp(k); setAmt(''); }}>{l}</button>)}
@@ -170,7 +171,7 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
           </Notice>
         )}
         <AmountField label="Amount" value={amt} onChange={setAmt} symbol={sym} decimals={dec} max={max} maxLabel={op === 'borrow' || op === 'withdraw' ? 'Max at HF 1.00' : 'Max'}
-          error={error} disabled={busy}
+          error={error} disabled={busy || readOnly}
           hint={op === 'mint' ? 'mcirBTC is a test token with no value. Anyone can mint it on testnet.'
             : op === 'borrow' ? <>Borrowing below your policy trigger lets the keeper repay from your reserve. Market liquidity: {fmtTok(p.liquidity, dDec, 2)} {debt}.</>
             : op === 'repay' ? 'Approves this exact amount, then repays it.' : undefined} />

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '@/lib/app-state';
-import { ECOSYSTEM, NETWORKS, NETWORK_IDS, type NetworkId } from '@/lib/chain';
+import { ECOSYSTEM, NETWORKS, NETWORK_IDS, STATUS_MAINNET, STATUS_TESTNET, type NetworkId } from '@/lib/chain';
 import { fmtBlock, setSelectedNetwork, useNetworkStatus, useSelectedNetwork } from '@/lib/network';
 import { LuminousCore } from './luminous-core';
 import { IClose, IMenu, IMoon, ISun } from './icons';
@@ -74,9 +74,7 @@ export function NetworkSwitch() {
       {open && (
         <div className="net-menu" role="menu" aria-label="Choose network">
           {NETWORK_IDS.map((n) => <NetworkOption key={n} id={n} active={n === id} onPick={() => { setSelectedNetwork(n); setOpen(false); }} />)}
-          <p className="net-menu-note">{NETWORKS.testnet.deployed && !NETWORKS.mainnet.deployed
-            ? 'Hedgora contracts run on Arc Testnet only (unaudited). Mainnet reads real balances only.'
-            : !NETWORKS.testnet.deployed && !NETWORKS.mainnet.deployed ? 'Hedgora contracts are not deployed on either network. Mainnet reads use real balances.' : 'Hedgora contracts are unaudited.'}</p>
+          <p className="net-menu-note">{STATUS_TESTNET}. {STATUS_MAINNET}.</p>
         </div>
       )}
     </div>

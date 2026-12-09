@@ -8,7 +8,7 @@ Loan protection on [Arc](https://docs.arc.io). You keep a USDC or EURC reserve a
 
 **Live (testnet): https://hedgora.vercel.app**
 
-**Status: Arc Testnet only, unaudited, not on Arc Mainnet.** The v2 contracts are deployed and source-verified on Arc Testnet. The app reads and writes them. Collateral on the main test markets is Circle's testnet cirBTC; the lending market and the price feeds are Hedgora's own mocks, because Arc Testnet has no lending protocol and no fresh BTC feed ([docs/SOURCES.md](docs/SOURCES.md)).
+**Status: Arc Testnet = live, unaudited. Arc Mainnet = contracts deployed for integration testing, paused, unaudited, single-key owner, do not use with real funds.** The v2 contracts are deployed and source-verified on Arc Testnet. The app reads and writes testnet; mainnet is read-only in the app. Collateral on the main test markets is Circle's testnet cirBTC; the lending market and the price feeds are Hedgora's own mocks, because Arc Testnet has no lending protocol and no fresh BTC feed ([docs/SOURCES.md](docs/SOURCES.md)).
 
 ## Architecture
 
@@ -40,7 +40,7 @@ Loan protection on [Arc](https://docs.arc.io). You keep a USDC or EURC reserve a
 | Keeper (Hedgora's script, allowlisted on testnet) | calls `executeProtection` like any executor; for `keeperOnly` policies it is one of the few addresses allowed to | choose amount, recipient or limits |
 | Admin | allowlist keepers and adapters, set the maximum oracle age, pause and unpause | reach any reserve; change a policy's limits |
 
-Execution is permissionless by default: the contract accepts any caller unless the policy opted into `keeperOnly`. On the testnet deployment the Hedgora keeper wallet is allowlisted, so keeper-only policies work. Testnet: the deployer 0x6908…446B remains owner by decision; a mainnet deployment would use a new multisig.
+Execution is permissionless by default: the contract accepts any caller unless the policy opted into `keeperOnly`. On the testnet deployment the Hedgora keeper wallet is allowlisted, so keeper-only policies work. Testnet: the deployer 0x6908…446B remains owner by decision. Mainnet owner is a single key, not a multisig.
 
 ## What is proven where
 
@@ -51,9 +51,10 @@ Execution is permissionless by default: the contract accepts any caller unless t
 | Automatic repayment by the keeper on v2 | **Not run** (needs the mock feed owner key to move the price). v1 history only: tx `0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1` | [JUDGE.md](JUDGE.md) |
 | Executor gas cost | Arc Testnet, two real receipts | 290,752 gas × 25 gwei = 0.0072688 USDC (tx `0x56d817e4…2a364`); the v1 keeper execution used 269,785 gas ([JUDGE.md](JUDGE.md)) |
 | Circle CCTP V2 top-up to a reserve | Base Sepolia and Arc Testnet, on chain | burn `0x636c674ca54575db281b7ed9641d62888405a73d6828eb583bfb2882858f4547`, mint `0xd4c9cee867d0cc763a3100fb4ef5aef5caad8b002bf5ff87d31c6e53c44dbde9`. The transfer ran through the script; the browser flow on `/topup` was not run with a wallet |
-| Limits: caps, daily limit, cooldown, expiry, stale price, tip maths | local Foundry | 109 tests passed, 0 failed, 3 skipped; with `FORK_TESTS=true` the 6 fork tests pass |
+| Limits: caps, daily limit, cooldown, expiry, stale price, tip maths | local Foundry | 116 tests passed, 0 failed, 4 skipped (fork tests); with `FORK_TESTS=true` the fork tests run. Last run with `--fuzz-runs 1000` on 2026-12-09 |
 | Stork signature check and adapter | local harness, and read-only fork of Arc Testnet | `test/StorkPrice.t.sol` (14) and `test/fork/ArcStorkFork.t.sol` (3) |
-| Morpho Blue and Aave V4 adapters | read-only fork of Ethereum mainnet | `test/fork/MorphoMainnetFork.t.sol` (1), `test/fork/AaveV4MainnetFork.t.sol` (2) |
+| Morpho Blue adapter | fork of Arc Mainnet (live Morpho market; USDC is simulated because Arc's USDC precompile cannot run in forge) | `test/fork/MorphoArcMainnetFork.t.sol` (3, opt-in with `FORK_TESTS=true`) |
+| Aave V4 adapter | fork of Ethereum mainnet | `test/fork/AaveV4MainnetFork.t.sol` (2, opt-in) |
 | Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal | local anvil | `keeper/test/e2e.mjs`, 23 checks |
 | App maths match the contract; tip default and gas warning | local Node tests | `apps/web/tests/risk.test.ts` and `tip.test.ts`, 15 tests |
 | Execution latency p50 and p95 | **not measured yet** | the price-drop benchmark (`bench/`) has not been run on Arc Testnet |
@@ -121,19 +122,19 @@ The keeper subscribes to new Arc blocks over WebSocket and falls back to polling
 
 ## Known limits
 
-- Unaudited. Testnet only. Do not use with real funds.
+- Unaudited. Arc Mainnet contracts are for integration testing, have a single-key owner, and must not be used with real funds. Their pause is set by `contracts/script/mainnet-pause.mjs`; check `paused()` on the explorer before relying on it.
 - Testnet markets and price feeds are Hedgora mocks. Arc Testnet has no fresh BTC oracle feed, so the feeds are owned by the keeper wallet and refreshed by it. This is labelled in the app.
-- Morpho Blue and Aave V4 adapters are not deployed (Morpho Blue is on Arc Mainnet only; Aave V4 is not on Arc). The Stork adapter is built, not deployed (no API key; the on-chain BTCUSD value is 166.7 days old).
+- The Morpho Blue adapter is deployed on Arc Mainnet only (v1, integration testing). The Aave V4 adapter is not deployed on any Arc network. The Stork adapter is built, not deployed (no API key; the on-chain BTCUSD value is 166.7 days old).
 - The testnet keeper has no alert webhook configured yet.
 - Execution latency has not been measured on Arc Testnet.
 - A tip can be smaller than the gas: the v2 permissionless run paid a 0.003855 USDC tip against a measured gas cost of 0.0072688 USDC. The policy form defaults the tip cap to 0.01 USDC and warns below the measured cost.
-- `executeProtectionWithPrice` does not refund unused `msg.value` (deployed v2 code). A fix needs a new deployment, which this phase does not allow.
-- Testnet: the deployer 0x6908…446B remains owner by decision; a mainnet deployment would use a new multisig.
+- Refund bug: `executeProtectionWithPrice` did not refund unused `msg.value`, and `StorkPriceAdapter` kept the ETH of skipped updates. The fix is in source with tests (`contracts/test/PriceRefund.t.sol`), but the deployed testnet v2 and mainnet v1 code still has the old behaviour. The Stork path that triggers it is not deployed.
+- Testnet: the deployer 0x6908…446B remains owner by decision. Mainnet v1 owner is a single key, `0x4682F12D04C44cD8FBb83C21142e1255626E58D1`, not a multisig.
 - Activity uses the explorer API and RPC, not a dedicated indexer.
 - Protection reduces debt when conditions are met. Prices can move faster than any keeper, so it does not guarantee against liquidation.
 
 ## Safety
 
-- Unaudited. Testnet only.
+- Unaudited. Arc Testnet is live; Arc Mainnet is for integration testing and read-only in the app.
 - No sample data in the app: every balance, position and event is read from chain, and a failed read is shown as a failure.
 - No keys in the repository. Keys come from environment variables or a Foundry keystore.

@@ -9,7 +9,7 @@ import { AmountField, BlockStamp, LiveData, TxPanel, fmtTok, parseAmount } from 
 import { Kv, Notice, TokenIcon } from '@/components/ui';
 import { reserveVaultAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
-import { STABLES, explorerAddress, type Stable } from '@/lib/chain';
+import { READ_ONLY_REASON, STABLES, explorerAddress, type Stable } from '@/lib/chain';
 import { usePortfolio, type TxStepDef } from '@/lib/portfolio';
 
 /** Native USDC pays gas on Arc: keep a little in the wallet so the next transaction can be paid for. */
@@ -41,7 +41,7 @@ function ReserveLive() {
 
 function ReserveCard({ token }: { token: Stable }) {
   const { net } = useApp();
-  const { data, send, busy } = usePortfolio();
+  const { data, send, busy, readOnly } = usePortfolio();
   const [mode, setMode] = useState<'deposit' | 'withdraw'>('deposit');
   const [amt, setAmt] = useState('');
   const r = data!.reserves[token];
@@ -82,11 +82,12 @@ function ReserveCard({ token }: { token: Stable }) {
         <button aria-pressed={mode === 'withdraw'} onClick={() => { setMode('withdraw'); setAmt(''); }}>Withdraw</button>
       </div>
       <AmountField label={mode === 'deposit' ? 'Amount to deposit' : 'Amount to withdraw'} value={amt} onChange={setAmt} symbol={token} decimals={d}
-        max={max} error={error} disabled={busy}
+        max={max} error={error} disabled={busy || readOnly}
         hint={mode === 'deposit'
           ? <>Approves this exact amount, then deposits. {token === 'USDC' ? 'USDC also pays gas on Arc, so Max keeps 0.10 in the wallet.' : ''}</>
           : <>Only the free balance can be withdrawn. Lower a policy allocation to free more.</>} />
-      <button className="btn btn-primary" onClick={submit} disabled={busy || !value || !!error}>
+      <button className="btn btn-primary" onClick={submit} disabled={busy || readOnly || !value || !!error}
+        title={readOnly ? READ_ONLY_REASON : undefined}>
         {busy ? 'Waiting for the current transaction…' : mode === 'deposit' ? (value && r.allowance < value ? 'Approve and deposit' : 'Deposit') : 'Withdraw'}
       </button>
       {mode === 'deposit' && r.wallet === 0n && !net.realFunds && (

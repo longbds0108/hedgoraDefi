@@ -45,8 +45,8 @@ export default function TopUpPage() {
 
 function TopUp() {
   const { net, address, hasProvider, connect, connecting, walletError } = useApp();
-  if (net.realFunds) return (
-    <Notice tone="neutral" title="Testnet only">This page uses Circle's testnet CCTP contracts and attestation service. Switch Hedgora to Arc Testnet in Settings.</Notice>
+  if (net.realFunds || net.readOnly) return (
+    <Notice tone="neutral" title="Testnet only">This page uses Circle's testnet CCTP contracts and attestation service, so it is not available on {net.label}. Switch Hedgora to Arc Testnet in Settings.</Notice>
   );
   if (!address) return (
     <div className="card stack">

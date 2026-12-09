@@ -10,19 +10,19 @@ import { BlockStamp, LiveData, TxPanel, fmtDate, fmtTok } from '@/components/hed
 import { EmptyState, HfValue, Metric, Pair, PolicyBadge, RiskBadge } from '@/components/ui';
 import { IList, IPlus, IWallet } from '@/components/icons';
 import { useApp } from '@/lib/app-state';
-import { STABLES } from '@/lib/chain';
+import { READ_ONLY_REASON, STABLES } from '@/lib/chain';
 import { usePortfolio } from '@/lib/portfolio';
 import { fmtHf } from '@/lib/risk';
 
 export default function Dashboard() {
   const { source, net } = useApp();
   const live = source === 'live' && net.deployed;
-  const why = net.deployed ? 'Connect a wallet on this network first' : `Requires a deployed Hedgora contract on ${net.label}`;
+  const why = net.readOnly ? READ_ONLY_REASON : net.deployed ? 'Connect a wallet on this network first' : `Requires a deployed Hedgora contract on ${net.label}`;
   return (
     <div className="page-container">
       <PageHeader title="Portfolio overview"
         sub={source === 'live' ? `${net.label} · live reads${net.deployed ? '' : ' · Hedgora not deployed here'}` : 'Connect a wallet to load your portfolio'}
-        actions={live ? <>
+        actions={live && !net.readOnly ? <>
           <BlockStamp />
           <Link className="btn btn-secondary" href="/reserve"><IWallet size={16} />Deposit</Link>
           <Link className="btn btn-primary" href="/protection"><IPlus size={16} />Create protection</Link>

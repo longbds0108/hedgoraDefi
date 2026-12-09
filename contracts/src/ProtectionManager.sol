@@ -127,6 +127,8 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
         uint256 tip
     );
 
+    error UnexpectedEther();
+    error RefundFailed();
     error NotKeeper();
     error NotPolicyOwner();
     error InvalidParams(string reason);
@@ -167,6 +169,11 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
 
     function setMaxOracleAge(uint256 maxAge) external onlyOwner {
         _setMaxOracleAge(maxAge);
+    }
+
+    /// @dev Only a registered adapter may send ETH here, and only as a refund of a price update's unused value.
+    receive() external payable {
+        if (!isAdapter[msg.sender]) revert UnexpectedEther();
     }
 
     function pause() external onlyOwner {
@@ -284,7 +291,14 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
     {
         if (priceUpdate.length == 0) revert EmptyPriceUpdate();
         Policy storage pol = _executable(id);
+        // Whatever the adapter does not spend comes back here and goes to the caller before the repayment.
+        uint256 before = address(this).balance - msg.value;
         IPriceUpdatable(pol.params.adapter).updatePrice{value: msg.value}(priceUpdate);
+        uint256 back = address(this).balance - before;
+        if (back != 0) {
+            (bool ok,) = msg.sender.call{value: back}("");
+            if (!ok) revert RefundFailed();
+        }
         return _execute(id, pol);
     }
 

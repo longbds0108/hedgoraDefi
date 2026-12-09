@@ -4,7 +4,7 @@
 
 **Why Arc.** USDC is the gas token, so fees are in dollars. USDC and EURC are native. Blocks take about 0.5 s (measured: 400 blocks in 202 s). Circle CCTP V2 brings USDC in from other chains. Circle's testnet cirBTC is the collateral on the main test markets.
 
-**Status.** Arc Testnet only. Unaudited. Not deployed on Arc Mainnet.
+**Status.** Arc Testnet = live, unaudited. Arc Mainnet = contracts deployed for integration testing, paused, unaudited, single-key owner, do not use with real funds.
 
 ## Contracts (v2, Arc Testnet, source-verified, 14 contracts)
 
@@ -49,10 +49,10 @@ Owner: `0x6908c98155284A07b44a53e796592e602F7b446B`. Testnet: the deployer 0x690
 
 ## Known limits
 
-- Unaudited. Testnet only.
+- Unaudited. Arc Mainnet is for integration testing, has a single-key owner, and must not be used with real funds.
 - Lending market and price feeds on testnet are Hedgora mocks; Arc Testnet has no fresh BTC feed. The feeds are owned by the keeper wallet.
-- Morpho Blue and Aave V4 adapters are built and tested but not deployed. Morpho Blue is on Arc Mainnet only; Aave V4 is not on Arc. The Stork adapter is built, not deployed (no API key).
-- `executeProtectionWithPrice` does not refund unused `msg.value` (deployed v2 code). A fix needs a new deployment, which this phase does not allow, so it is not changed.
+- The Morpho Blue adapter is deployed on Arc Mainnet only (v1, integration testing). The Aave V4 adapter is not deployed on any Arc network. The Stork adapter is built, not deployed (no API key).
+- Refund bug: `executeProtectionWithPrice` did not refund unused `msg.value`, and the Stork adapter kept the ETH of skipped updates. The fix is in source with tests, but the deployed testnet v2 and mainnet v1 code still has the old behaviour.
 - The testnet keeper has no alert webhook configured yet.
 - A tip can be smaller than the gas (observed above: 0.003855 USDC against 0.0072688 USDC).
 

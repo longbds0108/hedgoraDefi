@@ -9,7 +9,7 @@ import { ConfirmDialog, Drawer, EmptyState, HfValue, Kv, Modal, Notice, Pair, Po
 import { IPause, IPlay, IPlus, IShield, ITrash } from '@/components/icons';
 import { protectionManagerAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
-import { STABLE_SIGN, explorerAddress } from '@/lib/chain';
+import { READ_ONLY_REASON, STABLE_SIGN, explorerAddress } from '@/lib/chain';
 import { SKIP_TEXT, WAD, type PolicyLive, type PositionLive } from '@/lib/hedgora';
 import { usePortfolio } from '@/lib/portfolio';
 import { fmtAmt, fmtHf, splitBudget } from '@/lib/risk';
@@ -21,7 +21,7 @@ const tipText = (bps: number, max: string) => (bps === 0 || max === '0' ? 'None'
 
 export default function ProtectionPage() {
   const { source, net } = useApp();
-  const { data } = usePortfolio();
+  const { data, readOnly } = usePortfolio();
   const [create, setCreate] = useState<string | null>(null);
   useEffect(() => {
     const k = new URLSearchParams(window.location.search).get('create');
@@ -36,7 +36,7 @@ export default function ProtectionPage() {
       <PageHeader title="Protection" sub="Create and manage bounded auto-repay policies. Every limit is enforced on-chain."
         actions={<>
           <BlockStamp />
-          <button className="btn btn-primary" disabled={!canCreate} title={canCreate ? undefined : why} onClick={() => setCreate(eligible[0]?.market.key ?? null)}><IPlus size={16} />Create policy</button>
+          <button className="btn btn-primary" disabled={!canCreate || readOnly} title={readOnly ? READ_ONLY_REASON : canCreate ? undefined : why} onClick={() => setCreate(eligible[0]?.market.key ?? null)}><IPlus size={16} />Create policy</button>
         </>} />
       <SourceGate what="your protection policies" live={<LiveData what="your policies"><PoliciesLive create={create} setCreate={setCreate} /></LiveData>} />
     </div>
@@ -90,7 +90,7 @@ function PoliciesLive({ create, setCreate }: { create: string | null; setCreate:
 
 function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => void }) {
   const { net } = useApp();
-  const { data, send, busy } = usePortfolio();
+  const { data, send, busy, readOnly } = usePortfolio();
   const [alloc, setAlloc] = useState<'add' | 'remove' | null>(null);
   const [revoke, setRevoke] = useState(false);
   const pos = data!.positions.find((x) => x.market.adapter.toLowerCase() === pol.params.adapter.toLowerCase());
@@ -130,18 +130,18 @@ function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => void }) {
       {pol.allocation === 0n && <p className="tiny t-warning" style={{ margin: 0 }}>No allocation: there is nothing to repay with. Add an allocation from your free {stable} reserve.</p>}
       <div className="row-wrap">
         {q?.skip === 'None' && !pol.params.keeperOnly && (
-          <button className="btn btn-primary btn-sm" disabled={busy || data!.paused}
-            title="executeProtection is permissionless: you do not have to wait for the keeper. Any tip goes to the account that executes, here your own."
+          <button className="btn btn-primary btn-sm" disabled={busy || data!.paused || readOnly}
+            title={readOnly ? READ_ONLY_REASON : 'executeProtection is permissionless: you do not have to wait for the keeper. Any tip goes to the account that executes, here your own.'}
             onClick={() => send(`Execute policy #${pol.id}`, [{ label: `Repay ${t(q.amount)} from the allocation`, call: call('executeProtection', [pol.id]) }])}>Execute now</button>
         )}
         {pol.status === 'active'
-          ? <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => send(`Pause policy #${pol.id}`, [{ label: 'Pause policy', call: call('pausePolicy', [pol.id]) }])}><IPause size={14} />Pause</button>
-          : <button className="btn btn-secondary btn-sm" disabled={busy || pol.expired || data!.paused} title={pol.expired ? 'Expired: edit the expiry first' : undefined}
+          ? <button className="btn btn-secondary btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => send(`Pause policy #${pol.id}`, [{ label: 'Pause policy', call: call('pausePolicy', [pol.id]) }])}><IPause size={14} />Pause</button>
+          : <button className="btn btn-secondary btn-sm" disabled={busy || pol.expired || data!.paused || readOnly} title={readOnly ? READ_ONLY_REASON : pol.expired ? 'Expired: edit the expiry first' : undefined}
               onClick={() => send(`Resume policy #${pol.id}`, [{ label: 'Resume policy', call: call('resumePolicy', [pol.id]) }])}><IPlay size={14} />Resume</button>}
-        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={onEdit}>Edit limits</button>
-        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setAlloc('add')}>Add funds</button>
-        <button className="btn btn-secondary btn-sm" disabled={busy || pol.allocation === 0n} onClick={() => setAlloc('remove')}>Release funds</button>
-        <button className="btn btn-danger-outline btn-sm" disabled={busy} onClick={() => setRevoke(true)}><ITrash size={14} />Revoke</button>
+        <button className="btn btn-secondary btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={onEdit}>Edit limits</button>
+        <button className="btn btn-secondary btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => setAlloc('add')}>Add funds</button>
+        <button className="btn btn-secondary btn-sm" disabled={busy || pol.allocation === 0n || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => setAlloc('remove')}>Release funds</button>
+        <button className="btn btn-danger-outline btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => setRevoke(true)}><ITrash size={14} />Revoke</button>
       </div>
       {alloc && <AllocationModal pol={pol} mode={alloc} onClose={() => setAlloc(null)} />}
       <ConfirmDialog open={revoke} onClose={() => setRevoke(false)} danger confirmLabel="Revoke policy" title={`Revoke policy #${pol.id}?`}
@@ -154,7 +154,7 @@ function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => void }) {
 
 function AllocationModal({ pol, mode, onClose }: { pol: PolicyLive; mode: 'add' | 'remove'; onClose: () => void }) {
   const { net } = useApp();
-  const { data, send, busy } = usePortfolio();
+  const { data, send, busy, readOnly } = usePortfolio();
   const [amt, setAmt] = useState('');
   const stable = pol.stable ?? 'USDC';
   const d = net.tokens[stable].decimals;
@@ -172,7 +172,7 @@ function AllocationModal({ pol, mode, onClose }: { pol: PolicyLive; mode: 'add' 
   };
   return (
     <Modal open onClose={onClose} title={mode === 'add' ? `Add funds to policy #${pol.id}` : `Release funds from policy #${pol.id}`}
-      footer={<><button className="btn btn-secondary" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !v || !!error} onClick={go}>{busy ? 'Waiting…' : mode === 'add' ? 'Allocate' : 'Release'}</button></>}>
+      footer={<><button className="btn btn-secondary" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !v || !!error || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={go}>{busy ? 'Waiting…' : mode === 'add' ? 'Allocate' : 'Release'}</button></>}>
       <div className="stack">
         <AmountField label="Amount" value={amt} onChange={setAmt} symbol={stable} decimals={d} max={max} error={error} disabled={busy}
           hint={mode === 'add' ? <>Moves free reserve into this policy. Free {stable}: {fmtTok(free, d, 2)}. <Link className="link" href="/reserve">Deposit more</Link></> : 'Moves funds back to your free reserve, where you can withdraw them.'} />
@@ -185,7 +185,7 @@ function AllocationModal({ pol, mode, onClose }: { pol: PolicyLive; mode: 'add' 
 /* ---------- create / edit ---------- */
 function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?: PolicyLive; onClose: () => void }) {
   const { net } = useApp();
-  const { data, send, busy } = usePortfolio();
+  const { data, send, busy, readOnly } = usePortfolio();
   const stable = pos.market.debt;
   const d = net.tokens[stable].decimals;
   const sign = STABLE_SIGN[stable];
@@ -261,7 +261,7 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
 
   return (
     <Drawer open onClose={onClose} title={existing ? `Edit policy #${existing.id}` : 'Create protection policy'} sub={`cirBTC / ${stable} · ${pos.market.label}`}
-      footer={<button className="btn btn-primary btn-block" disabled={busy || !valid} onClick={submit}>{busy ? 'Waiting for the current transaction…' : existing ? 'Update policy' : 'Create policy'}</button>}>
+      footer={<button className="btn btn-primary btn-block" disabled={busy || !valid || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={submit}>{busy ? 'Waiting for the current transaction…' : existing ? 'Update policy' : 'Create policy'}</button>}>
       <div className="stack">
         <Kv items={[
           ['Debt', `${fmtTok(pos.debt, d, 2)} ${stable}`],

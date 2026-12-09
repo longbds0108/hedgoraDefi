@@ -38,7 +38,7 @@ export function PriceLab() {
 
 function FeedControl({ p }: { p: PositionLive }) {
   const { net, address } = useApp();
-  const { data, send, busy } = usePortfolio();
+  const { data, send, busy, readOnly } = usePortfolio();
   const [val, setVal] = useState('');
   const sign = STABLE_SIGN[p.market.debt];
   const dec = p.feedDecimals;
@@ -71,11 +71,11 @@ function FeedControl({ p }: { p: PositionLive }) {
         <>
           <div className="segmented" role="group" aria-label="Price change presets">
             {PRESETS.map((d) => (
-              <button key={d} disabled={busy} onClick={() => setVal(fmtTok((p.price * BigInt(100 + d)) / 100n, dec, 0).replace(/,/g, ''))}>{d > 0 ? '+' : ''}{d}%</button>
+              <button key={d} disabled={busy || readOnly} onClick={() => setVal(fmtTok((p.price * BigInt(100 + d)) / 100n, dec, 0).replace(/,/g, ''))}>{d > 0 ? '+' : ''}{d}%</button>
             ))}
           </div>
           <div className="input-group">
-            <input inputMode="decimal" placeholder={`New price in ${p.market.debt === 'USDC' ? 'USD' : 'EUR'}`} aria-label="New mock price" value={val} onChange={(e) => setVal(e.target.value)} disabled={busy} />
+            <input inputMode="decimal" placeholder={`New price in ${p.market.debt === 'USDC' ? 'USD' : 'EUR'}`} aria-label="New mock price" value={val} onChange={(e) => setVal(e.target.value)} disabled={busy || readOnly} />
             <span className="suffix">{sign}</span>
           </div>
           {next !== null && next > 0n && p.hf === null && (
@@ -88,8 +88,8 @@ function FeedControl({ p }: { p: PositionLive }) {
             </p>
           )}
           <div className="row-wrap">
-            <button className="btn btn-primary btn-sm" disabled={busy || !next || next <= 0n} onClick={() => next && set(next, 'Set mock price')}>Set price</button>
-            <button className="btn btn-secondary btn-sm" disabled={busy || p.price <= 0n} onClick={() => set(p.price, 'Refresh mock price')} title="Re-post the same price so it is fresh again">Refresh same price</button>
+            <button className="btn btn-primary btn-sm" disabled={busy || readOnly || !next || next <= 0n} onClick={() => next && set(next, 'Set mock price')}>Set price</button>
+            <button className="btn btn-secondary btn-sm" disabled={busy || readOnly || p.price <= 0n} onClick={() => set(p.price, 'Refresh mock price')} title="Re-post the same price so it is fresh again">Refresh same price</button>
           </div>
           {policy?.quote && policy.quote.skip !== 'None' && policy.quote.skip !== 'AboveTrigger' && <p className="tiny muted" style={{ margin: 0 }}>Policy #{policy.id.toString()} right now: {SKIP_TEXT[policy.quote.skip]}.</p>}
         </>

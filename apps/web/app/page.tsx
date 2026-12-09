@@ -29,7 +29,7 @@ export default function Landing() {
             <div className="hero-stage">
               <div className="hero-copy-col">
                 <div>
-                  <span className="technical-label">Arc Testnet · unaudited</span>
+                  <span className="technical-label">Arc Testnet = live, unaudited</span>
                   <h1 id="hero-title" className="editorial-heading" style={{ marginTop: 28 }}>
                     Intelligent Protection.<br /><span className="dim">Resilient Capital.</span>
                   </h1>

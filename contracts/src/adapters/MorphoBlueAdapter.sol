@@ -41,6 +41,8 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
     address public immutable irm;
     uint256 public immutable lltv;
 
+    error UnexpectedEther();
+    error RefundFailed();
     error UnknownMarket();
     error BadPositionId();
     error NoPriceUpdater();
@@ -93,7 +95,18 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
 
     function updatePrice(bytes calldata data) external payable {
         if (address(priceUpdater) == address(0)) revert NoPriceUpdater();
+        uint256 before = address(this).balance - msg.value;
         priceUpdater.updatePrice{value: msg.value}(data);
+        uint256 back = address(this).balance - before;
+        if (back != 0) {
+            (bool ok,) = msg.sender.call{value: back}("");
+            if (!ok) revert RefundFailed();
+        }
+    }
+
+    /// @dev Only the price updater may send ETH here, as a refund of an update's unused value.
+    receive() external payable {
+        if (msg.sender != address(priceUpdater)) revert UnexpectedEther();
     }
 
     // ---------------------------------------------------------------- internals

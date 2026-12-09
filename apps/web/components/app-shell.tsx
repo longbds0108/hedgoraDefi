@@ -4,10 +4,10 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { shortAddr, useApp } from '@/lib/app-state';
-import { explorerAddress } from '@/lib/chain';
+import { STATUS_MAINNET, STATUS_TESTNET, explorerAddress } from '@/lib/chain';
 import { fmtAmt } from '@/lib/risk';
 import { BrandMark, NetworkStatus, NetworkSwitch, ThemeToggle } from './landing-parts';
-import { Drawer } from './ui';
+import { Drawer, Notice } from './ui';
 import { IChevron, IChevronDown, ICopy, IExternal, IMenu, IRefresh, IWallet } from './nav-icons';
 
 export const NAV_GROUPS = [
@@ -105,7 +105,7 @@ function WalletMenu() {
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const crumb = findCrumb(path);
-  const { walletError } = useApp();
+  const { walletError, net } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => { setCollapsed(localStorage.getItem('hedgora:sidebar') === 'collapsed'); }, []);
@@ -139,10 +139,18 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="topbar-actions">
             <span className="desktop-only"><NetworkSwitch /></span>
             <span className="desktop-only"><SourcePill /></span>
+            <span className="desktop-only technical-label" data-testid="network-status">{net.readOnly ? STATUS_MAINNET : STATUS_TESTNET}</span>
             <ThemeToggle />
             <WalletMenu />
           </div>
         </header>
+        {net.readOnly && (
+          <div className="page-container" style={{ paddingBottom: 0 }} data-testid="readonly-banner">
+            <Notice tone="warning" title="Arc Mainnet is read-only in Hedgora">
+              {STATUS_MAINNET}. Every write action is disabled on this network. Switch to Arc Testnet to try the protection flow.
+            </Notice>
+          </div>
+        )}
         {walletError && <div className="page-container" style={{ paddingBottom: 0 }}><div className="notice notice-danger" role="alert">{walletError}</div></div>}
         <main id="main" style={{ flex: 1 }}>{children}</main>
       </div>
