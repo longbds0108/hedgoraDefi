@@ -238,8 +238,9 @@ contract AdminTimelockTest is BaseTest {
         feedUsd.setPrice(60_000e8);
 
         // permissionless execution still protects the position
+        uint32 ver = manager.policy(id).version;
         vm.prank(bob);
-        assertEq(manager.executeProtection(id), 1_000 * USD);
+        assertEq(manager.executeProtection(id, ver), 1_000 * USD);
 
         vm.startPrank(alice);
         manager.decreaseAllocation(id, 100 * USD);

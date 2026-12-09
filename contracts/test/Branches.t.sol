@@ -212,9 +212,10 @@ contract BranchesTest is BaseTest {
     function test_Execute_NotActive() public {
         vm.prank(alice);
         manager.pausePolicy(id);
+        uint32 ver = manager.policy(id).version;
         vm.prank(keeper);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.NotActive));
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
     }
 
     // ------------------------------------------------------------------ create guards
@@ -248,9 +249,10 @@ contract BranchesTest is BaseTest {
         ProtectionManager m2 = new ProtectionManager(vault, admin, 1 hours, new address[](0));
         vm.prank(admin);
         m2.setKeeper(keeper, true);
+        uint32 ver = m2.policy(1).version;
         vm.prank(keeper);
         vm.expectRevert(ProtectionManager.ExecutorNotBound.selector);
-        m2.executeProtection(1);
+        m2.executeProtection(1, ver);
     }
 
     function test_BindExecutorGuards() public {

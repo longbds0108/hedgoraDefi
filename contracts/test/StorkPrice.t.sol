@@ -73,13 +73,15 @@ contract StorkPriceTest is BaseTest {
     function test_StalePriceBlocksPlainExecution_SignedUpdateExecutesInSameTx() public {
         vm.warp(block.timestamp + 2 hours); // stored Stork value older than maxOracleAge (1 h)
         assertEq(uint8(manager.quote(id).skip), uint8(ProtectionManager.Skip.StalePrice));
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.StalePrice));
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
 
         // a fresh signed price of 60,000 -> HF 1.2: the update is verified, stored and used in the same call
+        ver = manager.policy(id).version;
         vm.prank(carol);
-        uint256 paid = manager.executeProtectionWithPrice{value: 1}(id, _bytes(_input(60_000e18, block.timestamp, storkPk)));
+        uint256 paid = manager.executeProtectionWithPrice{value: 1}(id, ver, _bytes(_input(60_000e18, block.timestamp, storkPk)));
         assertEq(paid, 1_000 * USD, "maxPerExecution binds");
         (, int256 answer,, uint256 updatedAt,) = storkFeed.latestRoundData();
         assertEq(answer, 60_000e18);
@@ -90,52 +92,58 @@ contract StorkPriceTest is BaseTest {
     function test_ForgedSignatureRejected() public {
         vm.warp(block.timestamp + 2 hours);
         bytes memory forged = _bytes(_input(60_000e18, block.timestamp, 0xBAD));
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(StorkHarness.InvalidSignature.selector);
-        manager.executeProtectionWithPrice{value: 1}(id, forged);
+        manager.executeProtectionWithPrice{value: 1}(id, ver, forged);
         assertEq(storkMarket.debtOf(alice), 4_000 * USD);
     }
 
     function test_TamperedValueRejected() public {
         StorkStructs.TemporalNumericValueInput memory u = _input(80_000e18, block.timestamp + 1, storkPk);
         u.temporalNumericValue.quantizedValue = 50_000e18; // signature was for 80,000
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(StorkHarness.InvalidSignature.selector);
-        manager.executeProtectionWithPrice{value: 1}(id, _bytes(u));
+        manager.executeProtectionWithPrice{value: 1}(id, ver, _bytes(u));
     }
 
     function test_UpdateForAnotherFeedRejected() public {
         StorkStructs.TemporalNumericValueInput memory u = _input(60_000e18, block.timestamp + 1, storkPk);
         u.id = keccak256("ETHUSD");
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(abi.encodeWithSelector(StorkPriceAdapter.WrongFeed.selector, keccak256("BTCUSD"), keccak256("ETHUSD")));
-        manager.executeProtectionWithPrice{value: 1}(id, _bytes(u));
+        manager.executeProtectionWithPrice{value: 1}(id, ver, _bytes(u));
     }
 
     function test_MoreThanOneUpdateRejected() public {
         StorkStructs.TemporalNumericValueInput[] memory a = new StorkStructs.TemporalNumericValueInput[](2);
         a[0] = _input(60_000e18, block.timestamp + 1, storkPk);
         a[1] = _input(60_000e18, block.timestamp + 2, storkPk);
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(StorkPriceAdapter.OneUpdateOnly.selector);
-        manager.executeProtectionWithPrice{value: 2}(id, abi.encode(a));
+        manager.executeProtectionWithPrice{value: 2}(id, ver, abi.encode(a));
     }
 
     function test_OldSignedUpdateStillFailsFreshnessCheck() public {
         vm.warp(block.timestamp + 3 hours);
         // validly signed and newer than the stored value, but 2 h old: maxOracleAge still refuses it
         bytes memory old = _bytes(_input(60_000e18, block.timestamp - 2 hours, storkPk));
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.StalePrice));
-        manager.executeProtectionWithPrice{value: 1}(id, old);
+        manager.executeProtectionWithPrice{value: 1}(id, ver, old);
     }
 
     function test_InsufficientFeeRejected() public {
         vm.warp(block.timestamp + 2 hours);
         bytes memory u = _bytes(_input(60_000e18, block.timestamp, storkPk));
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(StorkHarness.InsufficientFee.selector);
-        manager.executeProtectionWithPrice(id, u);
+        manager.executeProtectionWithPrice(id, ver, u);
     }
 
     function test_NotFresherUpdateIsSkippedNotReverted() public {
@@ -145,24 +153,28 @@ contract StorkPriceTest is BaseTest {
         bytes memory same = _bytes(_input(60_000e18, block.timestamp, storkPk));
         vm.expectEmit(address(storkFeed));
         emit StorkPriceAdapter.PriceUpdateSkipped(keccak256("BTCUSD"), uint64(block.timestamp * 1e9), uint64(block.timestamp * 1e9));
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        assertEq(manager.executeProtectionWithPrice{value: 1}(id, same), 1_000 * USD);
+        assertEq(manager.executeProtectionWithPrice{value: 1}(id, ver, same), 1_000 * USD);
     }
 
     function test_TwoExecutorsWithTheSameUpdate_SecondRevertsOnCooldown() public {
         vm.warp(block.timestamp + 2 hours);
         bytes memory u = _bytes(_input(60_000e18, block.timestamp, storkPk));
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        manager.executeProtectionWithPrice{value: 1}(id, u);
+        manager.executeProtectionWithPrice{value: 1}(id, ver, u);
+        ver = manager.policy(id).version;
         vm.prank(keeper);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.Cooldown));
-        manager.executeProtectionWithPrice{value: 1}(id, u);
+        manager.executeProtectionWithPrice{value: 1}(id, ver, u);
     }
 
     function test_EmptyUpdateRejected() public {
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(ProtectionManager.EmptyPriceUpdate.selector);
-        manager.executeProtectionWithPrice(id, "");
+        manager.executeProtectionWithPrice(id, ver, "");
     }
 
     function test_AdapterWithoutSignedPriceRefusesUpdate() public {
@@ -172,11 +184,13 @@ contract StorkPriceTest is BaseTest {
         uint256 bobId = _create(bob, _params(adapterUsd, bob), 3_000 * USD);
         feedUsd.setPrice(60_000e8);
         bytes memory u = _bytes(_input(60_000e18, block.timestamp, storkPk));
+        uint32 ver = manager.policy(bobId).version;
         vm.prank(carol);
         vm.expectRevert();
-        manager.executeProtectionWithPrice{value: 1}(bobId, u);
+        manager.executeProtectionWithPrice{value: 1}(bobId, ver, u);
+        ver = manager.policy(bobId).version;
         vm.prank(carol);
-        assertEq(manager.executeProtection(bobId), 1_000 * USD, "the plain path still works");
+        assertEq(manager.executeProtection(bobId, ver), 1_000 * USD, "the plain path still works");
     }
 
     function test_PriceVariantHonoursKeeperOnlyAndStatus() public {
@@ -187,15 +201,17 @@ contract StorkPriceTest is BaseTest {
         p.keeperOnly = true;
         vm.prank(alice);
         manager.updatePolicy(id, p);
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(ProtectionManager.NotKeeper.selector);
-        manager.executeProtectionWithPrice{value: 1}(id, u);
+        manager.executeProtectionWithPrice{value: 1}(id, ver, u);
 
         vm.prank(alice);
         manager.pausePolicy(id);
+        ver = manager.policy(id).version;
         vm.prank(keeper);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.NotActive));
-        manager.executeProtectionWithPrice{value: 1}(id, u);
+        manager.executeProtectionWithPrice{value: 1}(id, ver, u);
         // nothing reached the oracle in any refused call
         (, int256 answer,,,) = storkFeed.latestRoundData();
         assertEq(answer, 80_000e18);
@@ -208,11 +224,28 @@ contract StorkPriceTest is BaseTest {
         vm.prank(admin);
         manager.pause();
         assertTrue(manager.paused());
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        uint256 amount = manager.executeProtectionWithPrice{value: 1}(id, u);
+        uint256 amount = manager.executeProtectionWithPrice{value: 1}(id, ver, u);
         assertGt(amount, 0);
         (, int256 answer,,,) = storkFeed.latestRoundData();
         assertEq(answer, 60_000e18);
+    }
+
+    /// FIX 6 on the signed-price path: a stale version reverts before the update reaches the oracle.
+    function test_PriceVariantChecksTheVersion() public {
+        vm.warp(block.timestamp + 2 hours);
+        bytes memory u = _bytes(_input(60_000e18, block.timestamp, storkPk));
+        ProtectionManager.Params memory p = _params(storkAdapter, alice);
+        vm.prank(alice);
+        manager.updatePolicy(id, p); // version 2
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.VersionChanged.selector, 1, 2));
+        manager.executeProtectionWithPrice{value: 1}(id, 1, u);
+        (, int256 answer,,,) = storkFeed.latestRoundData();
+        assertEq(answer, 80_000e18, "the update never reached the oracle");
+        vm.prank(carol);
+        assertGt(manager.executeProtectionWithPrice{value: 1}(id, 2, u), 0);
     }
 
     function test_FirstEverValueAccepted() public {

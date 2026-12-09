@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-/** Small permissionless executor used only for the stopped-keeper benchmark phase. */
+/**
+ * Small permissionless executor used only for the stopped-keeper benchmark phase.
+ * On a v3 manager it passes the policy version read in the same Multicall3 snapshot as the quote
+ * (executeProtection(id, expectedVersion)); on v2 it calls executeProtection(id).
+ */
 import { createPublicClient, createWalletClient, defineChain, http, parseAbi, webSocket } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
@@ -14,6 +18,9 @@ const account = privateKeyToAccount(key);
 const id = ids[0];
 const abi = parseAbi([
   'function quote(uint256 id) view returns ((uint8 skip, uint256 hf, uint256 debt, uint256 desired, uint256 amount, uint256 tip))',
+  'function policy(uint256 id) view returns ((address owner, address token, uint8 status, uint32 version, uint64 lastExecutedAt, uint64 spentDay, uint256 spentToday, (address adapter, bytes32 positionId, uint256 trigger, uint256 target, uint256 maxPerExecution, uint256 dailyLimit, uint32 cooldown, uint64 expiry, uint16 tipBps, uint256 tipMax, bool keeperOnly) params))',
+  'function ADMIN_DELAY() view returns (uint256)',
+  'function executeProtection(uint256 id, uint32 expectedVersion) returns (uint256 amount)',
   'function executeProtection(uint256 id) returns (uint256 amount)',
   'event ProtectionExecuted(uint256 indexed id, address indexed keeper, address indexed token, uint256 amount, uint256 hfBefore, uint256 hfAfter, uint256 debtBefore, uint256 debtAfter, uint256 tip)',
 ]);
@@ -22,7 +29,9 @@ const pub = createPublicClient({ chain, transport: http(rpc) });
 const wallet = createWalletClient({ account, chain, transport: http(rpc) });
 const emit = (msg, data = {}) => console.log(JSON.stringify({ at: new Date().toISOString(), msg, id: id.toString(), executor: account.address, ...data }, (_, v) => typeof v === 'bigint' ? v.toString() : v));
 if (await pub.getChainId() !== 5042002) throw new Error('Refusing non-Arc-Testnet execution.');
-emit('independent executor started');
+// v3 (timelock and expectedVersion ship together) exposes ADMIN_DELAY(); v2 does not.
+const versioned = await pub.readContract({ address: manager, abi, functionName: 'ADMIN_DELAY' }).then(() => true, () => false);
+emit('independent executor started', { interface: versioned ? 'v3: executeProtection(id, expectedVersion)' : 'v2: executeProtection(id)' });
 let stopped = false;
 process.on('SIGINT', () => { stopped = true; });
 process.on('SIGTERM', () => { stopped = true; });
@@ -31,11 +40,16 @@ const tryExecute = async (blockNumber) => {
   if (busy || stopped) return;
   busy = true;
   try {
-    const q = await pub.readContract({ address: manager, abi, functionName: 'quote', args: [id], blockNumber });
+    // quote and version from one block: the execution runs only on the terms that were quoted
+    const [q, pol] = await pub.multicall({ allowFailure: false, blockNumber, contracts: [
+      { address: manager, abi, functionName: 'quote', args: [id] },
+      { address: manager, abi, functionName: 'policy', args: [id] },
+    ] });
     if (q.skip !== 0) return;
-    const { request } = await pub.simulateContract({ account, address: manager, abi, functionName: 'executeProtection', args: [id] });
+    const args = versioned ? [id, pol.version] : [id];
+    const { request } = await pub.simulateContract({ account, address: manager, abi, functionName: 'executeProtection', args });
     const hash = await wallet.writeContract(request);
-    emit('execution sent', { txHash: hash, quotedAmount: q.amount.toString(), quotedTip: q.tip.toString(), block: blockNumber.toString() });
+    emit('execution sent', { txHash: hash, quotedAmount: q.amount.toString(), quotedTip: q.tip.toString(), version: pol.version, block: blockNumber.toString() });
     const receipt = await pub.waitForTransactionReceipt({ hash, timeout: 60000 });
     const logs = await pub.getContractEvents({ address: manager, abi, eventName: 'ProtectionExecuted', fromBlock: receipt.blockNumber, toBlock: receipt.blockNumber });
     const event = logs.find((l) => l.transactionHash === hash);

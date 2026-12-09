@@ -79,8 +79,9 @@ contract MorphoMainnetForkTest is ForkBase {
         uint256 debtBefore = adapter.positionState(adapter.positionIdOf(alice)).debt;
         assertGt(debtBefore, 5_000e6, "interest accrued");
 
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol); // any address
-        uint256 paid = manager.executeProtection(id);
+        uint256 paid = manager.executeProtection(id, ver);
         assertEq(paid, 999e6, "1,000 budget = 999 repayment + 0.999 tip");
 
         IMorphoWrite(MORPHO).accrueInterest(mp);

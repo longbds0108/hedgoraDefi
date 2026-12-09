@@ -114,8 +114,9 @@ abstract contract BaseTest is Test {
     }
 
     function _execute(uint256 id) internal returns (uint256) {
+        uint32 ver = manager.policy(id).version;
         vm.prank(keeper);
-        return manager.executeProtection(id);
+        return manager.executeProtection(id, ver);
     }
 
     /// @dev Moves time forward and refreshes both mock prices so they are not stale.

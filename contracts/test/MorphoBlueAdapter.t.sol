@@ -85,8 +85,9 @@ contract MorphoBlueAdapterTest is BaseTest {
         _warpFresh(45 days);
         oracle.setPrice(60_000 * 1e34); // HF ~1.2
         uint256 before = adapter.positionState(adapter.positionIdOf(alice)).debt; // with interest to this block
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        uint256 paid = manager.executeProtection(id);
+        uint256 paid = manager.executeProtection(id, ver);
         assertEq(paid, 1_000 * USD);
         // Morpho rounds shares in its own favour: the debt may fall up to ROUNDING_ALLOWANCE less (same tolerance as RepayExecutor).
         assertGe(before - morpho.borrowed(mid, alice) + executor.ROUNDING_ALLOWANCE(), paid, "debt fell by at least the repayment");
@@ -104,8 +105,9 @@ contract MorphoBlueAdapterTest is BaseTest {
         _warpFresh(elapsed + 1);
         oracle.setPrice(debt * 125e27); // collateral value 1.25 x debt -> HF about 1.0, below the 1.3 trigger
         uint256 before = adapter.positionState(adapter.positionIdOf(alice)).debt; // with interest to this block
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        uint256 paid = manager.executeProtection(id); // RepayExecutor reverts unless debt fell by >= paid
+        uint256 paid = manager.executeProtection(id, ver); // RepayExecutor reverts unless debt fell by >= paid
         assertGt(paid, 0);
         assertLe(paid, maxPer);
         // Morpho's share rounding: at most ROUNDING_ALLOWANCE base units less (found by fuzzing: 1 unit short of 2 paid).
@@ -164,9 +166,10 @@ contract MorphoBlueAdapterTest is BaseTest {
         ILendingAdapter.PositionState memory s = a.positionState(a.positionIdOf(alice));
         assertEq(s.priceUpdatedAt, quoteUpdatedAt, "the oldest feed under the oracle decides");
         assertEq(uint8(manager.quote(pid).skip), uint8(ProtectionManager.Skip.StalePrice));
+        uint32 ver = manager.policy(pid).version;
         vm.prank(carol);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.StalePrice));
-        manager.executeProtection(pid);
+        manager.executeProtection(pid, ver);
 
         quoteFeed.setPrice(1e8); // both feeds fresh again
         assertEq(uint8(manager.quote(pid).skip), uint8(ProtectionManager.Skip.None));

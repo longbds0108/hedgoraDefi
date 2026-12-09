@@ -61,11 +61,12 @@ contract BoundariesTest is BaseTest {
         ProtectionManager.Quote memory q = manager.quote(id);
         assertGt(q.hf, 1.3e18);
         assertEq(uint8(q.skip), uint8(ProtectionManager.Skip.AboveTrigger));
+        uint32 ver = manager.policy(id).version;
         vm.prank(keeper);
         vm.expectRevert(
             abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.AboveTrigger)
         );
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
     }
 
     // ------------------------------------------------------------------ amount and rounding
@@ -160,11 +161,12 @@ contract BoundariesTest is BaseTest {
         vm.warp(expiry);
         feedUsd.setPrice(60_000e8);
         assertEq(uint8(_skip(id)), uint8(ProtectionManager.Skip.Expired));
+        uint32 ver = manager.policy(id).version;
         vm.prank(keeper);
         vm.expectRevert(
             abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.Expired)
         );
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
     }
 
     // ------------------------------------------------------------------ oracle freshness
@@ -186,11 +188,12 @@ contract BoundariesTest is BaseTest {
         feedUsd.setPrice(60_000e8);
         assertEq(uint8(_skip(id)), uint8(ProtectionManager.Skip.NotActive));
         uint256 alloc = vault.allocation(id);
+        uint32 ver = manager.policy(id).version;
         vm.prank(keeper);
         vm.expectRevert(
             abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.NotActive)
         );
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
         assertEq(vault.allocation(id), alloc, "allocation untouched while paused");
         assertEq(marketUsd.debtOf(alice), 4_000 * USD);
     }
@@ -205,11 +208,12 @@ contract BoundariesTest is BaseTest {
         assertEq(vault.allocation(id), 0);
         assertEq(vault.freeBalance(alice, address(usdc)), freeBefore + alloc);
 
+        uint32 ver = manager.policy(id).version;
         vm.prank(keeper);
         vm.expectRevert(
             abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.NotActive)
         );
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
 
         uint256 balBefore = usdc.balanceOf(alice);
         vm.prank(alice);

@@ -29,9 +29,9 @@ const OUT = join(here, '..', '..', 'contracts', 'out');
 const KEEPER = join(here, '..', 'keeper.mjs');
 const PORT = 18645, PROXY_PORT = 18646;
 const RPC = `http://127.0.0.1:${PORT}`;
-// anvil's default dev mnemonic: 0 admin/deployer, 1 keeper, 2 second keeper, 3 alice
-const KEYS = [0, 1, 2, 3, 4].map((i) => `0x${Buffer.from(mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex: i }).getHdKey().privateKey).toString('hex')}`);
-const [admin, k1, k2, alice, bob] = KEYS.map((k) => privateKeyToAccount(k));
+// anvil's default dev mnemonic: 0 admin/deployer, 1 keeper, 2 second keeper, 3 alice, 4 bob, 5 carol
+const KEYS = [0, 1, 2, 3, 4, 5].map((i) => `0x${Buffer.from(mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex: i }).getHdKey().privateKey).toString('hex')}`);
+const [admin, k1, k2, alice, bob, carol] = KEYS.map((k) => privateKeyToAccount(k));
 const storkSigner = privateKeyToAccount(`0x${'5707c'.padStart(64, '0')}`);
 const USD = 1_000_000n;
 
@@ -441,6 +441,50 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
   // the last round must read a block that the keeper has seen: never a block older than the newest completed one
   ok(rounds.length >= 2 && rounds.length <= 5 && increasing,
     '16 round throttle: a burst of blocks gives a few rounds, block numbers increase, nothing queues', { rounds: rounds.length, blocksMined: mined.length, blocks });
+}
+
+// 17. FIX 6: the owner edits the policy while the keeper is executing. The keeper quoted version 1 at the latest block;
+//     the owner's update is already pending, so the keeper's pre-send check (gas estimation on the pending state)
+//     reverts VersionChanged: the keeper sends nothing and never repays on terms it did not quote. The next round
+//     reads version 2 and executes under the new limit. (The on-chain revert itself is tested in
+//     contracts/test/ExpectedVersion.t.sol.)
+{
+  await tx(admin, feed, 'setPrice', [80_000n * 10n ** 8n]);
+  await tx(admin, mbtc, 'mint', [carol.address, 10_000_000n]);
+  await tx(carol, mbtc, 'approve', [market.address, 10_000_000n]);
+  await tx(carol, market, 'depositCollateral', [10_000_000n]);
+  await tx(carol, market, 'borrow', [4_000n * USD]);
+  await tx(admin, usdc, 'mint', [carol.address, 1_000n * USD]);
+  await tx(carol, usdc, 'approve', [vault.address, 1_000n * USD]);
+  await tx(carol, vault, 'deposit', [usdc.address, 1_000n * USD]);
+  const now = (await pub.getBlock()).timestamp;
+  const cp = { ...params, positionId: `0x${carol.address.slice(2).toLowerCase().padStart(64, '0')}`, cooldown: 0, expiry: now + 86_400n * 30n };
+  await tx(carol, manager, 'createPolicy', [cp, 1_000n * USD]);
+  const pid = (await read(manager, 'nextPolicyId')) - 1n;
+  await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]); // HF 1.2: executable
+  const debtOf = () => read(market, 'debtOf', [carol.address]);
+  const before = await debtOf();
+  const keeperNonce = await pub.getTransactionCount({ address: k1.address });
+
+  await rpc('evm_setAutomine', [false]);
+  const { request } = await pub.simulateContract({ account: carol, address: manager.address, abi: manager.abi, functionName: 'updatePolicy', args: [pid, { ...cp, maxPerExecution: 150n * USD }] });
+  const upd = await w(carol).writeContract(request); // pending, not mined yet
+  const k = runKeeper(['--once'], { key: KEYS[1] });
+  await k.done;
+  await rpc('anvil_mine', ['0x1']);
+  await rpc('evm_setAutomine', [true]);
+  const updRcpt = await pub.getTransactionReceipt({ hash: upd });
+  const quoted = k.find('round')[0]?.executable?.includes(pid.toString());
+  const refused = k.find('policy no longer executable at send time; nothing sent').find((l) => l.id === pid.toString());
+  const started = k.find('keeper started')[0];
+  ok(started?.executeInterface?.startsWith('v3') && quoted && refused?.reason === 'VersionChanged' && updRcpt.status === 'success'
+    && (await pub.getTransactionCount({ address: k1.address })) === keeperNonce && (await read(manager, 'policy', [pid])).version === 2 && (await debtOf()) === before,
+  '17 owner edit pending while the keeper executes: VersionChanged, nothing sent, nothing repaid', { interface: started?.executeInterface, quotedV1: quoted, reason: refused?.reason });
+
+  const k2 = runKeeper(['--once'], { key: KEYS[1] });
+  await k2.done;
+  const ex = k2.find('executed').find((l) => l.id === pid.toString());
+  ok(ex?.repaid === '150 USDC' && (await debtOf()) === before - 150n * USD, '17b next round reads version 2 and repays under the new 150 USDC limit', { repaid: ex?.repaid });
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall keeper checks passed');

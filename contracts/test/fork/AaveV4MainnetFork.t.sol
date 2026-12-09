@@ -112,14 +112,16 @@ contract AaveV4MainnetForkTest is ForkBase {
         assertLt(hfLow, 1.3e18);
 
         // without the position-manager grant the Spoke refuses the adapter
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert();
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
 
         _authorise();
         uint256 debtBefore = IAaveV4Spoke(SPOKE).getUserTotalDebt(USDC_RESERVE, alice);
+        ver = manager.policy(id).version;
         vm.prank(carol);
-        uint256 paid = manager.executeProtection(id);
+        uint256 paid = manager.executeProtection(id, ver);
         assertGt(paid, 0);
         uint256 debtAfter = IAaveV4Spoke(SPOKE).getUserTotalDebt(USDC_RESERVE, alice);
         // the Spoke rounds its shares up: the debt falls by the repayment less at most ROUNDING_ALLOWANCE units

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Hedgora keeper: finds policies whose quote() says "executable" and calls executeProtection(id).
+ * Hedgora keeper: finds policies whose quote() says "executable" and calls executeProtection(id, version), with the
+ * version read in the same block as the quote (v3). Against a v2 manager it calls executeProtection(id).
  *
  * The keeper is deliberately dumb. The contract decides whether a policy may run and how much is repaid;
  * the keeper only picks the moment. It cannot choose an amount or a recipient. Execution is permissionless
@@ -19,7 +20,7 @@
 import { createServer } from 'node:http';
 import {
   createPublicClient, createWalletClient, decodeErrorResult, defineChain, encodeFunctionData, formatUnits, http, webSocket,
-  keccak256, parseAbi, parseEventLogs,
+  keccak256, parseAbi, parseEventLogs, toFunctionSelector,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { fetchStorkUpdate, STORK_REST } from './stork.mjs';
@@ -69,6 +70,10 @@ const pmAbi = parseAbi([
   'function maxOracleAge() view returns (uint256)',
   'function quote(uint256 id) view returns ((uint8 skip, uint256 hf, uint256 debt, uint256 desired, uint256 amount, uint256 tip))',
   'function policy(uint256 id) view returns ((address owner, address token, uint8 status, uint32 version, uint64 lastExecutedAt, uint64 spentDay, uint256 spentToday, (address adapter, bytes32 positionId, uint256 trigger, uint256 target, uint256 maxPerExecution, uint256 dailyLimit, uint32 cooldown, uint64 expiry, uint16 tipBps, uint256 tipMax, bool keeperOnly) params))',
+  'function ADMIN_DELAY() view returns (uint256)',
+  // v3: the caller passes the policy version it read with its quote; v2 (live until v3 replaces it) has no version.
+  'function executeProtection(uint256 id, uint32 expectedVersion) returns (uint256 amount)',
+  'function executeProtectionWithPrice(uint256 id, uint32 expectedVersion, bytes priceUpdate) payable returns (uint256 amount)',
   'function executeProtection(uint256 id) returns (uint256 amount)',
   'function executeProtectionWithPrice(uint256 id, bytes priceUpdate) payable returns (uint256 amount)',
   'event ProtectionExecuted(uint256 indexed id, address indexed keeper, address indexed token, uint256 amount, uint256 hfBefore, uint256 hfAfter, uint256 debtBefore, uint256 debtAfter, uint256 tip)',
@@ -77,6 +82,7 @@ const pmAbi = parseAbi([
   'error HfNotImproved(uint256 before, uint256 afterHf)',
   'error ExecutorNotBound()',
   'error EnforcedPause()',
+  'error VersionChanged(uint32 expected, uint32 actual)',
 ]);
 const adapterAbi = parseAbi([
   'function positionState(bytes32) view returns ((address owner, address debtToken, uint256 debt, uint256 collateralValue, uint256 lt, uint256 priceUpdatedAt))',
@@ -118,8 +124,13 @@ function revertOf(e) {
     }
     cur = cur.cause;
   }
-  return null;
+  // Gas estimation errors often carry only the text "custom error 0x<selector>": match our selectors there.
+  const text = []; for (let c = e; c; c = c.cause) text.push(c.shortMessage ?? '', c.message ?? '', c.details ?? '');
+  const sel = text.join(' ').match(/0x[0-9a-f]{8}/gi)?.map((x) => x.toLowerCase()).find((x) => PM_ERROR_SELECTORS[x]);
+  return sel ? { name: PM_ERROR_SELECTORS[sel], reason: undefined } : null;
 }
+const PM_ERROR_SELECTORS = Object.fromEntries(pmAbi.filter((x) => x.type === 'error')
+  .map((x) => [toFunctionSelector(`${x.name}(${x.inputs.map((i) => i.type).join(',')})`), x.name]));
 
 let pub = createPublicClient({ transport: http(RPC, { timeout: 15_000, retryCount: 3 }) });
 let chainId;
@@ -162,8 +173,14 @@ if (!DRY) {
   keeperAddress = env('KEEPER_ADDRESS', ''); // dry-run: report gas and feed ownership for this address
   allowlisted = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'isKeeper', args: [keeperAddress] });
 }
+// v3 managers (timelock + expectedVersion, shipped together) expose ADMIN_DELAY(); v2 does not.
+const VERSIONED = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'ADMIN_DELAY' }).then(() => true, () => false);
+/** Arguments for executeProtection / executeProtectionWithPrice on this manager. */
+const execArgs = (id, version, priceUpdate) => (VERSIONED
+  ? (priceUpdate ? [id, version, priceUpdate] : [id, version])
+  : (priceUpdate ? [id, priceUpdate] : [id]));
 log('info', 'keeper started', {
-  chainId, rpc: RPC, manager: MANAGER, keeper: keeperAddress, allowlisted, mode: DRY ? 'dry-run' : ONCE ? 'once' : 'loop',
+  chainId, rpc: RPC, manager: MANAGER, executeInterface: VERSIONED ? 'v3: executeProtection(id, expectedVersion)' : 'v2: executeProtection(id)', keeper: keeperAddress, allowlisted, mode: DRY ? 'dry-run' : ONCE ? 'once' : 'loop',
   interval: INTERVAL_MS, roundMinInterval: ROUND_MIN_INTERVAL_MS, maxTxPerRound: MAX_TX_PER_ROUND, minGasUsdc: MIN_GAS_USDC,
   priceSource: MOCK_FEEDS.length ? 'mock feeds refreshed by this keeper (testnet)' : 'external (read only)', mockFeeds: MOCK_FEEDS,
   stork: STORK_ADAPTERS.size ? { adapters: [...STORK_ADAPTERS].map(([a, s]) => `${a}:${s}`), apiKey: STORK_API_KEY ? 'set' : 'missing' } : 'off',
@@ -179,12 +196,22 @@ async function send(req) {
   } catch (e) {
     const r = revertOf(e);
     if (r?.name === 'NotExecutable') return { changed: r.reason };
+    // The owner edited the policy after this round's snapshot: re-quote next round, never execute on unseen terms.
+    if (r?.name === 'VersionChanged') return { changed: 'VersionChanged' };
     throw e;
   }
-  const prepared = await wallet.prepareTransactionRequest({
-    account, chain, to: req.address, data: encodeFunctionData({ abi: req.abi, functionName: req.functionName, args: req.args }),
-    ...(req.value ? { value: req.value } : {}),
-  });
+  let prepared;
+  try {
+    // gas estimation runs against the pending state, which may already hold the owner's edit or another execution
+    prepared = await wallet.prepareTransactionRequest({
+      account, chain, to: req.address, data: encodeFunctionData({ abi: req.abi, functionName: req.functionName, args: req.args }),
+      ...(req.value ? { value: req.value } : {}),
+    });
+  } catch (e) {
+    const r = revertOf(e);
+    if (r?.name === 'VersionChanged' || r?.name === 'NotExecutable') return { changed: r.reason ?? r.name };
+    throw e;
+  }
   const raw = await wallet.signTransaction(prepared);
   const hash = keccak256(raw);
   for (let i = 0; ; i++) {
@@ -347,7 +374,8 @@ async function round(blockNumber) {
     if (pr?.result?.status !== 1) return { id, q: { skip: 1, hf: 0n, debt: 0n, desired: 0n, amount: 0n, tip: 0n }, skip: 'NotActive' };
     const j = active.indexOf(id), qr = quoteRows[j];
     if (qr?.status !== 'success') return { id, error: qr?.status === 'failure' ? errText(qr.error) : 'multicall quote missing' };
-    return { id, q: qr.result, skip: SKIP[qr.result.skip] ?? `Unknown${qr.result.skip}` };
+    // version comes from the same block as the quote, so the execution runs only on the terms that were quoted
+    return { id, q: qr.result, version: pr.result.version, skip: SKIP[qr.result.skip] ?? `Unknown${qr.result.skip}` };
   });
 
   const skips = {};
@@ -376,7 +404,7 @@ async function round(blockNumber) {
       if (asset) {
         try {
           const u = await fetchStorkUpdate(asset, { apiKey: STORK_API_KEY, baseUrl: STORK_REST_URL });
-          await pub.simulateContract({ account: keeperAddress ?? undefined, address: MANAGER, abi: pmAbi, functionName: 'executeProtectionWithPrice', args: [r.id, u.data], value: STORK_FEE_WEI });
+          await pub.simulateContract({ account: keeperAddress ?? undefined, address: MANAGER, abi: pmAbi, functionName: 'executeProtectionWithPrice', args: execArgs(r.id, r.version, u.data), value: STORK_FEE_WEI });
           ready.push({ ...r, priceUpdate: u.data, priceTs: Number(u.timestampNs / 1_000_000_000n) });
           log('info', 'stork update makes the policy executable', { id: r.id, asset, priceTs: Number(u.timestampNs / 1_000_000_000n) });
         } catch (e) {
@@ -411,7 +439,7 @@ async function round(blockNumber) {
   state.lastBlock = head.number.toString();
 
   let executed = 0, failed = 0, changed = 0;
-  for (const { id, q, priceUpdate } of ready.slice(0, MAX_TX_PER_ROUND)) {
+  for (const { id, q, version, priceUpdate } of ready.slice(0, MAX_TX_PER_ROUND)) {
     const pos = await policyPosition(id);
     const m = await meta(pos.token);
     if (!allowlisted) {
@@ -422,8 +450,8 @@ async function round(blockNumber) {
     if (DRY) { log('info', 'dry-run: would execute', { id, amount: amt(q.amount, m), tip: amt(q.tip, m), hf: hf(q.hf), debt: amt(q.debt, m) }); continue; }
     try {
       const r = await send(priceUpdate
-        ? { address: MANAGER, abi: pmAbi, functionName: 'executeProtectionWithPrice', args: [id, priceUpdate], value: STORK_FEE_WEI }
-        : { address: MANAGER, abi: pmAbi, functionName: 'executeProtection', args: [id] });
+        ? { address: MANAGER, abi: pmAbi, functionName: 'executeProtectionWithPrice', args: execArgs(id, version, priceUpdate), value: STORK_FEE_WEI }
+        : { address: MANAGER, abi: pmAbi, functionName: 'executeProtection', args: execArgs(id, version) });
       if (r.changed) {
         // Another keeper, the owner or a price move got there first. Nothing was sent.
         log('info', 'policy no longer executable at send time; nothing sent', { id, reason: r.changed, quotedAmount: amt(q.amount, m) });

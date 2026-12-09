@@ -108,8 +108,9 @@ contract MorphoArcMainnetForkTest is ForkBase {
 
         // No authorisation is needed on Morpho: anyone may repay for a position.
         uint256 debtBefore = s1.debt;
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        uint256 paid = manager.executeProtection(id);
+        uint256 paid = manager.executeProtection(id, ver);
         assertGt(paid, 0);
         MorphoBlueAdapter.PositionState memory s2 = adapter.positionState(adapter.positionIdOf(alice));
         assertLt(s2.debt, debtBefore, "debt fell on Morpho");

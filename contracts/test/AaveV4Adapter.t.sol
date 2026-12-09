@@ -72,21 +72,24 @@ contract AaveV4AdapterTest is BaseTest {
         (bool approved, bool active) = adapter.ready(alice);
         assertFalse(approved);
         assertFalse(active);
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(AaveV4SpokeMock.NotAuthorized.selector);
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
 
         vm.prank(alice);
         spoke.setUserPositionManager(address(adapter), true); // approved but not active
+        ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(AaveV4SpokeMock.NotAuthorized.selector);
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
 
         spoke.updatePositionManager(address(adapter), true);
         (approved, active) = adapter.ready(alice);
         assertTrue(approved && active);
+        ver = manager.policy(id).version;
         vm.prank(carol);
-        assertEq(manager.executeProtection(id), 1_000 * USD);
+        assertEq(manager.executeProtection(id, ver), 1_000 * USD);
         assertEq(spoke.debtOf(USDC_RESERVE, alice), 3_000 * USD);
         assertEq(usdc.balanceOf(address(adapter)), 0, "adapter keeps nothing");
     }
@@ -100,8 +103,9 @@ contract AaveV4AdapterTest is BaseTest {
         assertApproxEqRel(q.hf, spoke.getUserAccountData(alice).healthFactor, 1e12);
         assertLe(q.hf, spoke.getUserAccountData(alice).healthFactor);
         uint256 hfBefore = spoke.getUserAccountData(alice).healthFactor;
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        uint256 paid = manager.executeProtection(id);
+        uint256 paid = manager.executeProtection(id, ver);
         assertGt(paid, 0);
         assertGt(spoke.getUserAccountData(alice).healthFactor, hfBefore);
     }

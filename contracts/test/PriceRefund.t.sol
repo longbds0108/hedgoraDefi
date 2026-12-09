@@ -26,11 +26,11 @@ contract ReentrantRefundCaller {
     }
 
     function attack(bytes calldata update) external payable {
-        manager.executeProtectionWithPrice{value: msg.value}(policyId, update);
+        manager.executeProtectionWithPrice{value: msg.value}(policyId, manager.policy(policyId).version, update);
     }
 
     receive() external payable {
-        manager.executeProtection(policyId); // nonReentrant: must revert, which makes the refund fail
+        manager.executeProtection(policyId, manager.policy(policyId).version); // nonReentrant: must revert, which makes the refund fail
     }
 }
 
@@ -92,8 +92,9 @@ contract PriceRefundTest is BaseTest {
     function test_ExactFee_CallerPaysOnlyTheFee() public {
         bytes memory u = _bytes(_input(60_000e18, block.timestamp, storkPk));
         uint256 before = carol.balance;
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        manager.executeProtectionWithPrice{value: 1}(id, u);
+        manager.executeProtectionWithPrice{value: 1}(id, ver, u);
         assertEq(before - carol.balance, 1, "exactly Stork's fee");
         _noEtherLeft();
     }
@@ -101,8 +102,9 @@ contract PriceRefundTest is BaseTest {
     function test_Excess_IsRefundedToTheCaller() public {
         bytes memory u = _bytes(_input(60_000e18, block.timestamp, storkPk));
         uint256 before = carol.balance;
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        manager.executeProtectionWithPrice{value: 1 ether}(id, u);
+        manager.executeProtectionWithPrice{value: 1 ether}(id, ver, u);
         assertEq(before - carol.balance, 1, "only the fee is kept, the rest comes back");
         _noEtherLeft();
     }
@@ -113,8 +115,9 @@ contract PriceRefundTest is BaseTest {
         bytes memory same = _bytes(_input(60_000e18, block.timestamp, storkPk));
         vm.deal(carol, 10 ether);
         uint256 before = carol.balance;
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        assertEq(manager.executeProtectionWithPrice{value: 5 ether}(id, same), 1_000 * USD);
+        assertEq(manager.executeProtectionWithPrice{value: 5 ether}(id, ver, same), 1_000 * USD);
         assertEq(before, carol.balance, "a skipped update costs nothing");
         _noEtherLeft();
     }

@@ -42,7 +42,7 @@ contract ReenteringAdapter is ILendingAdapter {
 
     function repay(bytes32, uint256) external {
         if (tryVault) vault.payTip(owner_, token, pid, 1, address(this));
-        else manager.executeProtection(pid);
+        else manager.executeProtection(pid, manager.policy(pid).version);
     }
 }
 
@@ -60,7 +60,7 @@ contract HookToken is MockERC20 {
 
     function _update(address from, address to, uint256 value) internal override {
         super._update(from, to, value);
-        if (address(manager) != address(0) && from != address(0)) manager.executeProtection(pid);
+        if (address(manager) != address(0) && from != address(0)) manager.executeProtection(pid, manager.policy(pid).version);
     }
 }
 
@@ -93,8 +93,9 @@ contract PermissionlessTest is BaseTest {
         assertFalse(manager.isKeeper(carol));
         ProtectionManager.Quote memory q = manager.quote(id);
         assertEq(q.tip, 0, "no tip configured");
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        uint256 paid = manager.executeProtection(id);
+        uint256 paid = manager.executeProtection(id, ver);
         assertEq(paid, 1_000 * USD);
         assertEq(usdc.balanceOf(carol), 0, "caller earns nothing without a tip");
         assertEq(marketUsd.debtOf(alice), 3_000 * USD);
@@ -115,8 +116,9 @@ contract PermissionlessTest is BaseTest {
         emit ProtectionManager.ProtectionExecuted(
             id, carol, address(usdc), 995 * USD, 1.2e18, (6_000 * USD * 0.8e18) / (3_005 * USD), 4_000 * USD, 3_005 * USD, 4_975_000
         );
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
 
         assertEq(usdc.balanceOf(carol), 4_975_000, "tip to msg.sender");
         assertEq(vault.allocation(id), 3_000 * USD - 995 * USD - 4_975_000, "tip comes out of the allocation");
@@ -159,11 +161,12 @@ contract PermissionlessTest is BaseTest {
     function test_TipNotPaidWhenExecutionReverts() public {
         _setTip(id, alice, adapterUsd, 50, 100 * USD);
         feedUsd.setPrice(70_000e8); // HF 1.4: above trigger
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(
             abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.AboveTrigger)
         );
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
         assertEq(usdc.balanceOf(carol), 0);
     }
 
@@ -179,13 +182,15 @@ contract PermissionlessTest is BaseTest {
         manager.updatePolicy(id, p);
         feedUsd.setPrice(60_000e8);
 
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
+        ver = manager.policy(id).version;
         vm.prank(dave);
         vm.expectRevert(
             abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.Cooldown)
         );
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
         assertGt(usdc.balanceOf(carol), 0);
         assertEq(usdc.balanceOf(dave), 0);
     }
@@ -198,11 +203,13 @@ contract PermissionlessTest is BaseTest {
         vm.prank(alice);
         manager.updatePolicy(id, p);
         feedUsd.setPrice(60_000e8);
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(ProtectionManager.NotKeeper.selector);
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
+        ver = manager.policy(id).version;
         vm.prank(keeper);
-        assertEq(manager.executeProtection(id), 1_000 * USD);
+        assertEq(manager.executeProtection(id, ver), 1_000 * USD);
     }
 
     // ------------------------------------------------------------------ EURC
@@ -219,8 +226,9 @@ contract PermissionlessTest is BaseTest {
         assertEq(uint8(q.skip), uint8(ProtectionManager.Skip.None));
         assertGt(q.tip, 0);
         uint256 usdcBefore = usdc.balanceOf(carol);
+        uint32 ver = manager.policy(pid).version;
         vm.prank(carol);
-        manager.executeProtection(pid);
+        manager.executeProtection(pid, ver);
         assertEq(eurc.balanceOf(carol), q.tip, "tip paid in the policy's own token");
         assertEq(usdc.balanceOf(carol), usdcBefore, "never in another token");
         assertEq(vault.allocation(pid), 1_000 * USD - q.amount - q.tip);
@@ -269,25 +277,31 @@ contract PermissionlessTest is BaseTest {
         assertLe(q.amount + q.tip, daily, "daily limit");
         assertLe(q.tip, tipMax, "tipMax");
         assertLe(q.tip, q.amount, "never more than the repayment");
-        uint256 pct = (q.amount * bps) / 10_000;
-        assertLe(q.tip, pct > manager.MIN_TIP() ? pct : manager.MIN_TIP(), "tipBps or the floor");
-        if ((q.amount * manager.MAX_TIP_BPS()) / 10_000 >= manager.MIN_TIP()) {
-            assertLe(q.tip, (q.amount * manager.MAX_TIP_BPS()) / 10_000, "0.5 % once the amount is large");
-        }
-        if (bps > 0 && q.amount >= manager.MIN_TIP()) assertGe(q.tip, manager.MIN_TIP(), "floor paid");
-        if (bps == 0) assertEq(q.tip, 0, "no tip unless offered");
+        _assertTipRules(q, bps);
         assertLe(q.amount, q.desired, "never more than the target needs");
         if (q.skip != ProtectionManager.Skip.None) return;
 
         uint256 before = usdc.balanceOf(caller);
         uint256 debtBefore = marketUsd.debtOf(alice);
+        uint32 ver = manager.policy(id).version;
         vm.prank(caller);
-        uint256 paid = manager.executeProtection(id);
+        uint256 paid = manager.executeProtection(id, ver);
         assertEq(paid, q.amount);
         assertEq(usdc.balanceOf(caller) - before, q.tip, "caller gets exactly the quoted tip");
         assertEq(debtBefore - marketUsd.debtOf(alice), q.amount);
         assertEq(vault.allocation(id), alloc - q.amount - q.tip);
         assertLe(manager.policy(id).spentToday, daily);
+    }
+
+    /// Tip rules (FIX 5): the percentage or the MIN_TIP floor, within 0.5 % once the amount is large, floor paid.
+    function _assertTipRules(ProtectionManager.Quote memory q, uint16 bps) internal view {
+        uint256 floor = manager.MIN_TIP();
+        uint256 pct = (q.amount * bps) / 10_000;
+        assertLe(q.tip, pct > floor ? pct : floor, "tipBps or the floor");
+        uint256 maxPct = (q.amount * manager.MAX_TIP_BPS()) / 10_000;
+        if (maxPct >= floor) assertLe(q.tip, maxPct, "0.5 % once the amount is large");
+        if (bps > 0 && q.amount >= floor) assertGe(q.tip, floor, "floor paid");
+        if (bps == 0) assertEq(q.tip, 0, "no tip unless offered");
     }
 
     // ------------------------------------------------------------------ vault.payTip guards
@@ -322,14 +336,16 @@ contract PermissionlessTest is BaseTest {
         uint256 pid = _create(bob, p, 100 * USD);
 
         bad.arm(pid, false);
+        uint32 ver = manager.policy(pid).version;
         vm.prank(carol);
         vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
-        manager.executeProtection(pid);
+        manager.executeProtection(pid, ver);
 
         bad.arm(pid, true); // straight to the vault: not the manager
+        ver = manager.policy(pid).version;
         vm.prank(carol);
         vm.expectRevert(ReserveVault.NotManager.selector);
-        manager.executeProtection(pid);
+        manager.executeProtection(pid, ver);
         assertEq(vault.allocation(pid), 100 * USD, "nothing moved");
     }
 
@@ -372,9 +388,10 @@ contract PermissionlessTest is BaseTest {
 
         f.setPrice(60_000e8);
         h.arm(pm, pid);
+        uint32 ver = pm.policy(pid).version;
         vm.prank(carol);
         vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
-        pm.executeProtection(pid);
+        pm.executeProtection(pid, ver);
         assertEq(v.allocation(pid), 1_000 * USD);
         assertEq(m.debtOf(bob), 4_000 * USD);
     }

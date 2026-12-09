@@ -96,8 +96,9 @@ contract TipEconomicsTest is BaseTest {
         ProtectionManager.Quote memory q = manager.quote(id);
         assertEq(q.tip, 10_000);
         assertEq(q.amount, 5 * USD - 10_000);
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
         assertEq(usdc.balanceOf(carol), 10_000);
     }
 
@@ -128,11 +129,12 @@ contract TipEconomicsTest is BaseTest {
         assertEq(uint8(q.skip), uint8(ProtectionManager.Skip.NothingToRepay));
         assertEq(q.amount, 0);
         assertEq(q.tip, 0);
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(
             abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.NothingToRepay)
         );
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
     }
 
     /// amount + tip <= budget for any limits, including budgets around the floor.
@@ -175,8 +177,9 @@ contract TipEconomicsTest is BaseTest {
             return;
         }
         uint256 allocBefore = vault.allocation(id);
+        uint32 ver = manager.policy(id).version;
         vm.prank(carol);
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
         assertEq(usdc.balanceOf(carol), q.tip);
         assertEq(allocBefore - vault.allocation(id), q.amount + q.tip, "exactly amount + tip left the allocation");
     }
@@ -222,13 +225,14 @@ contract TipEconomicsTest is BaseTest {
         assertEq(uint8(q.skip), uint8(ProtectionManager.Skip.None));
         assertGt(q.tip, 0, "a tip is quoted");
 
+        uint32 ver = manager.policy(pid).version;
         if (mode == 2) {
             vm.expectPartialRevert(ProtectionManager.HfNotImproved.selector);
         } else {
             vm.expectPartialRevert(RepayExecutor.RepayNotApplied.selector);
         }
         vm.prank(carol);
-        manager.executeProtection(pid);
+        manager.executeProtection(pid, ver);
         assertEq(usdc.balanceOf(carol), 0, "no tip");
         assertEq(vault.allocation(pid), 200 * USD, "allocation untouched");
     }

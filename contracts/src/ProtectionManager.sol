@@ -14,11 +14,14 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///
 /// Roles
 ///  - Owner of a policy: create, update, pause, resume, revoke, change allocation.
-///  - Anyone: executeProtection(id). Execution is permissionless by default: the caller cannot choose the
-///    amount, the recipient or any limit. A policy may opt into keeperOnly, then only allowlisted keepers.
+///  - Anyone: executeProtection(id, expectedVersion). Execution is permissionless by default: the caller cannot
+///    choose the amount, the recipient or any limit. A policy may opt into keeperOnly, then only allowlisted keepers.
 ///    The caller may earn the policy's optional tip, paid from the same allocation after the repayment.
-///    executeProtectionWithPrice(id, update) first hands a signed price update (e.g. Stork) to the policy's
-///    allowlisted adapter, which verifies it, then executes exactly like executeProtection.
+///    expectedVersion is the policy version the caller read when it decided to execute; if the owner changed the
+///    policy since (updatePolicy bumps the version), the call reverts VersionChanged instead of running on terms
+///    the caller never saw.
+///    executeProtectionWithPrice(id, expectedVersion, update) first hands a signed price update (e.g. Stork) to the
+///    policy's allowlisted adapter, which verifies it, then executes exactly like executeProtection.
 ///  - Admin: allowlist adapters and keepers, set the oracle freshness window (capped), emergency pause.
 ///           Cannot move any reserve: ReserveVault has no admin path to funds.
 ///           Adapter changes (enable and disable) and the oracle window go through a 24-hour timelock:
@@ -171,6 +174,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     error ExecutorMismatch();
     error ExecutorNotBound();
     error EmptyPriceUpdate();
+    error VersionChanged(uint32 expected, uint32 actual);
     error EnforcedPause();
     error ExpectedPause();
     error AlreadyQueued(bytes32 opId);
@@ -384,21 +388,22 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     // ======================= keeper =======================
 
     /// @notice Permissionless unless the policy set keeperOnly. Returns the repayment (the tip is paid on top).
-    function executeProtection(uint256 id) external nonReentrant returns (uint256 amount) {
-        return _execute(id, _executable(id));
+    /// @param expectedVersion policy(id).version as read by the caller, in the same snapshot as its quote
+    function executeProtection(uint256 id, uint32 expectedVersion) external nonReentrant returns (uint256 amount) {
+        return _execute(id, _executable(id, expectedVersion));
     }
 
     /// @notice Same as executeProtection, after refreshing the price with a signed update in the same transaction.
     ///         The update goes to the policy's adapter (allowlisted by the admin), which verifies it; msg.value pays the
     ///         oracle's update fee. The freshness check (maxOracleAge) applies to the updated price as to any other.
-    function executeProtectionWithPrice(uint256 id, bytes calldata priceUpdate)
+    function executeProtectionWithPrice(uint256 id, uint32 expectedVersion, bytes calldata priceUpdate)
         external
         payable
         nonReentrant
         returns (uint256 amount)
     {
         if (priceUpdate.length == 0) revert EmptyPriceUpdate();
-        Policy storage pol = _executable(id);
+        Policy storage pol = _executable(id, expectedVersion);
         // Whatever the adapter does not spend comes back here and goes to the caller before the repayment.
         uint256 before = address(this).balance - msg.value;
         IPriceUpdatable(pol.params.adapter).updatePrice{value: msg.value}(priceUpdate);
@@ -410,9 +415,10 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         return _execute(id, pol);
     }
 
-    function _executable(uint256 id) internal view returns (Policy storage pol) {
+    function _executable(uint256 id, uint32 expectedVersion) internal view returns (Policy storage pol) {
         if (address(executor) == address(0)) revert ExecutorNotBound();
         pol = _policies[id];
+        if (pol.version != expectedVersion) revert VersionChanged(expectedVersion, pol.version);
         if (pol.status != Status.Active) revert NotExecutable(Skip.NotActive);
         if (pol.params.keeperOnly && !isKeeper[msg.sender]) revert NotKeeper();
     }

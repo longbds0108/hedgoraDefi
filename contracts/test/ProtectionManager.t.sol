@@ -50,9 +50,10 @@ contract ProtectionManagerTest is BaseTest {
     function test_AboveTrigger_NotExecutable() public {
         feedUsd.setPrice(70_000e8); // HF 1.40 > 1.30
         assertEq(uint8(manager.quote(id).skip), uint8(ProtectionManager.Skip.AboveTrigger));
+        uint32 ver = manager.policy(id).version;
         vm.prank(keeper);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.AboveTrigger));
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
     }
 
     function test_ClampedByMaxPerExecution() public {
@@ -114,9 +115,10 @@ contract ProtectionManagerTest is BaseTest {
         feedUsd.setPrice(60_000e8);
         vm.warp(block.timestamp + 1 hours + 1);
         assertEq(uint8(manager.quote(id).skip), uint8(ProtectionManager.Skip.StalePrice));
+        uint32 ver = manager.policy(id).version;
         vm.prank(keeper);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.StalePrice));
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
     }
 
     function test_Expired() public {
@@ -134,9 +136,10 @@ contract ProtectionManagerTest is BaseTest {
         vm.prank(alice);
         manager.updatePolicy(id, p);
         feedUsd.setPrice(60_000e8);
+        uint32 ver = manager.policy(id).version;
         vm.prank(alice);
         vm.expectRevert(ProtectionManager.NotKeeper.selector);
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
     }
 
     function test_OnlyManagerMovesReserveAndRepays() public {
@@ -178,9 +181,10 @@ contract ProtectionManagerTest is BaseTest {
         vm.prank(alice);
         manager.pausePolicy(id);
         feedUsd.setPrice(60_000e8);
+        uint32 ver = manager.policy(id).version;
         vm.prank(keeper);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.NotActive));
-        manager.executeProtection(id);
+        manager.executeProtection(id, ver);
         vm.prank(alice);
         manager.resumePolicy(id);
         assertEq(_execute(id), 1_000 * USD);
@@ -191,8 +195,9 @@ contract ProtectionManagerTest is BaseTest {
         manager.pause();
         feedUsd.setPrice(60_000e8);
         // protection is never blocked by the admin pause
+        uint32 ver = manager.policy(id).version;
         vm.prank(keeper);
-        assertEq(manager.executeProtection(id), 1_000 * USD);
+        assertEq(manager.executeProtection(id, ver), 1_000 * USD);
 
         vm.startPrank(alice);
         manager.revokePolicy(id);

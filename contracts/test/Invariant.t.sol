@@ -124,9 +124,10 @@ contract Handler is Test {
         if (q.skip != ProtectionManager.Skip.None) return;
         // anyone may execute: alternate between the registered keeper and two strangers
         uint256 pick = (seed >> 8) % 3;
+        uint32 ver = manager.policy(pid).version;
         if (pick == 0) vm.prank(keeper);
         else vm.prank(callers[pick - 1]);
-        manager.executeProtection(pid);
+        manager.executeProtection(pid, ver);
         if (pick != 0) tipsQuoted += q.tip;
         executions++;
     }
