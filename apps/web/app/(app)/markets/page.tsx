@@ -74,7 +74,7 @@ function MorphoArcSection() {
         )}
       <p className="muted tiny">
         The cirBTC / USDC market (86% LLTV) was checked on-chain: parameters, live oracle and its BTC/USD feed.
-        Hedgora&apos;s Morpho adapter passes fork tests against it, but it is not deployed on Arc Mainnet.
+        Hedgora&apos;s Morpho adapter is deployed on Arc Mainnet (v1, for integration testing) and reads this market on the Positions page.
       </p>
     </section>
   );

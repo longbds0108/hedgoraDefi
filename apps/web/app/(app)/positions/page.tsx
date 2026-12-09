@@ -84,7 +84,7 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
       <div className="row-wrap">
         <button className="btn btn-secondary" onClick={onManage}>{empty ? (net.readOnly ? 'View market' : 'Open test position') : (net.readOnly ? 'View position' : 'Manage position')}</button>
         {!policy && p.debt > 0n && !net.readOnly && <Link className="btn btn-primary" href={`/protection?create=${p.market.key}`}><IShield size={16} />Protect</Link>}
-        <a className="link tiny" style={{ marginLeft: 'auto' }} href={marketLink(net, p.market)} target="_blank" rel="noreferrer">Market ↗</a>
+        <a className="link tiny" style={{ marginLeft: 'auto' }} href={marketLink(net, p.market)} {...(p.market.mock ? { target: '_blank', rel: 'noreferrer' } : {})}>Market ↗</a>
       </div>
     </div>
   );
