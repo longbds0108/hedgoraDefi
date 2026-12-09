@@ -21,7 +21,7 @@ export default function SimulatorPage() {
     const dec = 6;
     const id = p.market.key;
     positions.push({
-      id, protocol: `${p.market.label} (testnet mock)`, adapter: 'mock',
+      id, protocol: p.market.mock ? `${p.market.label} (testnet mock)` : p.market.label, adapter: p.market.mock ? 'mock' : 'morpho',
       collateral: { symbol: p.market.collateral.symbol, color: 'var(--accent)', quantity: toWadUnits(p.collateral, p.market.collateral.decimals), price: priceWad(p) },
       debt: { symbol: p.market.debt, color: 'var(--accent)', amount: toWadUnits(p.debt, dec) },
       lt: p.lt, supported: true, updatedBlock: data!.block.toString(),

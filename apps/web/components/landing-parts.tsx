@@ -55,6 +55,12 @@ function NetworkOption({ id, active, onPick }: { id: NetworkId; active: boolean;
 }
 
 /** Network selector: the status pill opens both networks side by side, each with its own live heartbeat. */
+/** Hero status line for the network picked in the nav. Mainnet is read-only in Hedgora, whatever the contracts' state. */
+export function HeroStatus() {
+  const id = useSelectedNetwork();
+  return <span className="technical-label">{id === 'mainnet' ? 'Arc Mainnet = read-only in Hedgora, unaudited' : STATUS_TESTNET}</span>;
+}
+
 export function NetworkSwitch() {
   const id = useSelectedNetwork();
   const [open, setOpen] = useState(false);

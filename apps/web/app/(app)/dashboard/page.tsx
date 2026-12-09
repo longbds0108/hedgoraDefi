@@ -8,7 +8,7 @@ import { ActivityTable } from '@/components/activity-table';
 import { GetStarted } from '@/components/get-started';
 import { BlockStamp, LiveData, TxPanel, fmtDate, fmtTok } from '@/components/hedgora-ui';
 import { EmptyState, HfValue, Metric, Pair, PolicyBadge, RiskBadge } from '@/components/ui';
-import { IList, IPlus, IWallet } from '@/components/icons';
+import { IGauge, IList, IPlus, IWallet } from '@/components/icons';
 import { useApp } from '@/lib/app-state';
 import { READ_ONLY_REASON, STABLES } from '@/lib/chain';
 import { usePortfolio } from '@/lib/portfolio';
@@ -18,11 +18,20 @@ export default function Dashboard() {
   const { source, net } = useApp();
   const live = source === 'live' && net.deployed;
   const why = net.readOnly ? READ_ONLY_REASON : net.deployed ? 'Connect a wallet on this network first' : `Requires a deployed Hedgora contract on ${net.label}`;
+  // First visit without a wallet: a welcome with two clear choices, and no Deposit / Create protection buttons.
+  if (source === 'disconnected') {
+    return (
+      <div className="page-container">
+        <PageHeader title="Portfolio overview" sub="Connect a wallet to load your portfolio" />
+        <Welcome />
+      </div>
+    );
+  }
   return (
     <div className="page-container">
       <PageHeader title="Portfolio overview"
-        sub={source === 'live' ? `${net.label} · live reads${net.deployed ? '' : ' · Hedgora not deployed here'}` : 'Connect a wallet to load your portfolio'}
-        actions={live && !net.readOnly ? <>
+        sub={source === 'live' ? `${net.label} · live reads${net.deployed ? '' : ' · Hedgora not deployed here'}` : `Switch your wallet to ${net.label} to load your portfolio`}
+        actions={source === 'wrong-network' ? undefined : live && !net.readOnly ? <>
           <BlockStamp />
           <Link className="btn btn-secondary" href="/reserve"><IWallet size={16} />Deposit</Link>
           <Link className="btn btn-primary" href="/protection"><IPlus size={16} />Create protection</Link>
@@ -32,6 +41,30 @@ export default function Dashboard() {
         </>} />
       <SourceGate what="your portfolio" live={<LiveData what="your portfolio"><DashboardLive /></LiveData>} />
     </div>
+  );
+}
+
+function Welcome() {
+  const { net, connect, connecting } = useApp();
+  return (
+    <section className="card stack" aria-labelledby="welcome-title">
+      <div>
+        <h2 id="welcome-title" className="card-title" style={{ fontSize: 20 }}>Welcome to Hedgora</h2>
+        <p className="card-sub">Loan protection on Arc: a USDC or EURC reserve repays part of a loan when its health factor reaches your trigger. Pick how to start.</p>
+      </div>
+      <div className="grid-2">
+        <div className="inset stack-sm">
+          <div className="row-wrap" style={{ gap: 8 }}><IGauge size={18} /><strong>Try the simulator</strong></div>
+          <p className="small muted">See how the reserve repays part of a loan in a hypothetical scenario. No wallet needed.</p>
+          <Link className="btn btn-primary" href="/simulator" style={{ justifySelf: 'start' }}>Try the simulator</Link>
+        </div>
+        <div className="inset stack-sm">
+          <div className="row-wrap" style={{ gap: 8 }}><IWallet size={18} /><strong>Connect wallet</strong></div>
+          <p className="small muted">Continue with your wallet&apos;s positions, reserve and policies on {net.label}.</p>
+          <button className="btn btn-secondary" onClick={connect} disabled={connecting} style={{ justifySelf: 'start' }}>{connecting ? 'Connecting…' : 'Connect wallet'}</button>
+        </div>
+      </div>
+    </section>
   );
 }
 

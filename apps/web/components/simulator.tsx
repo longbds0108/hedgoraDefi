@@ -43,6 +43,7 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
   const [customDrop, setCustomDrop] = useState('');
   const [sourceId, setSourceId] = useState('hypothetical');
   const sym = positions.find((p) => p.id === sourceId)?.debt.symbol ?? 'USDC';
+  const colSym = positions.find((p) => p.id === sourceId)?.collateral.symbol ?? 'cirBTC';
   const fiat = sym === 'EURC' ? 'EUR' : 'USD';
   const money = (x: bigint) => fmtMoney(x, sym);
   const deferred = useDeferredValue({ form, drop });
@@ -166,11 +167,43 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
     return { d, r };
   });
 
+  // Headline result, read from the same `res` / `effRepay` / `effPostHf` as the detailed card, so it follows every change.
+  const summary = (
+    <section className="card stack" aria-labelledby="sim-result-title">
+      <div className="between" style={{ flexWrap: 'wrap' }}>
+        <div className="row-wrap" style={{ gap: 10 }}>
+          <h2 id="sim-result-title" className="card-title">Example result</h2>
+          <span className="badge badge-estimate">Hypothetical scenario</span>
+        </div>
+        <span className={`badge ${stateLabel.cls}`}>{stateLabel.t}</span>
+      </div>
+      <div className="grid-3" style={{ gap: 12 }}>
+        <div className="inset">
+          <div className="label">{drop > 0 ? 'Price rise' : 'Price drop'}</div>
+          <div className="ed-num" style={{ margin: '8px 0 4px' }}>{drop > 0 ? '+' : ''}{drop}%</div>
+          <div className="tiny muted mono">{colSym} at {money(parsed.inputs.price)}</div>
+        </div>
+        <div className="inset">
+          <div className="label">Health factor</div>
+          <div className="ed-num" style={{ margin: '8px 0 4px' }}>{hasErr ? '—' : <>{fmtHf(res.hf)} <span className="muted" aria-hidden>→</span><span className="sr-only"> to </span> <span className="t-primary">{fmtHf(effPostHf)}</span></>}</div>
+          <div className="tiny muted mono">before → after auto-repay · trigger {form.trigger}</div>
+        </div>
+        <div className="inset" style={{ borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' }}>
+          <div className="label" style={{ color: 'var(--accent)' }}>Repaid from reserve</div>
+          <div className="ed-num t-primary" style={{ margin: '8px 0 4px' }}>{hasErr ? '—' : `${fmtAmt(effRepay, 2)} ${sym}`}</div>
+          <div className="tiny muted mono">debt {fmtAmt(parsed.inputs.debt, 2)} → {fmtAmt(effPostDebt, 2)} {sym}</div>
+        </div>
+      </div>
+      {presetRow}
+    </section>
+  );
+
   return (
     <div className="stack-lg">
+      {summary}
       <div className="grid-sim">
         <div className="card stack">
-          <div className="card-header" style={{ marginBottom: 0 }}><div><div className="card-title">Scenario inputs</div><div className="card-sub">Nothing here sends a transaction.</div></div></div>
+          <div className="card-header" style={{ marginBottom: 0 }}><div><div className="card-title">Advanced parameters</div><div className="card-sub">Position and policy behind the result. Nothing here sends a transaction.</div></div></div>
           <div className="field">
             <label className="field-label" htmlFor="sim-source">Start from</label>
             <select id="sim-source" className="form-field" value={sourceId} onChange={(e) => {
@@ -183,7 +216,6 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
               {positions.filter((p) => p.supported).map((p) => <option key={p.id} value={p.id}>{p.collateral.symbol}/{p.debt.symbol} · {p.protocol}</option>)}
             </select>
           </div>
-          {presetRow}
           <div className="grid-2" style={{ gap: 12 }}>
             {field({ k: 'quantity', label: 'Collateral quantity' })}
             {field({ k: 'basePrice', label: 'Current price', suffix: fiat })}

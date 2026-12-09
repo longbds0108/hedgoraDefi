@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { ProtectionFlow } from '@/components/protection-flow';
-import { AnnotationList, HeroArt, HeroStrip, SiteFooter, SiteNav } from '@/components/landing-parts';
+import { AnnotationList, HeroArt, HeroStatus, HeroStrip, SiteFooter, SiteNav } from '@/components/landing-parts';
 import { PolicyLab, ReserveFlow, RiskStudy } from '@/components/landing-sections';
 import { LuminousCore } from '@/components/luminous-core';
 import { TokenIcon } from '@/components/ui';
@@ -29,15 +29,16 @@ export default function Landing() {
             <div className="hero-stage">
               <div className="hero-copy-col">
                 <div>
-                  <span className="technical-label">Arc Testnet = live, unaudited</span>
+                  <HeroStatus />
                   <h1 id="hero-title" className="editorial-heading" style={{ marginTop: 28 }}>
                     Intelligent Protection.<br /><span className="dim">Resilient Capital.</span>
                   </h1>
                   <p className="hero-sub">Loan protection on Arc. A USDC or EURC reserve repays part of a loan when its health factor reaches a trigger you set, within limits the contract enforces.</p>
                   <div className="hero-actions">
-                    <Link href="/dashboard" className="luminous-button">Launch app</Link>
+                    <Link href="/simulator" className="luminous-button">Try the simulator</Link>
                     <a href="#system" className="text-link">How it works ↓</a>
                   </div>
+                  <p className="tiny muted" style={{ marginTop: 12 }}>No wallet needed.</p>
                 </div>
               </div>
               <HeroArt />
