@@ -5,6 +5,13 @@
  *
  * Case JSON shape: [{"policyId":"7","feed":"0x...","basePrice":"8000000000000",
  *   "dropPrice":"7000000000000","expectedSymbol":"USDC","capBinding":true}]
+ * Instead of a fixed dropPrice a case may give "dropToHf": "1.25": after the base price is posted the driver reads the
+ * position's health factor from the policy's adapter and posts the price that brings it to that HF
+ * (HF is linear in the collateral price). This keeps a reused policy executable after earlier runs repaid part of it.
+ *
+ * Runs: BENCH_RUNS cases (default 12 in the keeper phase, 5 in the permissionless phase), from the top of the file.
+ * Keeper phase against the hosted keeper: BENCH_START_KEEPER=no (no keeper key needed). Every successful run also
+ * records the execution receipt's gasUsed and gas cost (native USDC, 18 dp) and the tip / gas ratio.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -25,13 +32,17 @@ const casesFile = resolve(env('BENCH_CASES_FILE', resolve(here, 'cases.json')));
 const phase = mode === 'auto' ? 'automatic' : mode === 'permissionless' ? 'permissionless' : '';
 if (!phase) throw new Error('BENCH_MODE must be auto or permissionless.');
 if (phase === 'permissionless' && env('BENCH_KEEPER_STOPPED_CONFIRMED') !== 'yes') throw new Error('Stop every keeper instance first and set BENCH_KEEPER_STOPPED_CONFIRMED=yes.');
-const feedKey = env('BENCH_FEED_OWNER_PRIVATE_KEY', env('KEEPER_PRIVATE_KEY'));
+// v3: the feeds belong to a separate feed-owner wallet (keeper/.env FEED_OWNER_PRIVATE_KEY), not the keeper.
+const feedKey = env('BENCH_FEED_OWNER_PRIVATE_KEY', env('FEED_OWNER_PRIVATE_KEY'));
 const execKey = env('BENCH_EXECUTOR_PRIVATE_KEY');
-if (!/^0x[0-9a-fA-F]{64}$/.test(feedKey)) throw new Error('Set BENCH_FEED_OWNER_PRIVATE_KEY (or KEEPER_PRIVATE_KEY); key is never printed.');
-if (phase === 'automatic' && !/^0x[0-9a-fA-F]{64}$/.test(env('KEEPER_PRIVATE_KEY'))) throw new Error('Automatic phase requires KEEPER_PRIVATE_KEY.');
+const startKeeper = env('BENCH_START_KEEPER', 'yes') === 'yes';
+if (!/^0x[0-9a-fA-F]{64}$/.test(feedKey)) throw new Error('Set BENCH_FEED_OWNER_PRIVATE_KEY or FEED_OWNER_PRIVATE_KEY; the key is never printed.');
+if (phase === 'automatic' && startKeeper && !/^0x[0-9a-fA-F]{64}$/.test(env('KEEPER_PRIVATE_KEY'))) throw new Error('A local keeper needs KEEPER_PRIVATE_KEY; to measure the hosted keeper set BENCH_START_KEEPER=no.');
 if (phase === 'permissionless' && !/^0x[0-9a-fA-F]{64}$/.test(execKey)) throw new Error('Permissionless phase requires BENCH_EXECUTOR_PRIVATE_KEY.');
+const execAddress = phase === 'permissionless' ? privateKeyToAccount(execKey).address : null;
 const cases = JSON.parse(await readFile(casesFile, 'utf8'));
-const required = phase === 'automatic' ? 30 : 10;
+const required = Number(env('BENCH_RUNS', phase === 'automatic' ? '12' : '5'));
+if (!Number.isInteger(required) || required < 1) throw new Error('BENCH_RUNS must be a positive integer.');
 if (!Array.isArray(cases) || cases.length < required) throw new Error(`${phase} phase requires at least ${required} prepared cases; received ${cases?.length ?? 0}.`);
 const symbols = new Set(cases.slice(0, required).map((c) => c.expectedSymbol));
 if (!symbols.has('USDC') || !symbols.has('EURC')) throw new Error('Cases must include both USDC and EURC debt policies.');
@@ -50,13 +61,23 @@ const pmAbi = parseAbi([
 ]);
 const feedAbi = parseAbi(['function owner() view returns (address)', 'function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)', 'function setPrice(int256 price)']);
 const tokenAbi = parseAbi(['function symbol() view returns (string)', 'function decimals() view returns (uint8)']);
+const adapterAbi = parseAbi(['function positionState(bytes32 positionId) view returns ((address owner, address debtToken, uint256 debt, uint256 collateralValue, uint256 lt, uint256 priceUpdatedAt))']);
+const MIN_TIP = await pub.readContract({ address: manager, abi: parseAbi(['function MIN_TIP() view returns (uint256)']), functionName: 'MIN_TIP' }).catch(() => 0n);
+const WAD = 10n ** 18n;
+const hfOf = (s) => (s.debt === 0n ? null : (s.collateralValue * s.lt) / s.debt);
+const parseWad = (v) => {
+  const m = /^(\d+)(?:\.(\d{1,18}))?$/.exec(String(v));
+  if (!m) throw new Error(`Invalid dropToHf ${v}`);
+  return BigInt(m[1]) * WAD + BigInt((m[2] ?? '').padEnd(18, '0') || '0');
+};
 const SKIPS = ['None', 'NotActive', 'Expired', 'Cooldown', 'AdapterDisabled', 'OwnerChanged', 'WrongToken', 'NoDebt', 'StalePrice', 'AboveTrigger', 'NothingToRepay'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const nowDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-const outputDir = resolve(here, 'results', nowDate);
+// BENCH_OUT_DIR is for rehearsals on a local fork, so they never write into bench/results.
+const outputDir = process.env.BENCH_OUT_DIR ? resolve(process.env.BENCH_OUT_DIR) : resolve(here, 'results', nowDate);
 await mkdir(outputDir, { recursive: true });
 const csvPath = resolve(outputDir, 'runs.csv');
-const columns = ['runId','mode','policyId','token','triggerBlock','triggerTime','feedTxHash','executionBlock','executionTime','executor','amount','hfBefore','hfAfter','tip','latencyMs','blockDistance','capBindingObserved','status','failureReason','txHash'];
+const columns = ['runId','mode','policyId','token','triggerBlock','triggerTime','feedTxHash','executionBlock','executionTime','executor','amount','hfBefore','hfAfter','tip','latencyMs','blockDistance','capBindingObserved','status','failureReason','txHash','dropPrice','gasUsed','gasCostUsdc','tipOverGas'];
 const csv = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
 const outputRows = [];
 try {
@@ -103,7 +124,7 @@ const childLogs = (child, onLine) => {
     }
   });
 };
-if (phase === 'automatic' && env('BENCH_START_KEEPER', 'yes') === 'yes') {
+if (phase === 'automatic' && startKeeper) {
   keeper = spawn(process.execPath, [resolve(here, '..', 'keeper.mjs')], {
     env: { ...process.env, ARC_RPC_URL: rpc, ARC_WS_URL: ws, PROTECTION_MANAGER: manager, REFRESH_MOCK_FEEDS: '', HEALTH_PORT: '0' },
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -119,7 +140,7 @@ try {
     const runId = `${nowDate}-${phase}-${String(i + 1).padStart(2, '0')}`;
     let symbol = c.expectedSymbol, decimals = 6, trigger = null, feedTxHash = '', capBindingObserved = false, recorded = false;
     try {
-    if (!/^0x[0-9a-fA-F]{40}$/.test(feed) || !/^\d+$/.test(String(c.basePrice)) || !/^\d+$/.test(String(c.dropPrice))) throw new Error(`Invalid case configuration at index ${i}.`);
+    if (!/^0x[0-9a-fA-F]{40}$/.test(feed) || !/^\d+$/.test(String(c.basePrice)) || (c.dropToHf === undefined && !/^\d+$/.test(String(c.dropPrice)))) throw new Error(`Invalid case configuration at index ${i}.`);
     const policy = await pub.readContract({ address: manager, abi: pmAbi, functionName: 'policy', args: [policyId] });
     [symbol, decimals] = await Promise.all([
       pub.readContract({ address: policy.token, abi: tokenAbi, functionName: 'symbol' }),
@@ -143,12 +164,21 @@ try {
     const baselineReceipt = await pub.waitForTransactionReceipt({ hash: baselineHash, timeout: 60000 });
     if (baselineReceipt.status !== 'success') throw new Error(`Baseline price update reverted: ${baselineHash}`);
     await sleep(500);
-    const priceHash = await feedWallet.writeContract({ address: feed, abi: feedAbi, functionName: 'setPrice', args: [BigInt(c.dropPrice)] });
+    let dropPrice = c.dropToHf === undefined ? BigInt(c.dropPrice) : null;
+    if (dropPrice === null) {
+      // HF scales with the collateral price: price_drop = base × targetHf / hf(base).
+      const state = await pub.readContract({ address: policy.params.adapter, abi: adapterAbi, functionName: 'positionState', args: [policy.params.positionId] });
+      const hf0 = hfOf(state);
+      if (!hf0) throw new Error(`Policy ${policyId} has no debt to protect.`);
+      dropPrice = (BigInt(c.basePrice) * parseWad(c.dropToHf)) / hf0;
+    }
+    const priceHash = await feedWallet.writeContract({ address: feed, abi: feedAbi, functionName: 'setPrice', args: [dropPrice] });
     feedTxHash = priceHash;
     const priceReceipt = await pub.waitForTransactionReceipt({ hash: priceHash, timeout: 60000 });
     if (priceReceipt.status !== 'success') throw new Error(`Price update reverted: ${priceHash}`);
     trigger = await blockInfo(priceReceipt.blockNumber);
-    const triggerQuote = await pub.readContract({ address: manager, abi: pmAbi, functionName: 'quote', args: [policyId] });
+    // Read at the trigger block: on Arc (about 0.5 s blocks) the executor may already have acted by the latest block.
+    const triggerQuote = await pub.readContract({ address: manager, abi: pmAbi, functionName: 'quote', args: [policyId], blockNumber: priceReceipt.blockNumber });
     capBindingObserved = triggerQuote.desired > triggerQuote.amount;
     if (triggerQuote.skip !== 0) throw new Error(`Price drop did not make policy ${policyId} executable: ${SKIPS[triggerQuote.skip] ?? triggerQuote.skip}`);
     const start = Date.now();
@@ -156,14 +186,24 @@ try {
     if (success) {
       const event = success.event.args;
       const latencyMs = Math.max(0, (success.block.time - trigger.time) * 1000);
+      const receipt = await pub.getTransactionReceipt({ hash: success.event.transactionHash });
+      const gasCostWei = receipt.gasUsed * receipt.effectiveGasPrice;
+      // Gas is native USDC (18 dp); the tip is in the debt token (6 dp). For EURC the ratio is approximate.
+      const tipWei = event.tip * 10n ** BigInt(18 - decimals);
+      const tipOverGas = gasCostWei === 0n ? '' : (Number((tipWei * 10_000n) / gasCostWei) / 10_000).toFixed(4);
+      const wrongExecutor = phase === 'permissionless' && event.keeper.toLowerCase() !== execAddress.toLowerCase();
+      const tipBelowFloor = phase === 'permissionless' && event.tip < MIN_TIP;
+      const capMissing = c.capBinding && !capBindingObserved;
+      const reason = wrongExecutor ? `executor-not-the-no-role-wallet (${event.keeper})` : tipBelowFloor ? 'tip-below-MIN_TIP' : capMissing ? 'expected-cap-binding-not-observed' : '';
       outputRows.push({
         runId, mode: phase, policyId: policyId.toString(), token: symbol,
         triggerBlock: trigger.number.toString(), triggerTime: new Date(trigger.time * 1000).toISOString(), feedTxHash: priceHash,
         executionBlock: success.block.number.toString(), executionTime: new Date(success.block.time * 1000).toISOString(),
         executor: event.keeper, amount: formatUnits(event.amount, decimals), hfBefore: formatUnits(event.hfBefore, 18), hfAfter: formatUnits(event.hfAfter, 18),
         tip: formatUnits(event.tip, decimals), latencyMs, blockDistance: (success.block.number - trigger.number).toString(),
-        capBindingObserved, status: c.capBinding && !capBindingObserved ? 'failure' : 'success',
-        failureReason: c.capBinding && !capBindingObserved ? 'expected-cap-binding-not-observed' : '', txHash: success.event.transactionHash,
+        capBindingObserved, status: reason ? 'failure' : 'success',
+        failureReason: reason, txHash: success.event.transactionHash, dropPrice: dropPrice.toString(),
+        gasUsed: receipt.gasUsed.toString(), gasCostUsdc: formatUnits(gasCostWei, 18), tipOverGas,
       });
       recorded = true;
     } else {

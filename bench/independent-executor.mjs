@@ -24,7 +24,9 @@ const abi = parseAbi([
   'function executeProtection(uint256 id) returns (uint256 amount)',
   'event ProtectionExecuted(uint256 indexed id, address indexed keeper, address indexed token, uint256 amount, uint256 hfBefore, uint256 hfAfter, uint256 debtBefore, uint256 debtAfter, uint256 tip)',
 ]);
-const chain = defineChain({ id: 5042002, name: 'Arc Testnet', nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 }, rpcUrls: { default: { http: [rpc], webSocket: [ws] } } });
+// Multicall3 (code checked on Arc Testnet, 2026-12-09): quote and version are read in one call at one block.
+const chain = defineChain({ id: 5042002, name: 'Arc Testnet', nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 }, rpcUrls: { default: { http: [rpc], webSocket: [ws] } },
+  contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } } });
 const pub = createPublicClient({ chain, transport: http(rpc) });
 const wallet = createWalletClient({ account, chain, transport: http(rpc) });
 const emit = (msg, data = {}) => console.log(JSON.stringify({ at: new Date().toISOString(), msg, id: id.toString(), executor: account.address, ...data }, (_, v) => typeof v === 'bigint' ? v.toString() : v));

@@ -44,6 +44,15 @@ const runsPerMode = [...new Set(rows.map((r) => r.mode).filter(Boolean))].map((m
   const blocks = wins.map((r) => Number(r.blockDistance)).filter(Number.isFinite);
   return `| ${mode} | ${group.length} | ${wins.length} | ${group.length ? (wins.length / group.length * 100).toFixed(1) : 'n/a'}% | ${fmt(quantile(ms, .5))} | ${fmt(quantile(ms, .95))} | ${fmt(ms.length ? Math.max(...ms) : null)} | ${quantile(blocks, .5) ?? 'n/a'} | ${quantile(blocks, .95) ?? 'n/a'} | ${blocks.length ? Math.max(...blocks) : 'n/a'} |`;
 });
+// Gas and tip, from the execution receipts the driver recorded (rows written before these columns existed have none).
+const gasRows = ok.filter((r) => r.gasUsed && r.gasCostUsdc && r.tipOverGas !== '');
+const gasLines = gasRows.length ? [
+  '| Run | Mode | Token | Repaid | Tip | gasUsed | Gas cost (USDC) | Tip / gas | Execution tx |',
+  '|---|---|---|---:|---:|---:|---:|---:|---|',
+  ...gasRows.map((r) => `| ${r.runId} | ${r.mode} | ${r.token} | ${r.amount} | ${r.tip} | ${r.gasUsed} | ${r.gasCostUsdc} | ${r.tipOverGas} | ${r.txHash} |`),
+  '',
+  `- Tip / gas: min ${Math.min(...gasRows.map((r) => Number(r.tipOverGas))).toFixed(4)}, p50 ${quantile(gasRows.map((r) => Number(r.tipOverGas)), .5).toFixed(4)} (gas in native USDC; for EURC policies the tip is EURC, so the ratio is approximate).`,
+] : ['- No receipt gas recorded in these rows.'];
 const failureLines = [...reasons].map(([reason, count]) => {
   const txs = rows.filter((r) => r.status !== 'success' && (r.failureReason || 'unspecified') === reason).map((r) => r.txHash).filter(Boolean);
   return `- ${reason}: ${count}${txs.length ? `; tx ${txs.join(', ')}` : ''}`;
@@ -58,6 +67,7 @@ const body = [
   '| Mode | Runs | Success | Success rate | p50 latency | p95 latency | Max latency | p50 blocks | p95 blocks | Max blocks |',
   '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
   ...(runsPerMode.length ? runsPerMode : ['| n/a | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a |']), '',
+  '## Gas and tip (successful runs)', '', ...gasLines, '',
   '## Failures', '', ...(failureLines.length ? failureLines : ['- None recorded.']), '',
   '## Integrity notes', '',
   '- Trigger/execution evidence is read from finalized Arc blocks and `ProtectionExecuted` receipts.',
