@@ -64,7 +64,9 @@ function DashboardLive() {
         <div className="card">
           <div className="card-header"><div><div className="card-title">Positions</div><div className="card-sub">Markets with a registered adapter on {net.label}</div></div><Link className="link tiny" href="/positions">Manage →</Link></div>
           {d.positions.every((p) => p.collateral === 0n && p.debt === 0n) ? (
-            <EmptyState icon={<IWallet />} title="No position yet" body="Open a test position on the mock market to try protection end to end." action={<Link className="btn btn-secondary" href="/positions">Open test position</Link>} />
+            <EmptyState icon={<IWallet />} title="No position yet"
+              body={net.readOnly ? 'No borrow on this network yet. Mainnet is read-only in Hedgora, so positions here are shown, not opened.' : 'Open a test position on the mock market to try protection end to end.'}
+              action={<Link className="btn btn-secondary" href={net.readOnly ? '/markets' : '/positions'}>{net.readOnly ? 'View markets' : 'Open test position'}</Link>} />
           ) : (
             <div className="data-table-wrapper"><table className="data-table">
               <thead><tr><th>Market</th><th className="r">Debt</th><th className="r">HF</th><th>Protection</th></tr></thead>

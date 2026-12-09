@@ -27,6 +27,8 @@ export interface MarketRef {
   collateral: { symbol: string; address: Address; decimals: number; mintable: boolean };
   /** True for the testnet-only mock market: no liquidations, no interest. */
   mock: boolean;
+  /** Morpho Blue market id (bytes32). Required when `mock` is false: positions are read from Morpho through the adapter. */
+  marketId?: `0x${string}`;
 }
 export interface ArcNetwork {
   id: NetworkId;
@@ -128,6 +130,7 @@ const MAINNET_MARKETS: MarketRef[] = bundledMainnet ? [{
   feed: '0x7777547914e03BCbB04Ae034942765a0dbb26aE3',
   collateral: { symbol: 'cirBTC', address: '0x171A4217b86A807A64eB94757Db6849fb4bDbAA0', decimals: 8, mintable: false },
   mock: false,
+  marketId: '0xc2db905f174e5defcce01d321b09f15f78856a36a21b90cc7e1abbc29225815d',
 }] : [];
 
 export const NETWORKS: Record<NetworkId, ArcNetwork> = {

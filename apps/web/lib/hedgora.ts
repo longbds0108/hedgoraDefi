@@ -4,9 +4,11 @@
  */
 import {
   BaseError, ChainMismatchError, ContractFunctionRevertedError, InternalRpcError, MethodNotFoundRpcError, MethodNotSupportedRpcError, ResourceUnavailableRpcError, UserRejectedRequestError, createPublicClient, decodeEventLog, erc20Abi, http,
-  pad, toHex, type Address, type Hex, type PublicClient,
+  pad, toHex, zeroAddress, type Address, type Hex, type PublicClient,
 } from 'viem';
 import { mockAdapterAbi, mockFeedAbi, mockMarketAbi, protectionManagerAbi, reserveVaultAbi } from './abi';
+import { lendingAdapterAbi, morphoAbi } from './morpho-abi';
+import { morphoHealthFactor, morphoLiquidity } from './morpho-math';
 import { STABLES, type ArcNetwork, type MarketRef, type NetworkId, type Stable } from './chain';
 
 export const WAD = 10n ** 18n;
@@ -92,6 +94,39 @@ const stableOf = (net: ArcNetwork, token: string): Stable | null =>
   STABLES.find((s) => net.tokens[s].address.toLowerCase() === token.toLowerCase()) ?? null;
 
 /** Everything one owner has in Hedgora on `net`, read at a single block. */
+/**
+ * A Morpho Blue market read through its Hedgora adapter (Arc Mainnet). Morpho has no collateralOf or debtOf:
+ * debt, collateral value and LLTV come from adapter.positionState, which accrues interest to the block.
+ * Hedgora HF = collateralValue * lt / debt, the same ratio Morpho checks for liquidation.
+ * Liquidity is supply minus borrow from the stored market totals, so it is a lower bound (interest not accrued).
+ */
+async function readMorphoPosition(c: PublicClient, at: { blockNumber: bigint }, net: ArcNetwork, m: MarketRef, owner: Address, pm: Address): Promise<PositionLive> {
+  if (!m.marketId) throw new Error(`${m.label} has no Morpho market id configured`);
+  const debtT = net.tokens[m.debt];
+  const positionId = await c.readContract({ ...at, address: m.adapter, abi: lendingAdapterAbi, functionName: 'positionIdOf', args: [owner] });
+  const [state, pos, mkt, round, feedDecimals, colWallet, colAllow, debtWallet, debtAllow, livePolicyId] = await Promise.all([
+    c.readContract({ ...at, address: m.adapter, abi: lendingAdapterAbi, functionName: 'positionState', args: [positionId] }),
+    c.readContract({ ...at, address: m.market, abi: morphoAbi, functionName: 'position', args: [m.marketId, owner] }),
+    c.readContract({ ...at, address: m.market, abi: morphoAbi, functionName: 'market', args: [m.marketId] }),
+    c.readContract({ ...at, address: m.feed, abi: mockFeedAbi, functionName: 'latestRoundData' }),
+    c.readContract({ ...at, address: m.feed, abi: mockFeedAbi, functionName: 'decimals' }),
+    c.readContract({ ...at, address: m.collateral.address, abi: erc20Abi, functionName: 'balanceOf', args: [owner] }),
+    c.readContract({ ...at, address: m.collateral.address, abi: erc20Abi, functionName: 'allowance', args: [owner, m.market] }),
+    c.readContract({ ...at, address: debtT.address, abi: erc20Abi, functionName: 'balanceOf', args: [owner] }),
+    c.readContract({ ...at, address: debtT.address, abi: erc20Abi, functionName: 'allowance', args: [owner, m.market] }),
+    c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'livePolicyOf', args: [m.adapter, positionId] }),
+  ]);
+  const debt = state.debt;
+  const liquidity = morphoLiquidity(mkt[0], mkt[2]);
+  return {
+    market: m, positionId, collateral: pos[2], debt, collateralValue: state.collateralValue, lt: state.lt,
+    hf: morphoHealthFactor(state.collateralValue, state.lt, debt),
+    price: round[1] > 0n ? BigInt(round[1]) : 0n, feedDecimals: Number(feedDecimals), priceUpdatedAt: Number(round[3]),
+    collateralWallet: colWallet, collateralAllowance: colAllow, debtWallet, debtAllowance: debtAllow,
+    liquidity, livePolicyId, feedOwner: zeroAddress,
+  };
+}
+
 export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Portfolio> {
   const c = readClient(net);
   const pm = net.deployment.protectionManager as Address;
@@ -112,6 +147,7 @@ export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Po
   }));
 
   const positionsP = Promise.all(net.markets.map(async (m): Promise<PositionLive> => {
+    if (!m.mock) return readMorphoPosition(c, at, net, m, owner, pm);
     const debtT = net.tokens[m.debt];
     const positionId = await c.readContract({ ...at, address: m.adapter, abi: mockAdapterAbi, functionName: 'positionIdOf', args: [owner] });
     const [collateral, debt, cv, lt, hfRaw, round, feedDecimals, colWallet, colAllow, debtWallet, debtAllow, liquidity, livePolicyId, feedOwner] = await Promise.all([
