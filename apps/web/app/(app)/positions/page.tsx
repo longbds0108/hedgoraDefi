@@ -11,7 +11,7 @@ import { ILayers, IShield } from '@/components/icons';
 import { PriceLab } from '@/components/price-lab';
 import { mockErc20Abi, mockMarketAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
-import { READ_ONLY_REASON, STABLE_SIGN, explorerAddress } from '@/lib/chain';
+import { READ_ONLY_REASON, STABLE_SIGN, explorerAddress, marketLink } from '@/lib/chain';
 import { WAD, type PositionLive } from '@/lib/hedgora';
 import { usePortfolio, type TxStepDef } from '@/lib/portfolio';
 import { fmtAmt, fmtHf } from '@/lib/risk';
@@ -84,7 +84,7 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
       <div className="row-wrap">
         <button className="btn btn-secondary" onClick={onManage}>{empty ? (net.readOnly ? 'View market' : 'Open test position') : (net.readOnly ? 'View position' : 'Manage position')}</button>
         {!policy && p.debt > 0n && !net.readOnly && <Link className="btn btn-primary" href={`/protection?create=${p.market.key}`}><IShield size={16} />Protect</Link>}
-        <a className="link tiny" style={{ marginLeft: 'auto' }} href={explorerAddress(net, p.market.market)} target="_blank" rel="noreferrer">Market ↗</a>
+        <a className="link tiny" style={{ marginLeft: 'auto' }} href={marketLink(net, p.market)} target="_blank" rel="noreferrer">Market ↗</a>
       </div>
     </div>
   );

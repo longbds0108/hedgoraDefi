@@ -171,6 +171,12 @@ export const NETWORKS: Record<NetworkId, ArcNetwork> = {
 export const networkByChainId = (id: number | null) => NETWORK_IDS.map((n) => NETWORKS[n]).find((n) => n.chainId === id) ?? null;
 export const explorerAddress = (net: ArcNetwork, a: string) => `${net.explorer}/address/${a}`;
 export const explorerTx = (net: ArcNetwork, h: string) => `${net.explorer}/tx/${h}`;
+/** The market's own page on Morpho's app (verified: app.morpho.org/arc/market/<id> shows the cirBTC/USDC 86% LLTV market).
+ *  Morpho Blue is one contract for every market, so the explorer address page does not show this market. */
+export const MORPHO_APP_ARC = 'https://app.morpho.org/arc/market';
+/** Where a market's "Market" link goes: Morpho's page for Morpho markets, the explorer address for mock markets. */
+export const marketLink = (net: ArcNetwork, m: MarketRef) =>
+  m.marketId && !m.mock ? `${MORPHO_APP_ARC}/${m.marketId}` : explorerAddress(net, m.market);
 /** Hedgora deployment state per network. Empty until a verified deployment exists — never invent addresses. */
 export const notDeployedReason = (net: ArcNetwork) =>
   `Hedgora contracts are not deployed on ${net.label} yet, so no transaction can be sent.`;
