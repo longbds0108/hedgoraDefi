@@ -52,5 +52,12 @@ function describe(i: ActivityItem, net: ArcNetwork): [string, string] {
     case 'PolicyStatusChanged': return ['Policy status', `#${a.id} → ${STATUS[Number(a.status)] ?? a.status}`];
     case 'AllocationChanged': return ['Allocation changed', `#${a.id} · now ${fmtTok(a.allocation, 6, 2)}`];
     case 'ProtectionExecuted': { const t = tok(a.token); const tip = typeof a.tip === 'bigint' && a.tip > 0n ? ` · tip ${fmtTok(a.tip, t.d, 6)} ${t.s}` : ''; return ['Protection repayment', `Policy #${a.id} · repaid ${fmtTok(a.amount, t.d, 6)} ${t.s} · debt ${fmtTok(a.debtBefore, t.d, 6)} → ${fmtTok(a.debtAfter, t.d, 6)} · HF ${fmtHf3(a.hfBefore)} → ${fmtHf3(a.hfAfter)} · executor ${String(a.keeper).slice(0, 6)}…${String(a.keeper).slice(-4)}${tip}`]; }
+    case 'Liquidated': {
+      const m = net.markets.find((x) => x.market.toLowerCase() === i.emitter.toLowerCase());
+      const d = m ? net.tokens[m.debt].decimals : 6;
+      const debt = m?.debt ?? 'debt';
+      const col = m?.collateral ?? { symbol: 'collateral', decimals: 8 };
+      return ['Liquidated', `${m ? `${m.label} · ` : ''}repaid ${fmtTok(a.repaid, d, 6)} ${debt} · seized ${fmtTok(a.collateralSeized, col.decimals, 8)} ${col.symbol} · HF before ${fmtHf3(a.hfBefore)} · by ${String(a.liquidator).slice(0, 6)}…${String(a.liquidator).slice(-4)}`];
+    }
   }
 }

@@ -97,6 +97,8 @@ const mbtc = await deploy('MockERC20', ['Mock cirBTC (testnet)', 'mcirBTC', 8], 
 const feedUsd = await deploy('MockPriceFeed', [8, 80_000n * 10n ** 8n], 'MockFeed cirBTC/USD');
 const feedEur = await deploy('MockPriceFeed', [8, 74_000n * 10n ** 8n], 'MockFeed cirBTC/EUR');
 const LT = parseUnits('0.8', 18);
+// Testnet mock borrow rate: simple interest, MOCK_BORROW_APR_BPS a year (default 1000 = 10 %), capped by the market at 100 %.
+const BORROW_RATE = (BigInt(process.env.MOCK_BORROW_APR_BPS || '1000') * 10n ** 18n) / 10_000n / (365n * 24n * 3600n);
 const markets = [];
 for (const [key, collateral, collSym, debtSym, debt, feed, label] of [
   ['cirbtc-usdc', CIRBTC, 'cirBTC', 'USDC', USDC, feedUsd, 'cirBTC (Circle) / USDC'],
@@ -105,6 +107,7 @@ for (const [key, collateral, collSym, debtSym, debt, feed, label] of [
   ['mock-eurc', mbtc.address, 'mcirBTC', 'EURC', EURC, feedEur, 'mcirBTC (fallback) / EURC'],
 ]) {
   const market = await deploy('MockLendingMarket', [collateral, debt, feed.address, LT], `MockMarket ${label}`);
+  await call(market, 'setBorrowRate', [BORROW_RATE], `setBorrowRate ${label}`);
   const adapter = await deploy('MockLendingAdapter', [market.address], `Adapter ${label}`);
   await call(manager, 'setAdapter', [adapter.address, true], `setAdapter ${label}`);
   markets.push({ key, collateral: collSym, collateralAddress: getAddress(collateral), debt: debtSym, market, adapter, feed });

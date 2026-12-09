@@ -25,7 +25,7 @@ export interface MarketRef {
   feed: Address;
   /** `mintable`: a test token anyone can mint (mcirBTC). Circle's testnet cirBTC is not: it comes from the faucet. */
   collateral: { symbol: string; address: Address; decimals: number; mintable: boolean };
-  /** True for the testnet-only mock market: no liquidations, no interest. */
+  /** True for a testnet-only Hedgora mock market (v3: simple interest and liquidation below HF 1; v2: neither). */
   mock: boolean;
   /** Morpho Blue market id (bytes32). Required when `mock` is false: positions are read from Morpho through the adapter. */
   marketId?: `0x${string}`;

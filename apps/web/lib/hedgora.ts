@@ -64,6 +64,9 @@ export interface PositionLive {
   feedOwner: Address;          // who may set the mock price (testnet only)
   liquidity: bigint;           // debt token held by the market
   livePolicyId: bigint;        // 0 when unprotected
+  /** Mock market borrow rate per second (WAD, simple interest); `debt` already includes interest to the block.
+   *  null for Morpho, and for a mock market deployed before interest and liquidation existed (v2). */
+  borrowRatePerSecond: bigint | null;
 }
 export interface PolicyParams {
   adapter: Address; positionId: Hex; trigger: bigint; target: bigint;
@@ -123,7 +126,7 @@ async function readMorphoPosition(c: PublicClient, at: { blockNumber: bigint }, 
     hf: morphoHealthFactor(state.collateralValue, state.lt, debt),
     price: round[1] > 0n ? BigInt(round[1]) : 0n, feedDecimals: Number(feedDecimals), priceUpdatedAt: Number(round[3]),
     collateralWallet: colWallet, collateralAllowance: colAllow, debtWallet, debtAllowance: debtAllow,
-    liquidity, livePolicyId, feedOwner: zeroAddress,
+    liquidity, livePolicyId, feedOwner: zeroAddress, borrowRatePerSecond: null,
   };
 }
 
@@ -150,7 +153,7 @@ export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Po
     if (!m.mock) return readMorphoPosition(c, at, net, m, owner, pm);
     const debtT = net.tokens[m.debt];
     const positionId = await c.readContract({ ...at, address: m.adapter, abi: mockAdapterAbi, functionName: 'positionIdOf', args: [owner] });
-    const [collateral, debt, cv, lt, hfRaw, round, feedDecimals, colWallet, colAllow, debtWallet, debtAllow, liquidity, livePolicyId, feedOwner] = await Promise.all([
+    const [collateral, debt, cv, lt, hfRaw, round, feedDecimals, colWallet, colAllow, debtWallet, debtAllow, liquidity, livePolicyId, feedOwner, borrowRatePerSecond] = await Promise.all([
       c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'collateralOf', args: [owner] }),
       c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'debtOf', args: [owner] }),
       c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'collateralValue', args: [owner] }),
@@ -165,12 +168,15 @@ export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Po
       c.readContract({ ...at, address: debtT.address, abi: erc20Abi, functionName: 'balanceOf', args: [m.market] }),
       c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'livePolicyOf', args: [m.adapter, positionId] }),
       c.readContract({ ...at, address: m.feed, abi: mockFeedAbi, functionName: 'owner' }),
+      // In the same multicall batch. Older mock markets (v2) have no interest or liquidation: the call reverts, null.
+      c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'borrowRatePerSecond' }).catch(() => null),
     ]);
     return {
       market: m, positionId, collateral, debt, collateralValue: cv[0], lt,
       hf: debt === 0n ? null : hfRaw,
       price: round[1] > 0n ? BigInt(round[1]) : 0n, feedDecimals: Number(feedDecimals), priceUpdatedAt: Number(round[3]),
       collateralWallet: colWallet, collateralAllowance: colAllow, debtWallet, debtAllowance: debtAllow, liquidity, livePolicyId, feedOwner,
+      borrowRatePerSecond,
     };
   }));
 
@@ -213,15 +219,18 @@ export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Po
 }
 
 /* ---------- activity: event history for one owner ---------- */
-export type ActivityKind = 'Deposited' | 'Withdrawn' | 'PolicyCreated' | 'PolicyUpdated' | 'PolicyStatusChanged' | 'AllocationChanged' | 'ProtectionExecuted';
+export type ActivityKind = 'Deposited' | 'Withdrawn' | 'PolicyCreated' | 'PolicyUpdated' | 'PolicyStatusChanged' | 'AllocationChanged' | 'ProtectionExecuted' | 'Liquidated';
 export interface ActivityItem {
   kind: ActivityKind; block: bigint; time: number | null; tx: Hex; logIndex: number;
+  /** Contract that emitted the event (the mock market for Liquidated). */
+  emitter: Address;
   args: Record<string, unknown>;
 }
 export interface ActivityResult { items: ActivityItem[]; source: 'explorer' | 'rpc'; note?: string }
 
-const EVENTS_ABI = [...protectionManagerAbi, ...reserveVaultAbi];
-const KINDS = new Set<ActivityKind>(['Deposited', 'Withdrawn', 'PolicyCreated', 'PolicyUpdated', 'PolicyStatusChanged', 'AllocationChanged', 'ProtectionExecuted']);
+const EVENTS_ABI = [...protectionManagerAbi, ...reserveVaultAbi, ...mockMarketAbi];
+const KINDS = new Set<ActivityKind>(['Deposited', 'Withdrawn', 'PolicyCreated', 'PolicyUpdated', 'PolicyStatusChanged', 'AllocationChanged', 'ProtectionExecuted', 'Liquidated']);
+const mockMarkets = (net: ArcNetwork) => net.markets.filter((m) => m.mock).map((m) => m.market);
 type RawLog = { address: string; topics: Hex[]; data: Hex; blockNumber: bigint; time: number | null; tx: Hex; logIndex: number };
 
 function decode(logs: RawLog[]): ActivityItem[] {
@@ -230,7 +239,7 @@ function decode(logs: RawLog[]): ActivityItem[] {
     try {
       const d = decodeEventLog({ abi: EVENTS_ABI, data: l.data, topics: l.topics as [Hex, ...Hex[]] });
       if (!KINDS.has(d.eventName as ActivityKind)) continue;
-      out.push({ kind: d.eventName as ActivityKind, block: l.blockNumber, time: l.time, tx: l.tx, logIndex: l.logIndex, args: (d.args ?? {}) as Record<string, unknown> });
+      out.push({ kind: d.eventName as ActivityKind, block: l.blockNumber, time: l.time, tx: l.tx, logIndex: l.logIndex, emitter: l.address as Address, args: (d.args ?? {}) as Record<string, unknown> });
     } catch { /* not one of ours */ }
   }
   const seen = new Set<string>();
@@ -261,13 +270,16 @@ async function rpcLogs(net: ArcNetwork, owner: Address, ids: bigint[]): Promise<
   const c = readClient(net);
   const latest = await c.getBlockNumber();
   const from = net.deployBlock && latest - RPC_WINDOW < net.deployBlock ? net.deployBlock : latest - RPC_WINDOW;
-  const req = (address: Address, topics: (Hex | Hex[] | null)[]) => c.request({
+  const req = (address: Address | Address[], topics: (Hex | Hex[] | null)[]) => c.request({
     method: 'eth_getLogs',
     params: [{ address, fromBlock: toHex(from), toBlock: toHex(latest), topics }],
   } as any) as Promise<any[]>;
   const ownerT = pad(owner);
   const lists = await Promise.all([
-    req(net.deployment.reserveVault as Address, [null, ownerT]),
+    // The vault and the mock markets index the owner first, so one request covers both (eth_getLogs takes a list of
+    // addresses; Arc's public RPC refuses bursts, so no extra request). decode() keeps only Hedgora kinds, Liquidated
+    // included, and drops the markets' other events.
+    req([net.deployment.reserveVault as Address, ...mockMarkets(net)], [null, ownerT]),
     ids.length ? req(net.deployment.protectionManager as Address, [null, ids.map((i) => pad(toHex(i)))]) : Promise.resolve([]),
   ]);
   return lists.flat().map((x) => ({ address: x.address, topics: x.topics, data: x.data, blockNumber: BigInt(x.blockNumber), time: null, tx: x.transactionHash, logIndex: parseInt(x.logIndex, 16) || 0 }));
@@ -288,6 +300,9 @@ export async function readActivity(net: ArcNetwork, owner: Address, policyIds: b
     logs.push(...await get(net.deployment.reserveVault as Address, pad(owner)));
     // One request per policy (every manager event indexes the policy id first), sequential for the rate limit.
     for (const id of policyIds) logs.push(...await get(net.deployment.protectionManager as Address, pad(toHex(id))));
+    // Liquidations of this owner on the mock markets (the market's other events are dropped by decode()). A failure
+    // here must not discard the reserve and policy history above: the RPC window below still covers recent blocks.
+    for (const m of mockMarkets(net)) { try { logs.push(...await get(m, pad(owner))); } catch { /* RPC window covers it */ } }
     return logs;
   };
   // The explorer has the whole history but indexes a few seconds late; the RPC window is always current.
@@ -325,7 +340,10 @@ const ERROR_TEXT: Record<string, (args: readonly unknown[]) => string> = {
   EnforcedPause: () => 'Hedgora is paused by the admin. Withdrawals and revokes still work.',
   Unhealthy: () => 'The mock market refuses this: the position would fall below health factor 1.00.',
   InsufficientLiquidity: () => 'The mock market no longer holds enough of this stablecoin to lend this amount. Its liquidity changed; the limit is re-read so you can try again within it.',
-  RepayTooLarge: () => 'That is more than the outstanding debt.',
+  RepayTooLarge: () => 'That is more than the outstanding debt, or more than one liquidation may repay (half the debt).',
+  NotLiquidatable: () => 'This position is not liquidatable: its health factor is 1.00 or above.',
+  BadPrice: () => 'The mock price feed returned no valid price.',
+  RateTooHigh: () => 'The borrow rate is above the mock market cap (100 % a year).',
   ERC20InsufficientBalance: () => 'Your wallet balance is too low for this amount.',
   ERC20InsufficientAllowance: () => 'The token allowance is too low. Approve again.',
   OwnableUnauthorizedAccount: () => 'Only the owner of this contract can do this. For the mock price feeds that is the keeper wallet.',

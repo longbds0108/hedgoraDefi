@@ -8,6 +8,9 @@ import {IPriceUpdatable} from "../interfaces/IPriceUpdatable.sol";
 import {MockLendingMarket} from "./MockLendingMarket.sol";
 
 /// @notice TESTNET MOCK. Adapter for MockLendingMarket. A position id is the borrower address (one position per user).
+///         `debt` is the market's debtOf(user): interest accrued to the current block, rounded up. The market settles
+///         the same value at the start of repay(), so a repayment of `amount` lowers that debt by exactly `amount`
+///         and RepayExecutor's check holds with interest running.
 contract MockLendingAdapter is ILendingAdapter, IPriceUpdatable {
     using SafeERC20 for IERC20;
 

@@ -44,7 +44,7 @@ function snapshot(netId: NetworkId, p: Portfolio) {
     positions: p.positions.filter((x) => x.collateral > 0n || x.debt > 0n).map((x) => {
       const d = net.tokens[x.market.debt].decimals;
       return {
-        market: `${x.market.collateral.symbol}/${x.market.debt} (${x.market.mock ? 'testnet mock market: no interest, no liquidation' : x.market.label})`,
+        market: `${x.market.collateral.symbol}/${x.market.debt} (${x.market.mock ? (x.borrowRatePerSecond === null ? 'testnet mock market: no interest, no liquidation' : 'testnet mock market: simple interest, liquidation below HF 1.00') : x.market.label})`,
         collateral: `${n(x.collateral, x.market.collateral.decimals, 6)} ${x.market.collateral.symbol}`,
         collateralValue: `${n(x.collateralValue, d, 2)} ${x.market.debt}`,
         oraclePrice: `${n(x.price, x.feedDecimals, 2)} ${x.market.debt} per ${x.market.collateral.symbol}`,

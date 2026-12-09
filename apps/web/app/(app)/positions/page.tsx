@@ -16,6 +16,7 @@ import { WAD, readClient, type PositionLive } from '@/lib/hedgora';
 import { borrowBlock, borrowLimit, borrowStepLabel, exactAmount, type BorrowLimit } from '@/lib/borrow';
 import { usePortfolio, type TxStepDef } from '@/lib/portfolio';
 import { fmtAmt, fmtHf } from '@/lib/risk';
+import { aprText, maxLiquidation, seizedFor } from '@/lib/liquidation';
 
 export default function PositionsPage() {
   return (
@@ -100,7 +101,8 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
       ) : (
         <Kv items={[
           ['Collateral', `${fmtTok(p.collateral, p.market.collateral.decimals, 4)} ${p.market.collateral.symbol} · ${sign}${fmtTok(p.collateralValue, dDec, 2)}`],
-          ['Debt', `${fmtTok(p.debt, dDec, 2)} ${p.market.debt}`],
+          [p.borrowRatePerSecond !== null ? 'Debt, with interest' : 'Debt', `${fmtTok(p.debt, dDec, 2)} ${p.market.debt}`],
+          ...(p.borrowRatePerSecond !== null ? [['Borrow rate', `${aprText(p.borrowRatePerSecond)} · simple interest`] as [string, string]] : []),
           ['Health factor', <HfValue key="h" hf={p.hf} trigger={policy?.params.trigger} />],
           ['Liquidation threshold', `${fmtAmt(p.lt * 100n, 0)}%`],
           ['Oracle price', <span key="o" className={stale ? 't-warning' : undefined}>{sign}{fmtAmt(priceWad(p), 0)} · {ago(age)} ago{stale ? ' · stale' : ''}</span>],
@@ -108,6 +110,11 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
           ...(trig ? [[`Trigger ${fmtHf(policy!.params.trigger)} at price`, `${sign}${fmtAmt(trig, 0)}`] as [string, string]] : []),
           ['Protection', policy ? <Link key="p" href="/protection" className="row" style={{ gap: 6, justifyContent: 'flex-end' }}><PolicyBadge status={policy.expired ? 'expired' : policy.status === 'none' ? 'revoked' : policy.status} /> #{policy.id.toString()}</Link> : <PolicyBadge key="p" status="none" />],
         ]} />
+      )}
+      {liquidatable(p) && (
+        <Notice tone="danger" title="Liquidatable now">
+          The health factor is below 1.00. Anyone may repay up to half of this debt and take collateral worth 5 % more.
+        </Notice>
       )}
       {stale && !empty && <p className="tiny t-warning" style={{ margin: 0 }}>The price is older than the {ago(data!.maxOracleAge)} limit, so the keeper cannot act until the feed is updated.</p>}
       <div className="row-wrap">
@@ -119,8 +126,10 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
   );
 }
 
-type Op = 'mint' | 'collateral' | 'withdraw' | 'borrow' | 'repay';
-const OPS: [Op, string][] = [['mint', 'Get mcirBTC'], ['collateral', 'Add collateral'], ['borrow', 'Borrow'], ['repay', 'Repay'], ['withdraw', 'Remove collateral']];
+type Op = 'mint' | 'collateral' | 'withdraw' | 'borrow' | 'repay' | 'liquidate';
+const OPS: [Op, string][] = [['mint', 'Get mcirBTC'], ['collateral', 'Add collateral'], ['borrow', 'Borrow'], ['repay', 'Repay'], ['withdraw', 'Remove collateral'], ['liquidate', 'Liquidate']];
+/** A mock market with liquidations (v3) and a position below HF 1.00. */
+const liquidatable = (p: PositionLive) => p.market.mock && p.borrowRatePerSecond !== null && p.hf !== null && p.hf < WAD;
 
 type LimitState = { status: 'loading' | 'ok' | 'error'; limit: BorrowLimit | null; error?: string; block?: bigint };
 
@@ -165,7 +174,7 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
   const { net, address } = useApp();
   const { send, busy, readOnly } = usePortfolio();
   const col = p.market.collateral;
-  const ops = OPS.filter(([o]) => o !== 'mint' || col.mintable);
+  const ops = OPS.filter(([o]) => (o !== 'mint' || col.mintable) && (o !== 'liquidate' || liquidatable(p)));
   const [op, setOp] = useState<Op>(() => {
     const want = initialOp ?? (p.collateralWallet === 0n && p.collateral === 0n ? 'mint' : p.collateral === 0n ? 'collateral' : 'borrow');
     return want === 'mint' && !col.mintable ? 'collateral' : want;
@@ -196,14 +205,18 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
   const fmtDebt = (x: bigint) => `${exactAmount(x, dDec)} ${debt}`;
   const max = op === 'mint' ? MINT_CAP : op === 'collateral' ? p.collateralWallet : op === 'withdraw' ? maxWithdraw
     : op === 'borrow' ? (checkBorrow ? lim.limit?.available ?? 0n : maxBorrowAtHf1 < p.liquidity ? maxBorrowAtHf1 : p.liquidity)
+    : op === 'liquidate' ? (maxLiquidation(p.debt) < p.debtWallet ? maxLiquidation(p.debt) : p.debtWallet)
     : (p.debt < p.debtWallet ? p.debt : p.debtWallet);
+  const seized = op === 'liquidate' && value && value > 0n
+    ? seizedFor(value, { debt: p.debt, collateral: p.collateral, price: p.price, feedDecimals: p.feedDecimals, collateralDecimals: col.decimals, debtDecimals: dDec })
+    : null;
 
   const preview = value && value > 0n ? (
-    op === 'borrow' ? hfAfter(p, value) : op === 'repay' ? hfAfter(p, -value) : op === 'collateral' ? hfAfter(p, 0n, colValue(value)) : op === 'withdraw' ? hfAfter(p, 0n, -colValue(value)) : undefined
+    op === 'borrow' ? hfAfter(p, value) : op === 'repay' ? hfAfter(p, -value) : op === 'liquidate' && seized !== null ? hfAfter(p, -value, -colValue(seized)) : op === 'collateral' ? hfAfter(p, 0n, colValue(value)) : op === 'withdraw' ? hfAfter(p, 0n, -colValue(value)) : undefined
   ) : undefined;
   const error = amt === '' ? null : value === null ? 'Enter a valid amount' : value === 0n ? 'Enter an amount above zero'
     : checkBorrow ? (lim.limit ? borrowBlock(value, lim.limit, fmtDebt)?.message ?? null : null)
-    : value > max ? ({ mint: 'Up to 1 mcirBTC per mint', collateral: `More than the ${col.symbol} in your wallet`, withdraw: 'Would drop the position below HF 1.00', borrow: maxBorrowAtHf1 < p.liquidity ? 'Would drop the position below HF 1.00' : 'More than the market can lend', repay: p.debt < p.debtWallet ? 'More than the debt' : 'More than your wallet balance' }[op]) : null;
+    : value > max ? ({ mint: 'Up to 1 mcirBTC per mint', collateral: `More than the ${col.symbol} in your wallet`, withdraw: 'Would drop the position below HF 1.00', borrow: maxBorrowAtHf1 < p.liquidity ? 'Would drop the position below HF 1.00' : 'More than the market can lend', repay: p.debt < p.debtWallet ? 'More than the debt' : 'More than your wallet balance', liquidate: maxLiquidation(p.debt) < p.debtWallet ? 'More than half of the debt (the close factor)' : 'More than your wallet balance' }[op]) : null;
 
   // Borrow stays disabled until a limit has been read, and while that read has failed.
   const limitBlocked = checkBorrow && (!lim.limit || lim.status === 'error');
@@ -220,6 +233,17 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
     }
     const a = fmtTok(value, dec, dec === col.decimals ? 4 : 2);
     const m = p.market.market;
+    if (op === 'liquidate') {
+      // Check on chain before any wallet step (the approve comes first): liquidatable now, and within the close factor.
+      try {
+        const [, , maxRepay] = await readClient(net).readContract({ address: m, abi: mockMarketAbi, functionName: 'previewLiquidation', args: [address, value] });
+        if (maxRepay === 0n) { setNote('Not liquidatable at the latest block: the health factor is 1.00 or above. Nothing was sent.'); return; }
+        if (value > maxRepay) { setNote(`One liquidation may repay at most ${fmtDebt(maxRepay)} now (half of the debt). Nothing was sent.`); return; }
+      } catch {
+        setNote('This market cannot liquidate: it was deployed before interest and liquidation were added. Nothing was sent.');
+        return;
+      }
+    }
     let steps: TxStepDef[] = [];
     if (op === 'mint') steps = [{ label: `Mint ${a} test ${col.symbol}`, call: { address: col.address, abi: mockErc20Abi, functionName: 'mint', args: [address, value] } }];
     if (op === 'collateral') steps = [
@@ -231,6 +255,11 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
     if (op === 'repay') steps = [
       ...(p.debtAllowance < value ? [{ label: `Approve ${a} ${debt}`, call: { address: debtAddr as Address, abi: erc20Abi, functionName: 'approve', args: [m, value] } }] : []),
       { label: `Repay ${a} ${debt}`, call: { address: m, abi: mockMarketAbi, functionName: 'repay', args: [address, value] } },
+    ];
+    // Liquidates the connected wallet's own position (anyone may call liquidate; the market re-checks HF < 1.00).
+    if (op === 'liquidate') steps = [
+      ...(p.debtAllowance < value ? [{ label: `Approve ${a} ${debt}`, call: { address: debtAddr as Address, abi: erc20Abi, functionName: 'approve', args: [m, value] } }] : []),
+      { label: `Liquidate: repay ${a} ${debt}`, call: { address: m, abi: mockMarketAbi, functionName: 'liquidate', args: [address, value] } },
     ];
     const ok = await send(OPS.find((o) => o[0] === op)![1], steps);
     if (ok) { setAmt(''); return; }
@@ -263,7 +292,12 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
           error={error} disabled={busy || readOnly}
           hint={op === 'mint' ? 'mcirBTC is a test token with no value. Anyone can mint it on testnet.'
             : op === 'borrow' ? (checkBorrow ? 'Borrowing below your policy trigger lets the keeper repay from your reserve.' : <>Borrowing below your policy trigger lets the keeper repay from your reserve. Market liquidity: {fmtTok(p.liquidity, dDec, 2)} {debt}.</>)
-            : op === 'repay' ? 'Approves this exact amount, then repays it.' : undefined} />
+            : op === 'repay' ? 'Approves this exact amount, then repays it.'
+            : op === 'liquidate' ? 'Anyone may liquidate below HF 1.00. Here the connected wallet liquidates its own position: it repays up to half of the debt and receives collateral worth 5 % more. The market re-checks the health factor; the transaction is simulated before the wallet opens.'
+            : undefined} />
+        {seized !== null && (
+          <Kv items={[['Collateral received', `${fmtTok(seized, col.decimals, 8)} ${col.symbol}`], ['Debt repaid', `${fmtTok(value!, dDec, 6)} ${debt}`]]} />
+        )}
         {checkBorrow && (
           <div className="inset stack-sm" aria-live="polite">
             <div className="between">
@@ -284,7 +318,7 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
             ) : <span className="tiny muted">Reading market liquidity and your collateral on-chain…</span>}
           </div>
         )}
-        {note && <Notice tone="danger" role="alert" title="Borrow did not go through">{note}</Notice>}
+        {note && <Notice tone="danger" role="alert" title={op === 'liquidate' ? 'Liquidation not sent' : 'Borrow did not go through'}>{note}</Notice>}
         {preview !== undefined && (
           <Kv items={[['Health factor now', <HfValue key="a" hf={p.hf} />], ['After this action', <HfValue key="b" hf={preview} />]]} />
         )}

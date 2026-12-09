@@ -53,6 +53,9 @@ contract Deploy is Script {
         MockPriceFeed feedEur = new MockPriceFeed(8, 74_000e8); // mock cirBTC/EUR
         MockLendingMarket marketUsd = new MockLendingMarket(mbtc, IERC20Metadata(usdc), feedUsd, 0.8e18);
         MockLendingMarket marketEur = new MockLendingMarket(mbtc, IERC20Metadata(eurc), feedEur, 0.8e18);
+        // testnet mock borrow rate: 10 % simple interest a year (the market caps it at 100 %)
+        marketUsd.setBorrowRate(uint256(0.1e18) / 365 days);
+        marketEur.setBorrowRate(uint256(0.1e18) / 365 days);
         MockLendingAdapter adapterUsd = new MockLendingAdapter(marketUsd);
         MockLendingAdapter adapterEur = new MockLendingAdapter(marketEur);
         manager.setAdapter(address(adapterUsd), true);
