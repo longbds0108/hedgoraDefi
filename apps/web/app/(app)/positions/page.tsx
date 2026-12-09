@@ -42,14 +42,6 @@ function PositionsLive() {
   return (
     <div className="stack">
       <TxPanel />
-      {net.markets.some((m) => m.mock) && (
-        <Notice tone="warning" title="Testnet mock market, not a real lending protocol">
-          Hedgora&apos;s own test markets: lock Circle&apos;s testnet cirBTC (from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a>),
-          or mcirBTC, a test token anyone can mint, as collateral and borrow real Arc Testnet USDC or EURC.
-          No interest and no liquidations. The price comes from a testnet mock feed, because no fresh BTC oracle is published on Arc Testnet
-          (<Link className="link" href="/docs#sources">why</Link>). It exists so the protection flow can be tried end to end.
-        </Notice>
-      )}
       <div className="grid-2">{data!.positions.map((p) => <PositionCard key={p.market.key} p={p} onManage={() => setOpen(p.market.key)} />)}</div>
       {!net.readOnly && <PriceLab />}
       {current && <ManageDrawer p={current} initialOp={initialOp} onClose={() => { setOpen(null); setInitialOp(undefined); }} />}

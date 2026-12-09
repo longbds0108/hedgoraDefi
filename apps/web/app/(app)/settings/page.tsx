@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { PageHeader } from '@/components/app-shell';
 import { IntegrationBadge, Kv, Notice, Switch } from '@/components/ui';
 import { useApp } from '@/lib/app-state';
-import { CCTP_DOMAIN_ARC, ECOSYSTEM, NETWORKS, NETWORK_IDS, STATUS_MAINNET, explorerAddress, notDeployedReason, type NetworkId } from '@/lib/chain';
+import { CCTP_DOMAIN_ARC, ECOSYSTEM, NETWORKS, NETWORK_IDS, explorerAddress, notDeployedReason, type NetworkId } from '@/lib/chain';
 import { fmtBlock, useNetworkStatus } from '@/lib/network';
 
 const TABS = ['General', 'Wallet & Network', 'Security', 'Notifications', 'Developer'] as const;
@@ -50,7 +50,6 @@ export default function SettingsPage() {
               ['EURC ERC-20', `${net.tokens.EURC.address.slice(0, 6)}…${net.tokens.EURC.address.slice(-4)} (6 decimals)`],
               ['cirBTC', `${net.tokens.cirBTC.address.slice(0, 6)}…${net.tokens.cirBTC.address.slice(-4)} (8 decimals)`], ['CCTP domain', String(CCTP_DOMAIN_ARC)],
             ]} />
-            {net.realFunds && <Notice tone="warning" title="Mainnet · real funds">{STATUS_MAINNET}. Hedgora reads balances only.</Notice>}
             <p className="tiny muted">Tokens read on-chain and contracts checked for bytecode on 2026-12-04. RPCs can be overridden with NEXT_PUBLIC_ARC_RPC_URL and NEXT_PUBLIC_ARC_MAINNET_RPC_URL.</p>
           </div>
           <div className="stack-lg">
@@ -72,7 +71,6 @@ export default function SettingsPage() {
 
       {tab === 'Security' && (
         <div className="card stack" role="tabpanel" style={{ maxWidth: 760 }}>
-          <Notice tone="warning" title="Nothing to manage yet">{notDeployedReason(net)} Policy authorisations and token allowances will appear here, each with a revoke action that requires your signature.</Notice>
           <Kv items={[['Policy authorisations', 'None on-chain'], ['USDC / EURC allowance to ReserveVault', 'None (no vault address)'], ['Keeper permissions', 'Bounded executeProtection only, by design']]} />
           <p className="tiny muted">Hedgora never shows or stores private keys, seed phrases or RPC secrets.</p>
         </div>

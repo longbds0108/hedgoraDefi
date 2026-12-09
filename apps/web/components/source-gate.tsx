@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useApp } from '@/lib/app-state';
-import { STATUS_MAINNET, explorerAddress, notDeployedReason } from '@/lib/chain';
+import { explorerAddress, notDeployedReason } from '@/lib/chain';
 import { fmtAmt } from '@/lib/risk';
 import { EmptyState, Kv, Notice } from './ui';
 import { IAlert, ILayers, IRefresh, IWallet } from './icons';
@@ -88,7 +88,6 @@ export function LiveWalletCard() {
         <p className="tiny muted" style={{ marginTop: 10 }}>On Arc, native USDC (18 dp, gas) and the ERC-20 interface (6 dp) are the same money, shown once here.</p>
       )}
       {stale && <div style={{ marginTop: 12 }}><Notice tone="warning" role="alert" title="RPC unavailable, showing last values as stale">{live.error}</Notice></div>}
-      {net.realFunds && <div style={{ marginTop: 12 }}><Notice tone="warning" title="Mainnet · real funds">Hedgora only reads this wallet on mainnet. {STATUS_MAINNET}.</Notice></div>}
       {address && !net.realFunds && (live.gas === 0n || live.eurc === 0n) && <p className="tiny muted" style={{ marginTop: 12 }}>No testnet {live.gas === 0n && live.eurc === 0n ? 'USDC or EURC' : live.gas === 0n ? 'USDC' : 'EURC'} yet? The <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> sends both on Arc Testnet.</p>}
     </div>
   );
