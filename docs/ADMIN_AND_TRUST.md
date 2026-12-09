@@ -13,7 +13,7 @@ Testnet (v2) and Arc Mainnet were built before the timelock: their admin changes
 | Disable an adapter (`queueSetAdapter(a, false)`, then `executeSetAdapter`) | 24 h after queueing, within the 14-day window | No |
 | Change the oracle freshness window (`queueSetMaxOracleAge`, then `executeSetMaxOracleAge`), bounded to 1 s – 1 day | 24 h after queueing, within the 14-day window | No |
 | Cancel a queued change (`cancel(opId)`) | Immediately | No |
-| `pause()` | Immediately; ends by itself after 7 days | No |
+| `pause()` | Immediately; each pause ends by itself after 7 days, and the admin can pause again | No |
 | `unpause()` | Immediately | No |
 | Allowlist or remove a keeper (`setKeeper`) | Immediately | No |
 | Bind the RepayExecutor (`bindExecutor`) | Once, at deployment; cannot be changed | No |
@@ -61,9 +61,17 @@ It never blocks:
 - `revokePolicy`, `pausePolicy`, `updatePolicy` and `decreaseAllocation`.
 - `ReserveVault.withdraw` and `ReserveVault.deposit`. The vault has no pause.
 
-A pause ends by itself `PAUSE_DURATION = 7 days` after it starts (`pausedUntil`). It cannot be extended while in force
-(`pause()` reverts `EnforcedPause`). Once it has ended, the admin can pause again. That is a new, visible on-chain
-transaction (`Paused(account, until)`), and it still never blocks execution or exits.
+Each pause lasts at most 7 days; the admin can pause again. A pause only blocks new exposure; protection, revokes and withdrawals keep working.
+
+In detail: a pause ends by itself `PAUSE_DURATION = 7 days` after it starts (`pausedUntil`). It cannot be extended
+while in force (`pause()` reverts `EnforcedPause`), but nothing stops the admin from calling `unpause()` and then
+`pause()` at once, or from pausing again the moment a pause ends. Pauses can therefore follow one another without a
+gap, so new exposure can stay blocked for longer than 7 days. Each one is a visible on-chain transaction
+(`Paused(account, until)`), and none of them ever blocks execution or exits.
+
+Changing this behaviour (for example a cooldown between two pauses, or a cap on total paused time) needs a new
+contract and is left to the next deployment ([NEXT_CONTRACT_VERSION.md](NEXT_CONTRACT_VERSION.md)). v3 on Arc Testnet
+keeps the behaviour above.
 
 ## How an owner gets out
 
@@ -102,7 +110,7 @@ Tests: `test/AdminTimelock.t.sol`, including `testFuzz_FreeBalanceAlwaysWithdraw
   removes every keeper, those policies stop executing until their owner sets `keeperOnly = false` with `updatePolicy`
   (immediate, not paused). Policies without `keeperOnly` (the default) can be executed by anyone.
 - **Ownership.** `renounceOwnership` (inherited from OpenZeppelin `Ownable`) would freeze the adapter list and the
-  oracle window forever. A pause in force would still end within 7 days. Ownership moves in two steps
+  oracle window forever. A pause in force would still end within 7 days, and nobody could pause again. Ownership moves in two steps
   (`Ownable2Step`), so a wrong address in `transferOwnership` changes nothing until that address accepts.
 - **Single key.** On testnet v3 the owner is the deployer key 0xB154…28Be, by decision. A mainnet deployment should be
   owned by a multisig (next section).

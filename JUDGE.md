@@ -14,7 +14,7 @@
 | ReserveVault | `0xfFE873cDaAF1755268FC130E8d61fc7d79c9B903` |
 | RepayExecutor | `0xebF155711b2668e533fbb45130961550b3e44183` |
 
-v3 adds a 24-hour timelock on adapter and oracle-window changes, an admin pause that blocks only new exposure and ends after 7 days, a 0.01 minimum tip, execution with the expected policy version, one-transaction funding (`createPolicyWithDeposit`, `topUpPolicy`, with EIP-2612 permit) and `previewPolicy`. Details: [docs/ADMIN_AND_TRUST.md](docs/ADMIN_AND_TRUST.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+v3 adds a 24-hour timelock on adapter and oracle-window changes, an admin pause that blocks only new exposure (each pause lasts at most 7 days; the admin can pause again), a 0.01 minimum tip, execution with the expected policy version, one-transaction funding (`createPolicyWithDeposit`, `topUpPolicy`, with EIP-2612 permit) and `previewPolicy`. Details: [docs/ADMIN_AND_TRUST.md](docs/ADMIN_AND_TRUST.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 Owner: `0xB154F7928c3C38b2e44AaED02b63ee47952228Be`, the v3 deployer, by decision on testnet; a mainnet deployment would use a multisig ([contracts/script/safe-handover.mjs](contracts/script/safe-handover.mjs)). The mock price feeds belong to a separate feed-owner wallet `0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4`, not to the keeper (`owner()` read on both feeds on 2026-12-09). The v2 contracts are listed in `contracts/deployments/arc-testnet-v2.json`; the v2 transactions below stay valid as history.
 
@@ -39,17 +39,17 @@ Owner: `0xB154F7928c3C38b2e44AaED02b63ee47952228Be`, the v3 deployer, by decisio
 - Execution latency p50 / p95: **Not run.** The price-drop benchmark (`bench/`) has not been run on Arc Testnet, so there is no number.
 - The keeper runs at most one round every 2 s (`ROUND_MIN_INTERVAL_MS`), because Arc's public RPC refused bursts of reads at about one round per block. Execution latency is bounded by that interval.
 
-## Tests (run 2026-12-09, contract v3)
+## Tests (run 2026-12-09, contract v3; counts printed by `contracts/script/test-summary.sh all`)
 
 | Suite | Result |
 |---|---|
-| Foundry, unit, fuzz, invariants | 213 passed, 0 failed, 4 skipped (fork tests, gated) |
+| Foundry, unit, fuzz, invariants (1000 fuzz runs) | 216 passed, 0 failed, 4 skipped (fork tests, gated); 220 in total (`contracts/script/test-summary.sh all`, 2026-12-09) |
 | Foundry fork tests (`FORK_TESTS=true`, network needed; last run at the expected-version change) | 12 passed (Stork on Arc Testnet; Morpho Blue on Arc Mainnet and Ethereum; Aave V4 on Ethereum) |
 | Coverage (lines / branches) | ProtectionManager 100 % / 98.63 %, RepayExecutor and ReserveVault 100 % / 100 % ([docs/STATIC_ANALYSIS.md](docs/STATIC_ANALYSIS.md)) |
 | Slither 0.11.6 | no Medium or High finding left; every one triaged in [docs/STATIC_ANALYSIS.md](docs/STATIC_ANALYSIS.md) |
-| Keeper e2e on anvil | 25 checks passed |
+| Keeper tests | 10 unit tests and 25 e2e checks on anvil passed |
 | Bench summary generator (fixture) | passed |
-| Web unit tests (`npm test`) | 53 passed |
+| Web unit tests (`npm test`) | 57 passed |
 | Web typecheck and production build | passed |
 
 ## Known limits
@@ -58,6 +58,9 @@ Owner: `0xB154F7928c3C38b2e44AaED02b63ee47952228Be`, the v3 deployer, by decisio
 - Lending market and price feeds on testnet are Hedgora mocks; Arc Testnet has no fresh BTC feed. On v3 the feeds are owned by a separate feed-owner wallet, not the keeper.
 - The Morpho Blue adapter is deployed on Arc Mainnet only (v1, integration testing). The Aave V4 adapter is not deployed on any Arc network. The Stork adapter is built, not deployed (no API key).
 - Refund bug: `executeProtectionWithPrice` did not refund unused `msg.value`, and the Stork adapter kept the ETH of skipped updates. Fixed in v3 (deployed on testnet, `contracts/test/PriceRefund.t.sol`). The testnet v2 and mainnet v1 code still has the old behaviour; the Stork path that triggers it is not deployed.
+- Tip on tiny repayments: under 2.00 the 0.01 minimum tip is more than 0.5 % of a repayment, and at 0.01 or less it equals the repayment. On v3 this is blocked in the UI only (the form refuses "Max per repayment" under 2.00, and the app warns when a policy's funds fall under 2.00); the next contract version adds the check to `_validate`. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) T17 and [docs/NEXT_CONTRACT_VERSION.md](docs/NEXT_CONTRACT_VERSION.md).
+- Admin pause: each pause lasts at most 7 days; the admin can pause again. A pause only blocks new exposure; protection, revokes and withdrawals keep working. A gap between pauses is left to the next version.
+- `expectedVersion` does not cover `decreaseAllocation`: an owner can empty the allocation after an executor's quote, and the executor loses its gas (no funds at risk). Pinned by `test_DecreaseAllocation_DoesNotBumpVersion_KnownLimit`; THREAT_MODEL T18.
 - The testnet keeper has no alert webhook configured yet.
 - On v2 a tip could be smaller than the gas (observed above: 0.003855 USDC against 0.0072688 USDC). v3 has a 0.01 floor; its receipt is not recorded yet.
 

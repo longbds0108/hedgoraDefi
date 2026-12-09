@@ -36,7 +36,7 @@
       "MockFeedCirBtcEur": "0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4"
     }
   },
-  "contract": "v3: 24 h timelock on adapters and the oracle window, pause of new exposure for at most 7 days, MIN_TIP 0.01, executeProtection(id, expectedVersion), createPolicyWithDeposit / topUpPolicy (+ permit), previewPolicy",
+  "contract": "v3: 24 h timelock on adapters and the oracle window, pause of new exposure (each at most 7 days, renewable), MIN_TIP 0.01, executeProtection(id, expectedVersion), createPolicyWithDeposit / topUpPolicy (+ permit), previewPolicy",
   "core": {
     "ProtectionManager": "0xd21bc27Fce74BEc374F9454e4e79af1D522b2642",
     "ReserveVault": "0xfFE873cDaAF1755268FC130E8d61fc7d79c9B903",

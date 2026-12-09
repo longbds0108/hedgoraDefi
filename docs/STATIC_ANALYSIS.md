@@ -52,7 +52,7 @@ Run on 2026-12-09 against the contract v3 source (deployed on Arc Testnet on 202
 
 ## Coverage
 
-`forge coverage --report summary --no-match-coverage "(test|script|mocks)"`, 2026-12-09, 213 tests (fork tests skipped):
+`forge coverage --report summary --no-match-coverage "(test|script|mocks)"`, 2026-12-09, 216 tests (fork tests skipped; rerun after the known-limit tests, figures unchanged):
 
 | Contract | Lines | Statements | Branches | Functions |
 |---|---|---|---|---|

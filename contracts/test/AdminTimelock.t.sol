@@ -8,7 +8,7 @@ import {MockLendingMarket} from "../src/mocks/MockLendingMarket.sol";
 import {MockLendingAdapter} from "../src/mocks/MockLendingAdapter.sol";
 
 /// FIX 4: 24-hour timelock on adapter changes and the oracle window; an admin pause that only blocks new
-/// exposure and ends by itself after 7 days.
+/// exposure; each pause ends by itself after 7 days, and the admin can pause again.
 contract AdminTimelockTest is BaseTest {
     uint256 internal id;
     MockLendingAdapter internal extra;
@@ -316,6 +316,25 @@ contract AdminTimelockTest is BaseTest {
         vm.prank(admin);
         vm.expectRevert(ProtectionManager.ExpectedPause.selector);
         manager.unpause(); // already over
+    }
+
+    /// KNOWN LIMIT (docs/NEXT_CONTRACT_VERSION.md #2): pauses can follow one another without a gap, by unpause()
+    /// then pause(), or by pausing again the moment a pause ends. New exposure stays blocked past 7 days; execution
+    /// and exits do not. If the next version adds a gap between pauses, this test must change with it.
+    function test_Pause_CanFollowAnotherWithoutGap_KnownLimit() public {
+        uint256 start = block.timestamp;
+        vm.startPrank(admin);
+        manager.pause();
+        vm.warp(start + 6 days);
+        manager.unpause();
+        manager.pause(); // same block
+        assertEq(manager.pausedUntil(), start + 13 days);
+        vm.warp(start + 13 days);
+        assertFalse(manager.paused());
+        manager.pause(); // the moment it ended
+        vm.stopPrank();
+        assertEq(manager.pausedUntil(), start + 20 days);
+        assertTrue(manager.paused());
     }
 
     // ------------------------------------------------------------------ free balance

@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, NumField, TxPanel, ago, fmtDate, fmtTok, hfAfter, parseAmount, plain, priceAtHf } from '@/components/hedgora-ui';
-import { ConfirmDialog, Drawer, EmptyState, HfValue, Kv, Modal, Pair, PolicyBadge } from '@/components/ui';
+import { ConfirmDialog, Drawer, EmptyState, HfValue, Kv, Modal, Notice, Pair, PolicyBadge } from '@/components/ui';
 import { IPause, IPlay, IPlus, IShield, ITrash } from '@/components/icons';
 import { protectionManagerAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
@@ -14,6 +14,7 @@ import { SKIP_TEXT, WAD, type PolicyLive, type PositionLive } from '@/lib/hedgor
 import { usePortfolio } from '@/lib/portfolio';
 import { fmtAmt, fmtHf } from '@/lib/risk';
 import { DEFAULT_TIP_BPS, defaultTipMax, measuredCostShort, tipGasWarning, tipMaxError } from '@/lib/tip';
+import { FUNDS_ALMOST_EMPTY, MIN_MAX_PER_EXECUTION_DISPLAY, fundsAlmostEmpty, maxPerExecutionError, minMaxPerExecution } from '@/lib/presets';
 
 const MAX_TARGET = 10n * WAD;
 const MAX_TIP_BPS = 50; // ProtectionManager.MAX_TIP_BPS
@@ -30,7 +31,7 @@ export default function ProtectionPage() {
   const eligible = data?.positions.filter((p) => p.debt > 0n && p.livePolicyId === 0n) ?? [];
   const canCreate = source === 'live' && net.deployed && !!data && !data.paused && eligible.length > 0;
   const why = !net.deployed ? `Requires a deployed Protection Manager on ${net.label}` : source !== 'live' ? 'Connect a wallet on this network first'
-    : !data ? 'Reading on-chain state…' : data.paused ? 'New policies are paused by the admin (for at most 7 days); execution and withdrawals still work' : 'Every position with debt already has a policy, or there is no debt to protect';
+    : !data ? 'Reading on-chain state…' : data.paused ? 'New policies are paused by the admin. Each pause lasts at most 7 days; the admin can pause again. A pause only blocks new exposure; protection, revokes and withdrawals keep working.' : 'Every position with debt already has a policy, or there is no debt to protect';
   return (
     <div className="page-container">
       <PageHeader title="Protection" sub="Create and manage bounded auto-repay policies. Every limit is enforced on-chain."
@@ -89,7 +90,7 @@ function PoliciesLive({ create, setCreate }: { create: string | null; setCreate:
   );
 }
 
-const PAUSED_REASON = 'The admin pause blocks new exposure (new policies, added funds, resumes) for at most 7 days. Execution, releases, revokes and withdrawals still work.';
+const PAUSED_REASON = 'The admin has paused new exposure (new policies, added funds, resumes). Each pause lasts at most 7 days; the admin can pause again. A pause only blocks new exposure; protection, revokes and withdrawals keep working.';
 
 function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => void }) {
   const { net } = useApp();
@@ -130,7 +131,14 @@ function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => void }) {
           ? <>Would repay <strong>{t(q.amount)}</strong> now{q.tip > 0n ? <> + {t(q.tip)} executor tip</> : null}{pos ? <> · HF → <HfValue hf={hfAfter(pos, -q.amount)} /></> : null}</>
           : SKIP_TEXT[q.skip]}</span>
       </div>
-      {pol.allocation === 0n && <p className="tiny t-warning" style={{ margin: 0 }}>No allocation: there is nothing to repay with. Add an allocation from your free {stable} reserve.</p>}
+      {fundsAlmostEmpty(pol.allocation, d) && (
+        <Notice tone="warning" role="status" title={FUNDS_ALMOST_EMPTY}>
+          <div className="row-wrap" style={{ justifyContent: 'space-between', gap: 10 }}>
+            <span>{t(pol.allocation)} left, under {MIN_MAX_PER_EXECUTION_DISPLAY} {stable}: the next repayment would be small or impossible.</span>
+            <button className="btn btn-primary btn-sm" disabled={busy || data!.paused || readOnly} title={readOnly ? READ_ONLY_REASON : data!.paused ? PAUSED_REASON : undefined} onClick={() => setAlloc('add')}>Top up</button>
+          </div>
+        </Notice>
+      )}
       <div className="row-wrap">
         {q?.skip === 'None' && !pol.params.keeperOnly && (
           <button className="btn btn-primary btn-sm" disabled={busy || readOnly}
@@ -194,7 +202,10 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
   const sign = STABLE_SIGN[stable];
   const free = data!.reserves[stable].free;
   const now = data!.blockTime;
-  const half = pos.debt / 2n > 0n ? pos.debt / 2n : pos.debt;
+  const floor = minMaxPerExecution(d);
+  const halfDebt = pos.debt / 2n > 0n ? pos.debt / 2n : pos.debt;
+  // Default limit: half the debt, never under the 2.00 floor (lib/presets.ts).
+  const half = halfDebt < floor ? floor : halfDebt;
   const [f, setF] = useState(() => existing ? {
     // Exact values, never rounded for display: an edit must not silently change a limit.
     trigger: plain(existing.params.trigger, 18), target: plain(existing.params.target, 18),
@@ -221,7 +232,8 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
   if (trigger === null || trigger <= WAD) e.trigger = 'Must be above 1.00';
   if (target === null || (trigger !== null && target <= trigger)) e.target = 'Must be above the trigger';
   else if (target > MAX_TARGET) e.target = 'At most 10.00';
-  if (maxPer === null || maxPer === 0n) e.maxPer = 'Enter an amount above zero';
+  const maxPerErr = maxPerExecutionError(maxPer, d);
+  if (maxPerErr) e.maxPer = maxPerErr;
   if (daily === null || (maxPer !== null && daily < maxPer)) e.daily = 'At least the max per repayment';
   if (cooldown === null || cooldown > 60 * 24 * 30) e.cooldown = 'Whole minutes, up to 30 days';
   if (days === null || days < 1 || days > 3650) e.days = 'Between 1 and 3650 days';
@@ -262,7 +274,7 @@ function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; existing?
         <div className="grid-2" style={{ gap: 12 }}>
           <NumField label="Trigger HF" value={f.trigger} onChange={set('trigger')} error={e.trigger} hint={trigPrice ? `Reached at ${sign}${fmtAmt(trigPrice, 0)}` : 'Repay when HF falls to this'} />
           <NumField label="Target HF" value={f.target} onChange={set('target')} error={e.target} hint="Repay up to this HF" />
-          <NumField label="Max per repayment" value={f.maxPer} onChange={set('maxPer')} suffix={stable} error={e.maxPer} />
+          <NumField label="Max per repayment" value={f.maxPer} onChange={set('maxPer')} suffix={stable} error={e.maxPer} hint={`At least ${MIN_MAX_PER_EXECUTION_DISPLAY}`} />
           <NumField label="Daily limit (UTC day)" value={f.daily} onChange={set('daily')} suffix={stable} error={e.daily} />
           <NumField label="Cooldown" value={f.cooldown} onChange={set('cooldown')} suffix="min" error={e.cooldown} hint="Minimum gap between repayments" />
           <NumField label="Expires in" value={f.days} onChange={set('days')} suffix="days" error={e.days} />

@@ -34,8 +34,9 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///           pausePolicy / revokePolicy at once if they disagree. The adapters passed to the constructor are
 ///           enabled at deployment, before any policy can exist.
 ///           pause() blocks only what adds exposure (createPolicy*, topUpPolicy*, resumePolicy,
-///           increaseAllocation) and ends by itself after PAUSE_DURATION. It never blocks executeProtection,
-///           revokePolicy, decreaseAllocation or a withdrawal from the vault.
+///           increaseAllocation). Each pause lasts at most PAUSE_DURATION (7 days); the admin can pause again,
+///           at once after unpause() or when the previous pause ends, so pauses can follow one another.
+///           It never blocks executeProtection, revokePolicy, decreaseAllocation or a withdrawal from the vault.
 ///
 /// Repayment amount (all in the debt token, WAD maths for ratios):
 ///   hf      = collateralValue * lt / debt
@@ -61,7 +62,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     uint256 public constant ADMIN_DELAY = 24 hours;
     /// @notice A queued change not executed within this window after it is ready expires (queue it again).
     uint256 public constant ADMIN_GRACE = 14 days;
-    /// @notice An admin pause ends by itself after this long.
+    /// @notice Each admin pause ends by itself after this long. The admin can pause again afterwards.
     uint256 public constant PAUSE_DURATION = 7 days;
 
     enum Status {
@@ -297,8 +298,9 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         if (!isAdapter[msg.sender]) revert UnexpectedEther();
     }
 
-    /// @notice Stops new exposure (createPolicy, resumePolicy, increaseAllocation) for PAUSE_DURATION at most.
-    ///         Cannot be extended while in force; protection, revokes, decreases and withdrawals keep working.
+    /// @notice Stops new exposure (createPolicy*, topUpPolicy*, resumePolicy, increaseAllocation) for PAUSE_DURATION
+    ///         at most. Cannot be extended while in force, but the admin can pause again after unpause() or once it
+    ///         has ended. Protection, revokes, decreases and withdrawals keep working.
     function pause() external onlyOwner {
         if (paused()) revert EnforcedPause();
         pausedUntil = uint64(block.timestamp + PAUSE_DURATION);

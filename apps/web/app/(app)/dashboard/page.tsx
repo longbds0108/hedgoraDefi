@@ -7,7 +7,8 @@ import { SourceGate } from '@/components/source-gate';
 import { ActivityTable } from '@/components/activity-table';
 import { GetStarted } from '@/components/get-started';
 import { BlockStamp, LiveData, TxPanel, fmtDate, fmtTok } from '@/components/hedgora-ui';
-import { EmptyState, HfValue, Metric, Pair, PolicyBadge, RiskBadge } from '@/components/ui';
+import { EmptyState, HfValue, Metric, Notice, Pair, PolicyBadge, RiskBadge } from '@/components/ui';
+import { FUNDS_ALMOST_EMPTY, MIN_MAX_PER_EXECUTION_DISPLAY, fundsAlmostEmpty } from '@/lib/presets';
 import { IGauge, IList, IPlus, IWallet } from '@/components/icons';
 import { useApp } from '@/lib/app-state';
 import { READ_ONLY_REASON, STABLES } from '@/lib/chain';
@@ -79,11 +80,23 @@ function DashboardLive() {
   const active = d.policies.filter((p) => p.status === 'active' && !p.expired);
   const lastExec = activity?.items.find((i) => i.kind === 'ProtectionExecuted');
   const ready2 = active.filter((p) => p.quote?.skip === 'None').length;
+  const lowFunds = d.policies.filter((p) => p.status !== 'revoked' && fundsAlmostEmpty(p.allocation, net.tokens[p.stable ?? 'USDC'].decimals));
 
   return (
     <div className="stack">
       <TxPanel />
       <GetStarted />
+      {lowFunds.map((p) => {
+        const sym = p.stable ?? 'USDC';
+        return (
+          <Notice key={p.id.toString()} tone="warning" role="status" title={FUNDS_ALMOST_EMPTY}>
+            <div className="row-wrap" style={{ justifyContent: 'space-between', gap: 10 }}>
+              <span>Policy #{p.id.toString()} has {fmtTok(p.allocation, net.tokens[sym].decimals, 2)} {sym} left, under {MIN_MAX_PER_EXECUTION_DISPLAY} {sym}: the next repayment would be small or impossible.</span>
+              <Link className="btn btn-primary btn-sm" href="/protection">Top up</Link>
+            </div>
+          </Notice>
+        );
+      })}
       <div className="metric-grid">
         {STABLES.map((s) => {
           const r = d.reserves[s];

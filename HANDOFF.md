@@ -170,7 +170,7 @@ Kết quả QA lúc `c392eaf`: forge 178 pass / 0 fail / 4 skip (skip = fork tes
 ### 0.4 Lệnh QA
 
 ```bash
-cd contracts && forge build && forge test                    # 178 pass / 4 skip lúc c392eaf
+cd contracts && forge build && FOUNDRY_FUZZ_RUNS=1000 script/test-summary.sh all   # in số pass/fail/skip của forge, web, keeper; lấy số cho docs từ đây, không gõ tay (216/0/4 lúc đợt A)
 cd contracts && FORK_TESTS=true forge test --match-path "test/fork/*"   # 12/12, dùng RPC public
 cd keeper && npm test                                       # anvil e2e, phải in "all keeper checks passed"
 cd keeper && npm run bench:test                             # "summary checks passed"

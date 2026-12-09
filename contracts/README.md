@@ -15,7 +15,7 @@ Source code of all 14 v3 contracts (core, mock collateral, two mock feeds, four 
 | Contract | Role |
 |---|---|
 | `ReserveVault` | Per-owner, per-token (USDC, EURC) reserve: free + per-policy allocation. No admin path to funds. |
-| `ProtectionManager` | Policy lifecycle and limits. **Anyone** may call `executeProtection(id, expectedVersion)` (or `executeProtectionWithPrice(id, expectedVersion, update)` to push a signed oracle update first) unless the policy set `keeperOnly`; the contract computes the amount and the optional tip. Owners can fund a policy from their wallet in one transaction (`createPolicyWithDeposit`, `topUpPolicy`, with permit variants) and preview terms with `previewPolicy`. Adapter and oracle-window changes wait 24 hours; the admin pause blocks only new exposure and ends after 7 days. |
+| `ProtectionManager` | Policy lifecycle and limits. **Anyone** may call `executeProtection(id, expectedVersion)` (or `executeProtectionWithPrice(id, expectedVersion, update)` to push a signed oracle update first) unless the policy set `keeperOnly`; the contract computes the amount and the optional tip. Owners can fund a policy from their wallet in one transaction (`createPolicyWithDeposit`, `topUpPolicy`, with permit variants) and preview terms with `previewPolicy`. Adapter and oracle-window changes wait 24 hours; the admin pause blocks only new exposure. Each pause lasts at most 7 days; the admin can pause again. |
 | `RepayExecutor` | Atomic repayment through an adapter, verified on the market (debt must fall by the amount, up to 2 base units of protocol rounding). Holds no funds. |
 | `ILendingAdapter` | One adapter per lending market. Enabled at deployment, or later by the admin with `queueSetAdapter` then `executeSetAdapter` 24 hours later. |
 | `adapters/MorphoBlueAdapter` | Morpho Blue market (accrued debt, oracle at 1e36, LLTV). Unit- and fork-tested. **Not deployed**: Morpho Blue is not on Arc Testnet. |
@@ -32,7 +32,7 @@ asset (no FX).
 ```bash
 npm install          # OpenZeppelin + forge-std (no git submodules)
 forge build
-forge test           # 213 passed, 4 skipped (fork tests)
+forge test           # 216 passed, 4 skipped (fork tests); script/test-summary.sh [all] prints the counts
 FORK_TESTS=true forge test --match-path 'test/fork/*'   # needs network access to public RPCs
 ```
 

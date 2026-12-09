@@ -182,7 +182,7 @@ const manifest = {
   execution: 'permissionless by default; per-policy keeperOnly opt-in; optional executor tip (<= 50 bps, tipMax), paid from the policy allocation after the repayment is verified',
   keeper: keeper ? { address: keeper, allowlisted: true, mockFeedOwner: false } : null,
   feedOwner: { address: feedOwner, note: 'owns the two mock price feeds (moves the test price); not the keeper', verified: `owner() read on both feeds on ${checkedAt}`, feeds: feedOwners },
-  contract: 'v3: 24 h timelock on adapters and the oracle window, pause of new exposure for at most 7 days, MIN_TIP 0.01, executeProtection(id, expectedVersion), createPolicyWithDeposit / topUpPolicy (+ permit), previewPolicy',
+  contract: 'v3: 24 h timelock on adapters and the oracle window, pause of new exposure (each at most 7 days, renewable), MIN_TIP 0.01, executeProtection(id, expectedVersion), createPolicyWithDeposit / topUpPolicy (+ permit), previewPolicy',
   core: { ProtectionManager: manager.address, ReserveVault: vault.address, RepayExecutor: executor.address },
   tokens: { USDC: { address: USDC, decimals: 6 }, EURC: { address: EURC, decimals: 6 }, cirBTC: { address: CIRBTC, decimals: 8, source: 'Circle testnet cirBTC, docs.arc.io contract-addresses' } },
   testnetMocks: {

@@ -102,4 +102,44 @@ contract ExpectedVersionTest is BaseTest {
             manager.executeProtection(id, expected);
         }
     }
+
+    /// KNOWN LIMIT (docs/THREAT_MODEL.md T18, docs/NEXT_CONTRACT_VERSION.md): decreaseAllocation does not bump the
+    /// version, so an owner can empty the allocation after an executor's quote. The executor's call still passes the
+    /// version check and reverts NotExecutable(NothingToRepay): it loses its gas, nothing moves. When the next
+    /// contract version bumps the version here (or adds expectedAllocation), this test must change with it.
+    function test_DecreaseAllocation_DoesNotBumpVersion_KnownLimit() public {
+        uint32 seen = manager.policy(id).version;
+        ProtectionManager.Quote memory q = manager.quote(id);
+        assertEq(q.amount, 1_000 * USD, "the executor quoted a repayment");
+
+        uint256 all = vault.allocation(id);
+        vm.prank(alice);
+        manager.decreaseAllocation(id, all);
+        assertEq(manager.policy(id).version, seen, "known limit: the version did not move");
+
+        uint256 debtBefore = marketUsd.debtOf(alice);
+        uint256 carolBefore = usdc.balanceOf(carol);
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.NothingToRepay));
+        manager.executeProtection(id, seen);
+        assertEq(marketUsd.debtOf(alice), debtBefore, "nothing repaid");
+        assertEq(usdc.balanceOf(carol), carolBefore, "no tip");
+    }
+
+    /// Same limit, partial: a smaller allocation is not a version change, so the executor's call runs with a smaller
+    /// repayment than it quoted. Every cap still holds; only the executor's expectation is off.
+    function test_PartialDecreaseAllocation_ShrinksTheRepaymentAtTheSameVersion_KnownLimit() public {
+        uint32 seen = manager.policy(id).version;
+        assertEq(manager.quote(id).amount, 1_000 * USD);
+
+        uint256 all = vault.allocation(id);
+        vm.prank(alice);
+        manager.decreaseAllocation(id, all - 300 * USD);
+
+        vm.prank(carol);
+        uint256 repaid = manager.executeProtection(id, seen);
+        assertLt(repaid, 1_000 * USD, "repayment smaller than the quote");
+        assertEq(repaid, 300 * USD, "it took what was left (these test params offer no tip)");
+        assertLe(repaid + usdc.balanceOf(carol), 300 * USD, "repayment + tip within the allocation left");
+    }
 }

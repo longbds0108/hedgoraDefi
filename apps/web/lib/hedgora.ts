@@ -371,7 +371,7 @@ const ERROR_TEXT: Record<string, (args: readonly unknown[]) => string> = {
   InvalidParams: (a) => `Invalid policy parameter: ${String(a[0])}.`,
   NotExecutable: (a) => `Not executable: ${SKIP_TEXT[SKIP[Number(a[0])]] ?? 'skipped'}.`,
   NotKeeper: () => 'This policy is keeper-only: only allowlisted keepers may execute it.',
-  EnforcedPause: () => 'The admin pause blocks new exposure (new policies, added funds, resumes) for at most 7 days. Execution, releases, revokes and withdrawals still work.',
+  EnforcedPause: () => 'The admin has paused new exposure (new policies, added funds, resumes). Each pause lasts at most 7 days; the admin can pause again. A pause only blocks new exposure; protection, revokes and withdrawals keep working.',
   ExpectedPause: () => 'Hedgora is not paused.',
   VersionChanged: (a) => `The policy changed since it was read (version ${String(a[0])} → ${String(a[1])}). Nothing was executed; the page re-reads the new terms.`,
   ExecutorNotBound: () => 'The protection manager has no repay executor yet.',
