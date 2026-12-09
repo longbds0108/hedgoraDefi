@@ -2,10 +2,181 @@
 
 Tài liệu này dành cho người hoặc AI agent làm tiếp dự án. Đọc hết trước khi sửa code.
 
-Trạng thái lúc bàn giao (2026-12-04):
+Cập nhật lần cuối: 2026-12-09 (commit `c392eaf`, đã push). **Đọc mục 0 trước**: đó là việc đang làm dở. Các mục 1–11 là bối cảnh; chỗ nào mâu thuẫn với mục 0 thì mục 0 đúng.
 - Repo: https://github.com/longbds0108/hedgoraDefi, nhánh `main` (xem `git log` để biết commit mới nhất).
 - Dev server: `npm run dev` trong `apps/web`, chạy ở http://localhost:3000.
 - Đặc tả gốc: [ArcShield_Master_Blueprint.md](ArcShield_Master_Blueprint.md), viết dưới tên cũ ArcShield; tên sản phẩm hiện tại là **Hedgora**.
+
+---
+
+## 0. Việc đang làm (2026-12-09): kế hoạch "FIX 1–8" + "UX-1..7"
+
+Chủ dự án gửi hai prompt (một giám khảo kỹ thuật chấm 68 điểm; mục tiêu: lên top 3): "FIX 1–8" và phần bổ sung "ĐƠN GIẢN HÓA TRẢI NGHIỆM NGƯỜI DÙNG (UX)". Nội dung đầy đủ đã chép lại ở các mục 0.3–0.5 dưới đây, vì prompt gốc chỉ nằm trong lịch sử chat.
+
+### 0.1 Thứ tự (đã chốt với chủ dự án)
+
+FIX 1 → 2 → 4 → 5 → 6 → 7 → UX-1 (phần contract, nằm trong bản v3) → **hỏi chủ dự án chữ "deploy"** → FIX 8 (deploy v3 + đồng bộ) → FIX 3 (proof + bench trên v3) → UX-2..7 (frontend trên địa chỉ v3).
+
+| Việc | Trạng thái | Commit |
+|---|---|---|
+| FIX 1: lãi + thanh lý trên market mock (MockLendingMarket v3), UI Liquidate | xong, đã push | `ed40cd4` (Markets: `c81c7c6`) |
+| FIX 2: Morpho adapter đọc freshness từ các feed của chính oracle | xong, đã push | `03dc837` |
+| FIX 4: timelock 24 h cho adapter + maxOracleAge, pause chỉ chặn exposure mới và tự hết sau 7 ngày, `docs/ADMIN_AND_TRUST.md`, `contracts/script/safe-handover.mjs` | xong, đã push | `588ed8c` |
+| FIX 5: `MIN_TIP` 0.01 làm sàn tip, form web mặc định 0.1 % / cap 1.00 | xong, đã push (proof receipt còn nợ, làm ở FIX 3) | `5eeccf4` |
+| FIX 6: `executeProtection(id, expectedVersion)`, keeper + bench nhận v2/v3 | xong, đã push (nút UI chuyển ở FIX 8) | `c392eaf` |
+| FIX 7: Slither, coverage, CI fork-test, THREAT_MODEL | **chưa làm, làm tiếp từ đây** | |
+| UX-1: createPolicyWithDeposit, topUpPolicy, depositAndAllocate, previewPolicy | chưa làm | |
+| FIX 8, FIX 3, UX-2..7 | chưa làm | |
+
+Kết quả QA lúc `c392eaf`: forge 178 pass / 0 fail / 4 skip (skip = fork test), fork 12/12 (`FORK_TESTS=true`), keeper e2e đạt hết (gồm kịch bản 17/17b của FIX 6), bench test đạt, web 53/53, typecheck sạch.
+
+**Lưu ý quan trọng:** contract **v2 vẫn đang chạy thật** trên Arc Testnet (manager `0x856577feD956Add245664498053CAE2E607CAB7D`). Code nguồn trong repo đã là v3 (chưa deploy). Vì vậy:
+- `apps/web/lib/abi.ts` vẫn là ABI v2. **Không chạy `contracts/script/gen-abi.mjs` trước FIX 8**, nếu không app gọi sai hàm trên v2.
+- Keeper và `bench/independent-executor.mjs` tự nhận v3 bằng cách gọi `ADMIN_DELAY()` (v2 không có hàm này) rồi chọn chữ ký `executeProtection` tương ứng. Dry-run trên v2 thật đã cho kết quả `executeInterface: v2`.
+- Mỗi lần push lên `main` thì Vercel và keeper trên Railway tự deploy lại.
+
+### 0.2 Thoả thuận với chủ dự án (bắt buộc)
+
+- Trả lời chủ dự án bằng tiếng Việt. Code, comment, text UI, docs repo và commit message viết bằng tiếng Anh. Commit kết thúc bằng `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (nếu agent là Claude).
+- Commit riêng từng fix ở local. **Chỉ push khi chủ dự án nói "push github".** Không commit `contracts/broadcast/**/dry-run/` hay `run-latest.recovery.lock`.
+- Sau mỗi fix: chạy QA, commit, báo 3–5 dòng tiếng Việt. Việc có UI thì kèm ảnh desktop 1440×900 và mobile 390×844.
+- Không bịa số liệu: tx hash, độ trễ, số lần chạy đều phải lấy từ receipt hoặc `bench/summary.mjs`. Không có demo mode hay dữ liệu mẫu. Không viết câu kiểu "testnet / no real money / demo" (chủ dự án biết rồi); chỉ giữ nhãn "unaudited", nhãn minh hoạ và nhãn mô tả hành vi mock.
+- Arc Mainnet chỉ được đọc, không bao giờ gửi giao dịch. Mọi ví mới chỉ dùng trên Arc Testnet.
+- Mọi thay đổi contract phải có test. Không xoá hay nới test cũ; test phải đổi theo spec mới thì viết lại để kiểm quy tắc mới và báo rõ.
+- Địa chỉ contract mới phải được xác minh bằng `eth_getCode`/`eth_call`, ghi ngày xác minh trong comment.
+- **Khoá bí mật:** chỉ đọc từ biến môi trường hoặc `.env` không track. Không in ra log hay chat, không ghi vào file, không commit. Thiếu khoá thì dừng lại và hỏi.
+  - `contracts/.env`: `DEPLOYER_PRIVATE_KEY` (ví 0x6908…446B, owner testnet theo quyết định). Lúc ghi tài liệu này file chưa tồn tại; chủ dự án sẽ tạo.
+  - `keeper/.env` (mode 600): `FEED_OWNER_PRIVATE_KEY` (ví do chủ dự án tạo; địa chỉ lấy từ khoá, không in khoá), `BENCH_EXECUTOR_PRIVATE_KEY`, `PROOF_PROTECTED_PRIVATE_KEY`, `PROOF_UNPROTECTED_PRIVATE_KEY`. Cả `contracts/.env` và `keeper/.env` đều đã có trong gitignore (`contracts/.gitignore:5`, `.gitignore:6`).
+- Ví (địa chỉ công khai, chỉ dùng trên Arc Testnet):
+  - BENCH_EXECUTOR `0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9`: cần ~8 USDC và ~5 EURC.
+  - PROOF_PROTECTED `0x42614A8782C36D94125d995f14BD12260e6E31D4`: cần ~0.0004 cirBTC và ~2 USDC.
+  - PROOF_UNPROTECTED `0x098Ca371DB842c725DE34a184BFF9aac743Ca9b1`: cần ~0.0004 cirBTC và ~1 USDC.
+  - FEED_OWNER: ~1 USDC gas.
+  - Deployer 0x6908…446B: ~60 USDC và ~50 EURC (thanh khoản cho market v3 + gas).
+  - Đây là số ước tính, gửi cho chủ dự án ngày 2026-12-09. Số chốt tính lại ở FIX 3.
+  - Không dùng ví demo `0xd3cC…Eab7` cho proof. Keeper `0xeB54…0089` vẫn là executor và **không** được làm owner của feed v3.
+- **Railway:** chủ dự án tự thao tác trên dashboard; agent **không chạy lệnh `railway`**. Trước mỗi phase, gửi checklist: dừng hay chạy service nào, biến nào đổi sang giá trị gì (ghi tên biến, không ghi khoá), và lúc nào làm. Chờ chủ dự án trả lời "xong" rồi mới chạy phase đó. Sau bench, gửi checklist khôi phục cấu hình chạy thường trên v3.
+- GitHub secrets `ARC_MAINNET_RPC_URL` và `ETH_RPC_URL` do chủ dự án tự thêm.
+- **Trước khi deploy:**
+  1. Xác nhận lại hai file `.env` có trong gitignore.
+  2. Gửi số test forge (pass/fail/skip) và danh sách contract sẽ deploy.
+  3. **Chờ chủ dự án nói đúng chữ "deploy".**
+
+### 0.3 Spec các việc còn lại
+
+**FIX 7 (static analysis, coverage, CI)**
+- Thêm job Slither vào `.github/workflows/ci.yml`, quét `contracts/src`, bỏ qua mocks và test. Cài Slither trong virtualenv riêng (không cài global) và ghi phiên bản vào `docs/STATIC_ANALYSIS.md`.
+- Mọi finding từ mức Medium trở lên phải giải thích hoặc sửa. Không tắt detector nếu không có lý do ghi rõ.
+- Bảng `forge coverage` trong README cho ProtectionManager, RepayExecutor, ReserveVault và MorphoBlueAdapter. Mục tiêu ≥ 95 % line và branch cho 3 contract lõi; thiếu thì viết thêm test.
+- Job fork-test chỉ chạy bằng `workflow_dispatch`, dùng secrets `ARC_MAINNET_RPC_URL` và `ETH_RPC_URL`, với `FORK_TESTS=true`. Thiếu secret thì job dừng với thông báo rõ ràng, không fail mập mờ.
+- Viết `docs/THREAT_MODEL.md`.
+- Gợi ý: `forge build` hiện in nhiều cảnh báo lint (forge lint). Có thể đưa vào STATIC_ANALYSIS.md, giải thích những cái có liên quan.
+
+**UX-1 (contract, phải nằm trong v3, làm trước khi hỏi "deploy")**
+- `ReserveVault.depositAndAllocate(owner, token, policyId, amount)`, chỉ manager gọi được. Hàm này:
+  - kéo tiền bằng `safeTransferFrom` từ `owner`;
+  - ghi có đúng số thực nhận (so balance trước và sau);
+  - kiểm tra `supportedToken` và `amount > 0`;
+  - emit `Deposited` và `Allocated`.
+- `ProtectionManager`:
+  - `createPolicyWithDeposit(Params, depositAmount)` trả về `id`;
+  - `topUpPolicy(id, amount)`;
+  - người dùng approve cho ReserveVault (ghi rõ trong NatSpec);
+  - pause có chặn hai hàm này (giống createPolicy và increaseAllocation);
+  - giữ nguyên các hàm cũ.
+- Permit (EIP-2612): chỉ làm nếu `eth_call` xác minh được permit trên USDC `0x3600…` và EURC của Arc testnet. Nếu không thì ghi kết quả vào `docs/SOURCES.md` và bỏ qua.
+- View `previewPolicy` (hoặc một contract Lens riêng nếu ProtectionManager quá lớn; hiện ~14.2 KB / 24 KB). Dùng cùng công thức với `_quote`, trả về:
+  - HF hiện tại;
+  - giá collateral tại trigger;
+  - giá thanh lý hiện tại;
+  - giá thanh lý sau khi trả nợ về target;
+  - số tiền dự kiến trả tại trigger.
+- Test:
+  - đường mới cho cùng kết quả với deposit → createPolicy;
+  - thiếu approve thì revert;
+  - token fee-on-transfer chỉ được ghi có số thực nhận;
+  - `depositAndAllocate` chỉ manager gọi được;
+  - fuzz: free + allocated luôn bằng balance của vault;
+  - nếu có permit: chữ ký sai, hết hạn hoặc dùng lại đều revert.
+- Cập nhật ADMIN_AND_TRUST.md và THREAT_MODEL.md.
+
+**FIX 8 (deploy v3 và đồng bộ; chỉ sau khi chủ dự án nói "deploy")**
+- Deploy bằng `contracts/script/deploy-testnet.mjs`. Script này đã truyền adapter vào constructor và đặt lãi mock 10 %.
+  - **Phải sửa trước khi deploy:** chuyển ownership feed sang địa chỉ FEED_OWNER thay vì keeper. Cả `Deploy.s.sol` và `deploy-testnet.mjs` hiện vẫn chuyển cho keeper.
+- `PriceRefund.t.sol` phải pass. Verify toàn bộ contract trên Blockscout (explorer.testnet.arc.io).
+- Lưu manifest cũ thành `contracts/deployments/arc-testnet-v2.json`. Cập nhật:
+  - `arc-testnet.json`;
+  - `apps/web/lib/chain.ts`;
+  - ABI (`node contracts/script/gen-abi.mjs`);
+  - keeper;
+  - README, JUDGE.md, `docs/IMPLEMENTATION_STATUS.md`, `docs/TESTNET_EVIDENCE.md`.
+- Sau deploy: gọi `eth_call owner()` trên từng feed để xác nhận owner là FEED_OWNER, rồi ghi vào docs.
+- Việc web đã hoãn tới FIX 8 (cần ABI v3):
+  - "Execute now" gọi `executeProtection(id, pol.version)` và không còn bị `paused()` chặn;
+  - "Add funds" bị chặn khi đang pause;
+  - sửa text thẻ admin trong `components/landing-app.tsx` và `ERROR_TEXT.EnforcedPause` trong `lib/hedgora.ts` cho đúng timelock và pause 7 ngày;
+  - thêm error mới (`VersionChanged`, `AlreadyQueued`…) vào ERROR_TEXT;
+  - mọi chỗ docs còn ghi `executeProtection(id)` phải sửa.
+- `/markets`:
+  - tab đầu "Hedgora test markets (Arc Testnet)", đọc `TESTNET_MOCKS` on-chain: cặp tài sản, LT, tổng nợ, lãi suất, giá, tuổi giá;
+  - tab Morpho ghi "Arc Mainnet · read-only";
+  - tab Aave ghi "Ethereum mainnet · read-only · not on Arc";
+  - header không được ghi tên mạng khác với dữ liệu đang hiển thị.
+- Tạo `apps/web/lib/integration-status.ts` làm nguồn sự thật duy nhất cho landing, /docs, /markets, README và JUDGE.
+
+**FIX 3 (tách quyền feed, proof, bench; trên v3)**
+- Tách phần refresh feed ra `keeper/feed-refresher.mjs`, chạy bằng khoá FEED_OWNER. Keeper chính không còn gọi `setPrice`. Cập nhật `keeper/README.md` và gửi chủ dự án danh sách thay đổi biến Railway.
+- Proof: một vị thế có bảo vệ và một vị thế không (hai ví khác nhau); FEED_OWNER hạ giá. Ghi lại cho cả USDC và EURC:
+  - tx hạ giá, tx ProtectionExecuted, tx Liquidated;
+  - HF trước và sau;
+  - khoảng cách block.
+- Bench:
+  - ≥ 12 lần chạy có keeper (6 USDC, 6 EURC, ≥ 2 lần bị cap chặn);
+  - 5 lần permissionless khi keeper đã dừng, với `BENCH_KEEPER_STOPPED_CONFIRMED=yes`;
+  - số liệu lấy từ `summary.mjs`; sửa mọi câu "40-run".
+- JUDGE.md: dòng đầu là bảng "60-second proof" có link explorer, kèm p50/p95 thật. Thêm proof của FIX 5: một lần execute permissionless có tip ≥ gas của chính tx đó, kèm tỷ lệ.
+
+**UX-2..7 (frontend trên v3)**
+- `/protect` một màn hình duy nhất:
+  - 3 preset: Safe 1.50/1.80, Balanced 1.30/1.60 (mặc định), Minimal 1.15/1.40;
+  - mọi thứ thể hiện theo giá;
+  - một ô nhập số tiền;
+  - phần Advanced thu gọn;
+  - giá trị mặc định trong `lib/presets.ts`, có test;
+  - công thức BigInt HF↔giá phải khớp `previewPolicy` trên ≥ 3 vị thế testnet thật, cả USDC lẫn EURC.
+- Home: các thẻ trạng thái.
+- Navigation: 4 mục (Home, Protect, Activity, More), bottom bar trên mobile. Route cũ phải redirect, không route nào được 404.
+- Onboarding testnet 3 bước, dùng EIP-5792 nếu có.
+- Text UI bằng ngôn ngữ thường; mọi Skip và revert đều có giải thích.
+- Đếm số chữ ký ví thật: mục tiêu ≤ 2 cho một khoản vay đã có.
+- Playwright ở 1440×900 và 390×844. Viết `docs/USABILITY_TEST.md`.
+
+### 0.4 Lệnh QA
+
+```bash
+cd contracts && forge build && forge test                    # 178 pass / 4 skip lúc c392eaf
+cd contracts && FORK_TESTS=true forge test --match-path "test/fork/*"   # 12/12, dùng RPC public
+cd keeper && npm test                                       # anvil e2e, phải in "all keeper checks passed"
+cd keeper && npm run bench:test                             # "summary checks passed"
+cd apps/web && npm test && npx tsc --noEmit --incremental false -p .
+```
+
+Kiểm tra UI: Playwright (`playwright-core` + Chrome) với ví EIP-6963 giả, đọc chain thật, chặn mọi lệnh gửi giao dịch.
+- Nên build vào một bản copy tạm của `apps/web` rồi `next start` ở cổng khác (ví dụ 3400), để không đè `.next` của server đang chạy.
+- Script harness cũ nằm trong scratchpad tạm của phiên trước, có thể đã mất.
+
+### 0.5 Bẫy gặp trong đợt này
+
+1. **Foundry:** `vm.prank` và `vm.expectRevert` áp dụng cho lời gọi kế tiếp, kể cả lời gọi view. Muốn truyền version thì đọc `uint32 ver = manager.policy(id).version;` **trước** `vm.prank`/`vm.expectRevert`, không đặt bên trong tham số.
+2. **Test thay đổi adapter:** dùng `AdminOps.setAdapter(manager, admin, a, allowed)` trong `contracts/test/helpers/AdminOps.sol` (queue, warp 24 h, execute, rồi warp về thời điểm cũ). Bản thân timelock được test trong `AdminTimelock.t.sol`.
+3. **ProtectionManager constructor** có thêm tham số thứ 4 là `address[] adapters`. Adapter không phụ thuộc manager, nên deploy adapter trước.
+4. **Keeper:** khi anvil hoặc Arc ước tính gas trên state pending, revert `VersionChanged` chỉ hiện dạng "custom error 0xe13bf513". `revertOf` trong keeper đã khớp selector trong text lỗi.
+5. **RPC public của Arc:** khoảng 20 `eth_call`/s. Gom đọc vào Multicall3; với `eth_getLogs` thì truyền mảng địa chỉ trong một request. Explorer Blockscout cũng trả 429.
+6. **`forge fmt`:** CI không chạy fmt. Chỉ format file mình sửa, tránh diff lan sang file khác.
+
+### 0.6 Bộ nhớ của Claude Code
+
+Claude Code trên máy chủ dự án lưu ghi chú tại `~/.claude/projects/-Users-lelong-Downloads-Hedgoladefi/memory/` (`judge-fix-plan.md`, `keeper-wallet-decision.md`, `arc-rpc-read-limit.md`, …). Nội dung quan trọng đã chép vào mục 0 này. Agent khác chỉ cần đọc HANDOFF.md.
 
 ---
 
@@ -22,10 +193,7 @@ Phần đã có:
 - Đọc số dư thật từ Arc qua RPC.
 - Không có dữ liệu mẫu: chế độ demo đã bị gỡ theo yêu cầu chủ dự án (2026-12-05). Màn hình nào chưa có dữ liệu chain thì nói rõ là chưa có.
 
-Phần chưa có:
-- Smart contract (chưa viết, chưa deploy).
-- Keeper và indexer.
-- Backend cho AI assistant.
+Phần chưa có (ghi ngày 2026-12-04, **đã lỗi thời**): contract, keeper và assistant đều đã có (xem mục 0 và mục 10). Indexer riêng vẫn chưa có.
 
 ---
 
@@ -281,6 +449,8 @@ const { chromium } = require('playwright');
 ---
 
 ## 11. Việc tiếp theo (theo thứ tự ưu tiên)
+
+> Việc đang làm hiện tại nằm ở **mục 0** (2026-12-09). Danh sách dưới đây là từ 2026-12-06; một phần đã xong hoặc đã được thay thế bởi kế hoạch ở mục 0.
 
 **0. Việc cần làm ngay (2026-12-06)**
 1. CI trên GitHub: xem tab Actions sau khi push. Nếu đỏ, sửa; chỉ thêm badge sau khi xanh.
