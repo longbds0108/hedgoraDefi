@@ -88,6 +88,29 @@ contract ReserveVault is ReentrancyGuard {
 
     // ---------------- manager-only bookkeeping ----------------
 
+    /// @notice Pulls `amount` from `owner` (who approved this vault, or signed a permit for it) and allocates what
+    ///         actually arrived to `policyId` in one step. Manager-only: the manager passes its own caller as
+    ///         `owner`, so it can only pull from the account that sent the transaction.
+    /// @return received the amount credited, which is less than `amount` for a fee-on-transfer token
+    function depositAndAllocate(address owner, address token, uint256 policyId, uint256 amount)
+        external
+        onlyManager
+        nonReentrant
+        returns (uint256 received)
+    {
+        if (!supportedToken[token]) revert UnsupportedToken();
+        if (amount == 0) revert ZeroAmount();
+        IERC20 t = IERC20(token);
+        uint256 before = t.balanceOf(address(this));
+        // slither-disable-next-line arbitrary-send-erc20 (manager-only; the manager passes its own msg.sender; tests: FundedPolicy.t.sol test_TopUp_CannotSpendSomeoneElsesApproval, test_DepositAndAllocate_IsManagerOnly)
+        t.safeTransferFrom(owner, address(this), amount);
+        received = t.balanceOf(address(this)) - before; // credit what actually arrived
+        allocatedBalance[owner][token] += received;
+        allocation[policyId] += received;
+        emit Deposited(owner, token, received);
+        emit Allocated(owner, token, policyId, received);
+    }
+
     function allocate(address owner, address token, uint256 policyId, uint256 amount) external onlyManager {
         uint256 free = freeBalance[owner][token];
         if (free < amount) revert InsufficientFree();

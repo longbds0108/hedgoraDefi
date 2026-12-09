@@ -1,6 +1,6 @@
 # Static analysis and coverage
 
-Run on 2026-12-09 against the contract source at the FIX 7 commit (contract v3, not yet deployed).
+Run on 2026-12-09 against the contract v3 source (not yet deployed): first at the FIX 7 commit, then again after the one-step funding and preview functions (UX-1).
 
 ## Slither
 
@@ -27,7 +27,15 @@ Run on 2026-12-09 against the contract source at the FIX 7 commit (contract v3, 
 | Low | missing-zero-check | `RepayExecutor` constructor `manager_` | **Fixed:** reverts `ZeroManager` (`test_ExecutorRejectsZeroManager`). |
 | Info | unindexed-event-address | `ProtectionManager.Paused`, `Unpaused` | **Fixed:** `account` is indexed. |
 
-### After triage: 24 results, 0 Medium or High
+### Second run, after UX-1: 3 new results (1 High, 2 Medium)
+
+| Impact | Detector | Where | Verdict |
+|---|---|---|---|
+| High | arbitrary-send-erc20 | `ReserveVault.depositAndAllocate`: `safeTransferFrom(owner, …)` with `owner` as a parameter | **False positive, kept, with tests.** The function is manager-only, and the manager's only caller (`_fund`) passes its own `msg.sender`. An account's approval or permit can fund only that account's policies. Tests: `test_TopUp_CannotSpendSomeoneElsesApproval`, `test_DepositAndAllocate_IsManagerOnly`, `test_Permit_AnotherAccountsSignatureCannotFundTheCaller` (`test/FundedPolicy.t.sol`). |
+| Medium | incorrect-equality | `ProtectionManager.previewPolicy`: `debtAfter == 0` | **Intended.** A value computed in a view: no debt left means no HF to compute (`test_Preview_DustDebtIsRepaidInFull`). |
+| Medium | unused-return | `ProtectionManager._fund` ignores the amount `depositAndAllocate` received | **Intended.** The `AllocationChanged` event right after reads the allocation itself, which includes what was received. |
+
+### After triage: 23 results, 0 Medium or High
 
 | Impact | Detector | Count | Why it stays |
 |---|---|---|---|
@@ -44,13 +52,13 @@ Run on 2026-12-09 against the contract source at the FIX 7 commit (contract v3, 
 
 ## Coverage
 
-`forge coverage --report summary --no-match-coverage "(test|script|mocks)"`, 2026-12-09, 187 tests (fork tests skipped):
+`forge coverage --report summary --no-match-coverage "(test|script|mocks)"`, 2026-12-09, 213 tests (fork tests skipped):
 
 | Contract | Lines | Statements | Branches | Functions |
 |---|---|---|---|---|
-| ProtectionManager | 100.00 % (226/226) | 100.00 % (299/299) | 98.53 % (67/68) | 100.00 % (43/43) |
+| ProtectionManager | 100.00 % (269/269) | 100.00 % (342/342) | 98.63 % (72/73) | 100.00 % (52/52) |
 | RepayExecutor | 100.00 % (15/15) | 100.00 % (24/24) | 100.00 % (4/4) | 100.00 % (2/2) |
-| ReserveVault | 100.00 % (56/56) | 100.00 % (69/69) | 100.00 % (14/14) | 100.00 % (9/9) |
+| ReserveVault | 100.00 % (67/67) | 100.00 % (83/83) | 100.00 % (16/16) | 100.00 % (10/10) |
 | MorphoBlueAdapter | 100.00 % (84/84) | 98.46 % (128/130) | 90.48 % (19/21) | 100.00 % (13/13) |
 
-The one ProtectionManager branch not taken is the `0` arm of `desired = debt > maxDebtAtTarget ? … : 0` in `_quote`. It cannot be reached: it would need HF ≤ trigger < target and debt ≤ collateral × LT / target at the same time. It stays as a defensive guard.
+The one ProtectionManager branch not taken is the `0` arm of `desired = debt > maxDebtAtTarget ? … : 0` in `_size`. Both callers (`_quote` and `previewPolicy`) size the repayment at an HF at or below the trigger, so it cannot be reached: it would need HF ≤ trigger < target and debt ≤ collateral × LT / target at the same time. It stays as a defensive guard.

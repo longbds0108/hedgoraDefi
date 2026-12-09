@@ -22,6 +22,13 @@ Testnet (v2) and Arc Mainnet were built before the timelock: their admin changes
 The `ReserveVault` has no admin at all. Funds leave it only to their owner (`withdraw`), to the one `RepayExecutor`
 bound at deployment (a verified repayment), or as a policy's own capped tip to whoever executed that policy.
 
+From contract v3, funds can also enter in one step: `createPolicyWithDeposit`, `topUpPolicy` and their `…Permit`
+variants make the vault pull from the caller's wallet with `depositAndAllocate`. Only the manager can call it, and the
+manager always passes its own `msg.sender` as the account to pull from, so one account's approval (or permit) can
+never fund another account's policy. The approval goes to the vault, not the manager. The vault credits what actually
+arrives. These entry points add exposure, so an admin pause blocks them like `createPolicy` and `increaseAllocation`.
+Tests: `test/FundedPolicy.t.sol`.
+
 ## Timelock
 
 - `ADMIN_DELAY = 24 hours`, `ADMIN_GRACE = 14 days`. A queued change can be executed from `readyAt` until

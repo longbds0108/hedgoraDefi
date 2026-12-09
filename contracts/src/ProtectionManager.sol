@@ -3,6 +3,8 @@ pragma solidity ^0.8.28;
 
 import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {IERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Permit.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ILendingAdapter} from "./interfaces/ILendingAdapter.sol";
 import {IPriceUpdatable} from "./interfaces/IPriceUpdatable.sol";
 import {ReserveVault} from "./ReserveVault.sol";
@@ -13,7 +15,10 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///         policy, but the contract alone computes the amount and re-checks every limit on-chain.
 ///
 /// Roles
-///  - Owner of a policy: create, update, pause, resume, revoke, change allocation.
+///  - Owner of a policy: create, update, pause, resume, revoke, change allocation. A policy can be funded from the
+///    owner's free balance in the vault (createPolicy, increaseAllocation) or straight from the wallet in one
+///    transaction (createPolicyWithDeposit, topUpPolicy, or their ...Permit variants); either way the owner approves
+///    or permits the ReserveVault, never this contract. previewPolicy shows what given terms would do.
 ///  - Anyone: executeProtection(id, expectedVersion). Execution is permissionless by default: the caller cannot
 ///    choose the amount, the recipient or any limit. A policy may opt into keeperOnly, then only allowlisted keepers.
 ///    The caller may earn the policy's optional tip, paid from the same allocation after the repayment.
@@ -28,9 +33,9 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///           queue, wait ADMIN_DELAY, execute (or cancel). Owners see the queued change on-chain and can
 ///           pausePolicy / revokePolicy at once if they disagree. The adapters passed to the constructor are
 ///           enabled at deployment, before any policy can exist.
-///           pause() blocks only what adds exposure (createPolicy, resumePolicy, increaseAllocation) and ends
-///           by itself after PAUSE_DURATION. It never blocks executeProtection, revokePolicy,
-///           decreaseAllocation or a withdrawal from the vault.
+///           pause() blocks only what adds exposure (createPolicy*, topUpPolicy*, resumePolicy,
+///           increaseAllocation) and ends by itself after PAUSE_DURATION. It never blocks executeProtection,
+///           revokePolicy, decreaseAllocation or a withdrawal from the vault.
 ///
 /// Repayment amount (all in the debt token, WAD maths for ratios):
 ///   hf      = collateralValue * lt / debt
@@ -113,6 +118,22 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         uint256 desired;
         uint256 amount; // repayment
         uint256 tip; // paid to the caller, on top of amount, inside the same caps
+    }
+
+    /// @notice What a policy with given terms would do (previewPolicy). Adapters report collateral value, not a unit
+    ///         price, so prices are ratios of the current collateral price, WAD: 0.8e18 means 20 % below today's
+    ///         price. Multiply by the current price to show one.
+    struct Preview {
+        uint256 hf; // current health factor, WAD (type(uint256).max without debt)
+        uint256 debt;
+        uint256 collateralValue; // in the debt token
+        uint256 priceUpdatedAt;
+        uint256 triggerPriceRatio; // collateral price at which the HF reaches the trigger
+        uint256 liquidationPriceRatio; // collateral price at which the HF reaches 1.0, today
+        uint256 repayAtTrigger; // repayment made when the trigger is reached (now, if already at or below it)
+        uint256 tipAtTrigger; // tip paid on top of that repayment
+        uint256 hfAfter; // health factor right after that repayment
+        uint256 liquidationPriceRatioAfter; // collateral price at which the HF reaches 1.0 after that repayment
     }
 
     ReserveVault public immutable vault;
@@ -306,12 +327,71 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
 
     // ======================= owner =======================
 
+    /// @notice Creates a policy funded from the caller's free balance in the vault (deposit first).
     function createPolicy(Params calldata p, uint256 allocationAmount)
         external
         whenNotPaused
         nonReentrant
         returns (uint256 id)
     {
+        address token;
+        (id, token) = _create(p);
+        if (allocationAmount > 0) {
+            vault.allocate(msg.sender, token, id, allocationAmount);
+            emit AllocationChanged(id, vault.allocation(id));
+        }
+    }
+
+    /// @notice Creates a policy and funds it from the caller's wallet in one transaction.
+    ///         Before calling, approve the ReserveVault (not this contract) for `depositAmount` of the position's
+    ///         debt token. The vault credits what actually arrives.
+    function createPolicyWithDeposit(Params calldata p, uint256 depositAmount)
+        external
+        whenNotPaused
+        nonReentrant
+        returns (uint256 id)
+    {
+        address token;
+        (id, token) = _create(p);
+        _fund(id, token, depositAmount);
+    }
+
+    /// @notice createPolicyWithDeposit with an EIP-2612 permit instead of an approval. The permit's spender is the
+    ///         ReserveVault and its value is `depositAmount`. If the permit was already used (for example copied
+    ///         from the mempool), the existing allowance is used.
+    function createPolicyWithDepositPermit(
+        Params calldata p,
+        uint256 depositAmount,
+        uint256 deadline,
+        uint8 v,
+        bytes32 r,
+        bytes32 s
+    ) external whenNotPaused nonReentrant returns (uint256 id) {
+        address token;
+        (id, token) = _create(p);
+        _permit(token, depositAmount, deadline, v, r, s);
+        _fund(id, token, depositAmount);
+    }
+
+    /// @notice Adds funds from the caller's wallet to a policy's allocation in one transaction.
+    ///         Before calling, approve the ReserveVault (not this contract) for `amount` of the policy's token.
+    function topUpPolicy(uint256 id, uint256 amount) external whenNotPaused nonReentrant {
+        Policy storage pol = _ownedLive(id);
+        _fund(id, pol.token, amount);
+    }
+
+    /// @notice topUpPolicy with an EIP-2612 permit (spender: the ReserveVault, value: `amount`).
+    function topUpPolicyWithPermit(uint256 id, uint256 amount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)
+        external
+        whenNotPaused
+        nonReentrant
+    {
+        Policy storage pol = _ownedLive(id);
+        _permit(pol.token, amount, deadline, v, r, s);
+        _fund(id, pol.token, amount);
+    }
+
+    function _create(Params calldata p) internal returns (uint256 id, address token) {
         _validate(p);
         ILendingAdapter.PositionState memory s = ILendingAdapter(p.adapter).positionState(p.positionId);
         if (s.owner != msg.sender) revert NotPositionOwner();
@@ -319,21 +399,31 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         uint256 existing = livePolicyOf[p.adapter][p.positionId];
         if (existing != 0) revert PositionAlreadyProtected(existing);
 
+        token = s.debtToken;
         id = nextPolicyId++;
         Policy storage pol = _policies[id];
         pol.owner = msg.sender;
-        pol.token = s.debtToken;
+        pol.token = token;
         pol.status = Status.Active;
         pol.version = 1;
         pol.params = p;
         livePolicyOf[p.adapter][p.positionId] = id;
         _ownerPolicies[msg.sender].push(id);
 
-        emit PolicyCreated(id, msg.sender, p.adapter, p.positionId, s.debtToken);
-        if (allocationAmount > 0) {
-            vault.allocate(msg.sender, s.debtToken, id, allocationAmount);
-            emit AllocationChanged(id, vault.allocation(id));
-        }
+        emit PolicyCreated(id, msg.sender, p.adapter, p.positionId, token);
+    }
+
+    /// @dev The vault pulls from msg.sender only: a caller can never fund a policy from someone else's approval.
+    function _fund(uint256 id, address token, uint256 amount) internal {
+        // slither-disable-next-line unused-return (the event reports the allocation itself, which includes what was received)
+        vault.depositAndAllocate(msg.sender, token, id, amount);
+        emit AllocationChanged(id, vault.allocation(id));
+    }
+
+    /// @dev A failed permit is ignored on purpose: a front-runner may have submitted the same signature first,
+    ///      which already set the allowance. If there is no allowance, the vault's transferFrom reverts.
+    function _permit(address token, uint256 amount, uint256 deadline, uint8 v, bytes32 r, bytes32 s) internal {
+        try IERC20Permit(token).permit(msg.sender, address(vault), amount, deadline, v, r, s) {} catch {}
     }
 
     /// @notice Changes limits. The adapter and position cannot change (create a new policy for that).
@@ -463,6 +553,32 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         return _quote(id, pol, ILendingAdapter(pol.params.adapter).positionState(pol.params.positionId));
     }
 
+    /// @notice Preview of a policy with terms `p` funded with `allocationAmount`, before it is created (or with an
+    ///         existing policy's terms and allocation). Uses the same sizing as execution (_size), on the position
+    ///         state at the trigger: today's state if the HF is already at or below the trigger, otherwise today's
+    ///         debt with the collateral value at which the HF equals the trigger. The budget assumes nothing was
+    ///         spent today. Reverts InvalidParams on terms createPolicy would refuse.
+    function previewPolicy(Params calldata p, uint256 allocationAmount) external view returns (Preview memory r) {
+        _validate(p);
+        ILendingAdapter.PositionState memory s = ILendingAdapter(p.adapter).positionState(p.positionId);
+        r.debt = s.debt;
+        r.collateralValue = s.collateralValue;
+        r.priceUpdatedAt = s.priceUpdatedAt;
+        r.hf = _hf(s);
+        uint256 cvLt = s.collateralValue * s.lt;
+        if (s.debt == 0 || cvLt == 0) return r; // nothing to protect, or no collateral to price
+
+        r.triggerPriceRatio = Math.mulDiv(p.trigger, s.debt * WAD, cvLt);
+        r.liquidationPriceRatio = Math.mulDiv(s.debt, WAD * WAD, cvLt);
+        uint256 cvAt = r.hf <= p.trigger ? s.collateralValue : Math.mulDiv(s.debt, p.trigger, s.lt);
+        uint256 budget = _min(_min(allocationAmount, p.maxPerExecution), p.dailyLimit);
+        (, r.repayAtTrigger, r.tipAtTrigger) = _size(s.debt, cvAt, s.lt, p.target, budget, p.tipBps, p.tipMax);
+        uint256 debtAfter = s.debt - r.repayAtTrigger;
+        // slither-disable-next-line incorrect-equality (debtAfter is computed here: no debt left means no HF to compute)
+        r.hfAfter = debtAfter == 0 ? type(uint256).max : (cvAt * s.lt) / debtAfter;
+        r.liquidationPriceRatioAfter = Math.mulDiv(debtAfter, WAD * WAD, cvLt);
+    }
+
     function policy(uint256 id) external view returns (Policy memory) {
         return _policies[id];
     }
@@ -503,22 +619,34 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         q.hf = _hf(s);
         if (q.hf > p.trigger) return _skip(q, Skip.AboveTrigger);
 
-        uint256 maxDebtAtTarget = (s.collateralValue * s.lt) / p.target;
-        q.desired = s.debt > maxDebtAtTarget ? s.debt - maxDebtAtTarget : 0;
-
         uint256 budget = _min(_min(vault.allocation(id), p.maxPerExecution), remainingDaily(id));
-        uint256 amount = _min(_min(q.desired, s.debt), budget);
-        uint256 tip = _tipOf(p, amount);
+        (q.desired, q.amount, q.tip) =
+            _size(s.debt, s.collateralValue, s.lt, p.target, budget, p.tipBps, p.tipMax);
+        // slither-disable-next-line incorrect-equality (amount is computed here, not caller-supplied)
+        if (q.amount == 0) q.skip = Skip.NothingToRepay;
+    }
+
+    /// @dev Repayment and tip for a position state and a budget. Shared by _quote (execution) and previewPolicy.
+    function _size(
+        uint256 debt,
+        uint256 collateralValue,
+        uint256 lt,
+        uint256 target,
+        uint256 budget,
+        uint16 tipBps,
+        uint256 tipMax
+    ) internal pure returns (uint256 desired, uint256 amount, uint256 tip) {
+        uint256 maxDebtAtTarget = (collateralValue * lt) / target;
+        desired = debt > maxDebtAtTarget ? debt - maxDebtAtTarget : 0;
+        amount = _min(_min(desired, debt), budget);
+        tip = _tipOf(tipBps, tipMax, amount);
         if (amount + tip > budget) {
             // tip(budget) >= tip(amount') because the tip grows with the amount, so amount' + tip' <= budget
-            amount = budget - _tipOf(p, budget);
-            tip = _tipOf(p, amount);
+            amount = budget - _tipOf(tipBps, tipMax, budget);
+            tip = _tipOf(tipBps, tipMax, amount);
         }
-        q.amount = amount;
         // slither-disable-next-line incorrect-equality (amount is computed here, not caller-supplied)
-        q.tip = amount == 0 ? 0 : tip;
-        // slither-disable-next-line incorrect-equality (amount is computed here, not caller-supplied)
-        if (amount == 0) q.skip = Skip.NothingToRepay;
+        if (amount == 0) tip = 0;
     }
 
     function _skip(Quote memory q, Skip reason) private pure returns (Quote memory) {
@@ -526,12 +654,12 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         return q;
     }
 
-    /// @dev Non-decreasing in `amount` (each step is), which the budget adjustment in _quote relies on.
-    function _tipOf(Params storage p, uint256 amount) internal view returns (uint256 tip) {
-        if (p.tipBps == 0 || p.tipMax == 0) return 0;
-        tip = (amount * p.tipBps) / 10_000;
+    /// @dev Non-decreasing in `amount` (each step is), which the budget adjustment in _size relies on.
+    function _tipOf(uint16 tipBps, uint256 tipMax, uint256 amount) internal pure returns (uint256 tip) {
+        if (tipBps == 0 || tipMax == 0) return 0;
+        tip = (amount * tipBps) / 10_000;
         if (tip < MIN_TIP) tip = MIN_TIP;
-        tip = _min(_min(tip, p.tipMax), amount);
+        tip = _min(_min(tip, tipMax), amount);
     }
 
     function _hf(ILendingAdapter.PositionState memory s) internal pure returns (uint256) {

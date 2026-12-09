@@ -53,7 +53,7 @@ From the next contract version (testnet v3), adapter changes and the oracle wind
 | Automatic repayment by the keeper on v2 | **Not run** (needs the mock feed owner key to move the price). v1 history only: tx `0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1` | [JUDGE.md](JUDGE.md) |
 | Executor gas cost | Arc Testnet, two real receipts | 290,752 gas × 25 gwei = 0.0072688 USDC (tx `0x56d817e4…2a364`); the v1 keeper execution used 269,785 gas ([JUDGE.md](JUDGE.md)) |
 | Circle CCTP V2 top-up to a reserve | Base Sepolia and Arc Testnet, on chain | burn `0x636c674ca54575db281b7ed9641d62888405a73d6828eb583bfb2882858f4547`, mint `0xd4c9cee867d0cc763a3100fb4ef5aef5caad8b002bf5ff87d31c6e53c44dbde9`. The transfer ran through the script; the browser flow on `/topup` was not run with a wallet |
-| Limits: caps, daily limit, cooldown, expiry, stale price, tip maths | local Foundry | 187 tests passed, 0 failed, 4 skipped (fork tests) on the v3 source; with `FORK_TESTS=true` the fork tests run. Run on 2026-12-09 |
+| Limits: caps, daily limit, cooldown, expiry, stale price, tip maths | local Foundry | 213 tests passed, 0 failed, 4 skipped (fork tests) on the v3 source; with `FORK_TESTS=true` the fork tests run. Run on 2026-12-09 |
 | Stork signature check and adapter | local harness, and read-only fork of Arc Testnet | `test/StorkPrice.t.sol` (16) and `test/fork/ArcStorkFork.t.sol` (3) |
 | Morpho Blue adapter | fork of Arc Mainnet (live Morpho market; USDC is simulated because Arc's USDC precompile cannot run in forge) | `test/fork/MorphoArcMainnetFork.t.sol` (5, opt-in with `FORK_TESTS=true`) |
 | Aave V4 adapter | fork of Ethereum mainnet | `test/fork/AaveV4MainnetFork.t.sol` (3, opt-in) |
@@ -88,7 +88,7 @@ With no configuration the app uses the Arc Testnet deployment bundled in `apps/w
 cd contracts
 npm ci               # OpenZeppelin and forge-std via npm
 forge build
-forge test           # 187 passed, 4 skipped (fork tests need FORK_TESTS=true)
+forge test           # 213 passed, 4 skipped (fork tests need FORK_TESTS=true)
 FORK_TESTS=true forge test --match-path 'test/fork/*'   # 12 fork tests (network needed)
 forge coverage --report summary --no-match-coverage '(test|script|mocks)'
 ```
@@ -103,7 +103,7 @@ Coverage of the v3 source (`forge coverage`, 2026-12-09, fork tests excluded):
 
 | Contract | Lines | Branches |
 |---|---|---|
-| ProtectionManager | 100.00 % | 98.53 % |
+| ProtectionManager | 100.00 % | 98.63 % |
 | RepayExecutor | 100.00 % | 100.00 % |
 | ReserveVault | 100.00 % | 100.00 % |
 | MorphoBlueAdapter | 100.00 % | 90.48 % |

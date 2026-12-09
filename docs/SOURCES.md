@@ -22,6 +22,8 @@ On-chain reads were made against `https://rpc.testnet.arc.io` on 2026-12-05 (blo
 | EURC | `0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a` | docs.arc.io/arc/references/contract-addresses | `symbol()` EURC, `decimals()` 6 |
 | cirBTC | `0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF` | docs.arc.io/arc/references/contract-addresses | `symbol()` cirBTC, `decimals()` 8 |
 
+**EIP-2612 permit on Arc Testnet USDC and EURC: supported** (checked 2026-12-09 by `eth_call` on `https://rpc.testnet.arc.io`, chain 5042002). Both expose `DOMAIN_SEPARATOR()`, `nonces(address)` and `PERMIT_TYPEHASH()` = `0x6e71edae…6126c9` (the standard EIP-2612 typehash). `name()` is `USDC` / `EURC` and `version()` is `2`. The domain separator equals `keccak256(EIP712Domain("USDC" or "EURC", "2", 5042002, token))`. A `permit(owner, vault, 1 USDC, deadline, v, r, s)` signed with a public test key succeeds as an `eth_call` on both tokens, and the same signature with a different value reverts. `ProtectionManager.createPolicyWithDepositPermit` and `topUpPolicyWithPermit` (contract v3) rely on this. Arc Mainnet tokens were not checked; the app is read-only there.
+
 Hedgora's reserve and repayments use USDC and EURC. Since v2, the two main test markets (`cirbtc-usdc`, `cirbtc-eurc`) take this official Circle cirBTC as collateral (obtained from faucet.circle.com; on-chain `totalSupply()` 1,780 cirBTC on 2026-12-05). The test markets themselves are Hedgora mocks (below), because no lending protocol is deployed on Arc Testnet. Two fallback markets take the mintable mcirBTC.
 
 ## Infrastructure (official)
