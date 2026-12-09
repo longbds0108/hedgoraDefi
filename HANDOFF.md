@@ -24,9 +24,9 @@ FIX 1 → 2 → 4 → 5 → 6 → 7 → UX-1 (phần contract, nằm trong bản
 | FIX 4: timelock 24 h cho adapter + maxOracleAge, pause chỉ chặn exposure mới và tự hết sau 7 ngày, `docs/ADMIN_AND_TRUST.md`, `contracts/script/safe-handover.mjs` | xong, đã push | `588ed8c` |
 | FIX 5: `MIN_TIP` 0.01 làm sàn tip, form web mặc định 0.1 % / cap 1.00 | xong, đã push (proof receipt còn nợ, làm ở FIX 3) | `5eeccf4` |
 | FIX 6: `executeProtection(id, expectedVersion)`, keeper + bench nhận v2/v3 | xong, đã push (nút UI chuyển ở FIX 8) | `c392eaf` |
-| FIX 7: Slither, coverage, CI fork-test, THREAT_MODEL | xong, commit local (chưa push) | xem `git log` |
-| UX-1: createPolicyWithDeposit, topUpPolicy, depositAndAllocate, previewPolicy, permit (đã xác minh EIP-2612 trên USDC/EURC testnet) | xong, commit local (chưa push) | xem `git log` |
-| FIX 8: deploy v3 + đồng bộ web/keeper/bench/docs, tab "Hedgora test markets" trên /markets, `lib/integration-status.ts` | xong, commit local (chưa push). Railway vẫn chạy v2 cho tới khi chủ dự án đổi biến và push | xem `git log` |
+| FIX 7: Slither, coverage, CI fork-test, THREAT_MODEL | xong, đã push | `ed96cf9` |
+| UX-1: createPolicyWithDeposit, topUpPolicy, depositAndAllocate, previewPolicy, permit (đã xác minh EIP-2612 trên USDC/EURC testnet) | xong, đã push | `643ea85` |
+| FIX 8: deploy v3 + đồng bộ web/keeper/bench/docs, tab "Hedgora test markets" trên /markets, `lib/integration-status.ts` | xong, đã push 2026-12-09 (Vercel + Railway chạy v3) | `aaf5413` |
 | FIX 3, UX-2..7 | chưa làm | |
 
 Chuẩn bị FIX 8 (2026-12-09): `deploy-testnet.mjs` tự đọc `DEPLOYER_PRIVATE_KEY` từ `contracts/.env` và địa chỉ (chỉ địa chỉ) của `FEED_OWNER_PRIVATE_KEY` trong `keeper/.env`; từ chối nếu feed owner trùng keeper hoặc deployer; sau deploy kiểm tra code ở mọi địa chỉ, `owner()` của 2 feed, `ADMIN_DELAY`; ghi manifest v3 và lưu bản v2 thành `arc-testnet-v2.json`. Diễn tập trên anvil (chain id 5042002, khoá test công khai của anvil): 23 giao dịch, 14,78 triệu gas ≈ 0,37 USDC ở 25 gwei, không lộ khoá trong log/manifest. Lệnh chạy thật: `cd contracts && forge build && KEEPER_ADDRESS=0xeB547BF08F04bcF8911dCCD0989175513a9E0089 SUPPLY_USDC=0 node script/deploy-testnet.mjs`. Số dư lúc đó: deployer 4,71 USDC / 0 EURC; ví bench và proof đều 0. Thanh khoản market (USDC và EURC) thêm sau ở FIX 3 khi đã nạp tiền (`market.supply`).
@@ -46,7 +46,7 @@ Kết quả QA lúc `c392eaf`: forge 178 pass / 0 fail / 4 skip (skip = fork tes
 - Lần chạy đầu hỏng ở `setBorrowRate` (hết gas vì gas limit đúng bằng estimate): 5 contract mồ côi + tx lỗi ghi trong manifest (`abandonedPartialRun`) và `docs/TESTNET_EVIDENCE.md`. `deploy-testnet.mjs` nay cộng 50 % gas dự phòng.
 - Kiểm tra bằng eth_call sau deploy: owner = deployer, `isKeeper(keeper)`, 4 adapter, wiring vault/executor, `maxOracleAge` 3600, `paused` false, `MIN_TIP` 10000, `owner()` của 2 feed = feed owner.
 - Verify: Blockscout `/api` (kiểu Etherscan) bị rate-limit từ máy này; dùng `POST /api/v2/smart-contracts/{addr}/verification/via/standard-input` với file từ `forge verify-contract … --show-standard-json-input`. Python urllib lỗi SSL trên máy này: dùng curl.
-- **Railway vẫn trỏ v2** cho tới khi chủ dự án đặt `PROTECTION_MANAGER=0xd21bc27Fce74BEc374F9454e4e79af1D522b2642` và xoá `REFRESH_MOCK_FEEDS` (keeper không còn là chủ feed).
+- **Railway đã chuyển sang v3 (2026-12-09):** chủ dự án nhờ Claude làm lần này: `PROTECTION_MANAGER=0xd21bc27Fce74BEc374F9454e4e79af1D522b2642`, xoá `REFRESH_MOCK_FEEDS` (keeper không còn là chủ feed), giữ `KEEPER_PRIVATE_KEY`. Log: `keeper started … executeInterface="v3: executeProtection(id, expectedVersion)" allowlisted=true`, round không lỗi. `MOCK_PRICE_SOURCE`/`MOCK_PRICE_PAIRS` cũ (feed v2) còn đó nhưng không dùng khi `REFRESH_MOCK_FEEDS` trống. Các policy trên v2 không còn keeper chạy.
 - Thanh khoản 4 market v3 đang là 0; feed sẽ cũ sau 1 h vì chưa có tiến trình cập nhật giá: cả hai làm ở FIX 3 (`market.supply`, `keeper/feed-refresher.mjs` chạy bằng ví feed owner).
 - `apps/web/tsconfig.json` bật `allowImportingTsExtensions`: file trong `lib/` được test bằng `node --test` phải import file khác kèm đuôi `.ts`.
 - Mỗi lần push lên `main` thì Vercel và keeper trên Railway tự deploy lại.
