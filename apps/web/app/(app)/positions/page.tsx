@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { erc20Abi, type Address } from 'viem';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
@@ -12,7 +12,8 @@ import { PriceLab } from '@/components/price-lab';
 import { mockErc20Abi, mockMarketAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
 import { READ_ONLY_REASON, STABLE_SIGN, explorerAddress, marketLink } from '@/lib/chain';
-import { WAD, type PositionLive } from '@/lib/hedgora';
+import { WAD, readClient, type PositionLive } from '@/lib/hedgora';
+import { borrowBlock, borrowLimit, borrowStepLabel, exactAmount, type BorrowLimit } from '@/lib/borrow';
 import { usePortfolio, type TxStepDef } from '@/lib/portfolio';
 import { fmtAmt, fmtHf } from '@/lib/risk';
 
@@ -93,6 +94,45 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
 type Op = 'mint' | 'collateral' | 'withdraw' | 'borrow' | 'repay';
 const OPS: [Op, string][] = [['mint', 'Get mcirBTC'], ['collateral', 'Add collateral'], ['borrow', 'Borrow'], ['repay', 'Repay'], ['withdraw', 'Remove collateral']];
 
+type LimitState = { status: 'loading' | 'ok' | 'error'; limit: BorrowLimit | null; error?: string; block?: bigint };
+
+/**
+ * Borrow limit of a mock market, read on-chain at one block: the market's debt-token balance (liquidity) and the
+ * wallet's collateral value, debt and LT. Re-read whenever the portfolio refresh sees a change, and on demand
+ * (right before sending, and after a failed borrow) so a stale limit is never what decides.
+ */
+function useBorrowLimit(p: PositionLive, enabled: boolean) {
+  const { net, address } = useApp();
+  const [state, setState] = useState<LimitState>({ status: 'loading', limit: null });
+  const req = useRef(0);
+  const reload = useCallback(async (): Promise<BorrowLimit | null> => {
+    if (!address) return null;
+    const id = ++req.current;
+    setState((s) => ({ ...s, status: 'loading', error: undefined }));
+    try {
+      const c = readClient(net);
+      const m = p.market.market;
+      const blockNumber = await c.getBlockNumber();
+      const at = { blockNumber } as const;
+      const [liquidity, cv, debt, lt] = await Promise.all([
+        c.readContract({ ...at, address: net.tokens[p.market.debt].address, abi: erc20Abi, functionName: 'balanceOf', args: [m] }),
+        c.readContract({ ...at, address: m, abi: mockMarketAbi, functionName: 'collateralValue', args: [address] }),
+        c.readContract({ ...at, address: m, abi: mockMarketAbi, functionName: 'debtOf', args: [address] }),
+        c.readContract({ ...at, address: m, abi: mockMarketAbi, functionName: 'lt' }),
+      ]);
+      const limit = borrowLimit({ collateralValue: cv[0], lt, debt, liquidity });
+      if (id === req.current) setState({ status: 'ok', limit, block: blockNumber });
+      return limit;
+    } catch (e: any) {
+      // Drop the last limit: a figure the form could not confirm must not be shown, used by Max, or checked against.
+      if (id === req.current) setState({ status: 'error', limit: null, error: e?.shortMessage || e?.message || 'Read failed' });
+      return null;
+    }
+  }, [address, net, p.market.market, p.market.debt]);
+  useEffect(() => { if (enabled) reload(); }, [enabled, reload, p.liquidity, p.debt, p.collateralValue]);
+  return { ...state, reload };
+}
+
 function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () => void; initialOp?: Op }) {
   const { net, address } = useApp();
   const { send, busy, readOnly } = usePortfolio();
@@ -103,6 +143,7 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
     return want === 'mint' && !col.mintable ? 'collateral' : want;
   });
   const [amt, setAmt] = useState('');
+  const [note, setNote] = useState<string | null>(null);
   const debt = p.market.debt;
   const dDec = net.tokens[debt].decimals;
   const debtAddr = net.tokens[debt].address;
@@ -120,17 +161,35 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
     return ((p.collateralValue - need) * p.collateral) / p.collateralValue;
   })();
   const MINT_CAP = 10n ** BigInt(col.decimals); // 1 mcirBTC per mint keeps test positions small
+  // Mock markets: the borrow limit comes from a fresh on-chain read. Other markets are read-only here.
+  const checkBorrow = op === 'borrow' && p.market.mock;
+  const lim = useBorrowLimit(p, checkBorrow);
+  // Exact, untruncated: "Available to borrow", the Max fill and the over-limit message must name the same value.
+  const fmtDebt = (x: bigint) => `${exactAmount(x, dDec)} ${debt}`;
   const max = op === 'mint' ? MINT_CAP : op === 'collateral' ? p.collateralWallet : op === 'withdraw' ? maxWithdraw
-    : op === 'borrow' ? (maxBorrowAtHf1 < p.liquidity ? maxBorrowAtHf1 : p.liquidity) : (p.debt < p.debtWallet ? p.debt : p.debtWallet);
+    : op === 'borrow' ? (checkBorrow ? lim.limit?.available ?? 0n : maxBorrowAtHf1 < p.liquidity ? maxBorrowAtHf1 : p.liquidity)
+    : (p.debt < p.debtWallet ? p.debt : p.debtWallet);
 
   const preview = value && value > 0n ? (
     op === 'borrow' ? hfAfter(p, value) : op === 'repay' ? hfAfter(p, -value) : op === 'collateral' ? hfAfter(p, 0n, colValue(value)) : op === 'withdraw' ? hfAfter(p, 0n, -colValue(value)) : undefined
   ) : undefined;
   const error = amt === '' ? null : value === null ? 'Enter a valid amount' : value === 0n ? 'Enter an amount above zero'
+    : checkBorrow ? (lim.limit ? borrowBlock(value, lim.limit, fmtDebt)?.message ?? null : null)
     : value > max ? ({ mint: 'Up to 1 mcirBTC per mint', collateral: `More than the ${col.symbol} in your wallet`, withdraw: 'Would drop the position below HF 1.00', borrow: maxBorrowAtHf1 < p.liquidity ? 'Would drop the position below HF 1.00' : 'More than the market can lend', repay: p.debt < p.debtWallet ? 'More than the debt' : 'More than your wallet balance' }[op]) : null;
 
+  // Borrow stays disabled until a limit has been read, and while that read has failed.
+  const limitBlocked = checkBorrow && (!lim.limit || lim.status === 'error');
+
   const submit = async () => {
-    if (!value || error || !address) return;
+    if (!value || error || !address || limitBlocked) return;
+    setNote(null);
+    if (checkBorrow) {
+      // Re-read right before sending: liquidity may have moved since the limit was shown.
+      const fresh = await lim.reload();
+      if (!fresh) return;
+      const blk = borrowBlock(value, fresh, fmtDebt);
+      if (blk) { setNote(`${blk.message} The limit changed since it was shown; nothing was sent.`); return; }
+    }
     const a = fmtTok(value, dec, dec === col.decimals ? 4 : 2);
     const m = p.market.market;
     let steps: TxStepDef[] = [];
@@ -140,21 +199,30 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
       { label: `Deposit ${a} ${col.symbol} as collateral`, call: { address: m, abi: mockMarketAbi, functionName: 'depositCollateral', args: [value] } },
     ];
     if (op === 'withdraw') steps = [{ label: `Withdraw ${a} ${col.symbol}`, call: { address: m, abi: mockMarketAbi, functionName: 'withdrawCollateral', args: [value] } }];
-    if (op === 'borrow') steps = [{ label: `Borrow ${a} ${debt}`, call: { address: m, abi: mockMarketAbi, functionName: 'borrow', args: [value] } }];
+    if (op === 'borrow') steps = [{ label: borrowStepLabel(value, { symbol: debt, decimals: dDec }), call: { address: m, abi: mockMarketAbi, functionName: 'borrow', args: [value] } }];
     if (op === 'repay') steps = [
       ...(p.debtAllowance < value ? [{ label: `Approve ${a} ${debt}`, call: { address: debtAddr as Address, abi: erc20Abi, functionName: 'approve', args: [m, value] } }] : []),
       { label: `Repay ${a} ${debt}`, call: { address: m, abi: mockMarketAbi, functionName: 'repay', args: [address, value] } },
     ];
-    if (await send(OPS.find((o) => o[0] === op)![1], steps)) setAmt('');
+    const ok = await send(OPS.find((o) => o[0] === op)![1], steps);
+    if (ok) { setAmt(''); return; }
+    if (checkBorrow) {
+      // InsufficientLiquidity (or Unhealthy) between the check and the block: reload the limit so the user can retry within it.
+      const after = await lim.reload();
+      if (after) {
+        const blk = borrowBlock(value, after, fmtDebt);
+        if (blk) setNote(`${blk.message} The limit was reloaded; enter an amount within it and try again.`);
+      }
+    }
   };
 
   return (
     <Drawer open onClose={onClose} title={`${col.symbol} / ${debt} position`} sub={p.market.label.includes(net.label) ? p.market.label : `${p.market.label} · ${net.label}`}
-      footer={<button className="btn btn-primary btn-block" onClick={submit} disabled={busy || readOnly || !value || !!error}
+      footer={<button className="btn btn-primary btn-block" onClick={submit} disabled={busy || readOnly || !value || !!error || limitBlocked}
         title={readOnly ? READ_ONLY_REASON : undefined}>{busy ? 'Waiting for the current transaction…' : OPS.find((o) => o[0] === op)![1]}</button>}>
       <div className="stack">
         <div className="segmented" role="group" aria-label="Position action">
-          {ops.map(([k, l]) => <button key={k} aria-pressed={op === k} onClick={() => { setOp(k); setAmt(''); }}>{l}</button>)}
+          {ops.map(([k, l]) => <button key={k} aria-pressed={op === k} onClick={() => { setOp(k); setAmt(''); setNote(null); }}>{l}</button>)}
         </div>
         {!net.readOnly && !col.mintable && p.collateralWallet === 0n && p.collateral === 0n && (
           <Notice tone="neutral" title="Get testnet cirBTC from Circle">
@@ -162,11 +230,33 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
             Request it from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> (choose Arc Testnet), or use the mcirBTC fallback market, where you can mint test collateral.
           </Notice>
         )}
-        <AmountField label="Amount" value={amt} onChange={setAmt} symbol={sym} decimals={dec} max={max} maxLabel={op === 'borrow' || op === 'withdraw' ? 'Max at HF 1.00' : 'Max'}
+        <AmountField label="Amount" value={amt} onChange={(v) => { setAmt(v); setNote(null); }} symbol={sym} decimals={dec} max={max}
+          maxLabel={checkBorrow ? 'Max' : op === 'borrow' || op === 'withdraw' ? 'Max at HF 1.00' : 'Max'}
           error={error} disabled={busy || readOnly}
           hint={op === 'mint' ? 'mcirBTC is a test token with no value. Anyone can mint it on testnet.'
-            : op === 'borrow' ? <>Borrowing below your policy trigger lets the keeper repay from your reserve. Market liquidity: {fmtTok(p.liquidity, dDec, 2)} {debt}.</>
+            : op === 'borrow' ? (checkBorrow ? 'Borrowing below your policy trigger lets the keeper repay from your reserve.' : <>Borrowing below your policy trigger lets the keeper repay from your reserve. Market liquidity: {fmtTok(p.liquidity, dDec, 2)} {debt}.</>)
             : op === 'repay' ? 'Approves this exact amount, then repays it.' : undefined} />
+        {checkBorrow && (
+          <div className="inset stack-sm" aria-live="polite">
+            <div className="between">
+              <span className="small">Available to borrow</span>
+              <strong className="mono">{lim.limit ? fmtDebt(lim.limit.available) : lim.status === 'error' ? '—' : 'Reading…'}</strong>
+            </div>
+            {lim.status === 'error' ? (
+              <div className="between">
+                <span className="tiny t-danger" role="alert">Could not read the borrow limit: {lim.error}</span>
+                <button className="btn btn-secondary btn-sm" onClick={() => lim.reload()}>Retry</button>
+              </div>
+            ) : lim.limit ? (
+              <span className="tiny muted">
+                {lim.limit.limitedBy === 'liquidity' ? 'Limited by market liquidity' : 'Limited by your collateral at health factor 1.00'}
+                {' '}· market liquidity {fmtDebt(lim.limit.liquidity)} · collateral allows {fmtDebt(lim.limit.byCollateral)}
+                {lim.status === 'loading' ? ' · refreshing…' : lim.block ? ` · block ${lim.block.toString()}` : ''}
+              </span>
+            ) : <span className="tiny muted">Reading market liquidity and your collateral on-chain…</span>}
+          </div>
+        )}
+        {note && <Notice tone="danger" role="alert" title="Borrow did not go through">{note}</Notice>}
         {preview !== undefined && (
           <Kv items={[['Health factor now', <HfValue key="a" hf={p.hf} />], ['After this action', <HfValue key="b" hf={preview} />]]} />
         )}

@@ -324,7 +324,7 @@ const ERROR_TEXT: Record<string, (args: readonly unknown[]) => string> = {
   NotKeeper: () => 'This policy is keeper-only: only allowlisted keepers may execute it.',
   EnforcedPause: () => 'Hedgora is paused by the admin. Withdrawals and revokes still work.',
   Unhealthy: () => 'The mock market refuses this: the position would fall below health factor 1.00.',
-  InsufficientLiquidity: () => 'The mock market does not hold enough of this stablecoin to lend.',
+  InsufficientLiquidity: () => 'The mock market no longer holds enough of this stablecoin to lend this amount. Its liquidity changed; the limit is re-read so you can try again within it.',
   RepayTooLarge: () => 'That is more than the outstanding debt.',
   ERC20InsufficientBalance: () => 'Your wallet balance is too low for this amount.',
   ERC20InsufficientAllowance: () => 'The token allowance is too low. Approve again.',
