@@ -4,7 +4,79 @@ Every transaction below can be opened on `https://explorer.testnet.arc.io/tx/<ha
 `https://sepolia.basescan.org/tx/<hash>`). "Local" means a test that ran on this machine; "Arc Testnet" means a transaction
 that is on chain. Nothing here is estimated: where something did not run, it says "Not run" and why.
 
-# v2 deployment (current), 2026-12-05
+# v3 deployment (current), 2026-12-09
+
+Manifest: `contracts/deployments/arc-testnet.json`, deploy block 76,443,788. Deployed with
+`contracts/script/deploy-testnet.mjs` by a new deployer, `0xB154F7928c3C38b2e44AaED02b63ee47952228Be` (the v2 deployer's key is not
+available). All 14 contracts are source-verified on the Arc Testnet explorer (Blockscout, full match), checked on
+2026-12-09 via `/api/v2/smart-contracts/<address>`. v2 is kept in `contracts/deployments/arc-testnet-v2.json`.
+
+## Roles (read on chain by `eth_call`, 2026-12-09)
+
+| Check | Value |
+|---|---|
+| `ProtectionManager.owner()` / `pendingOwner()` | `0xB154F7928c3C38b2e44AaED02b63ee47952228Be` (the v3 deployer, by decision on testnet) / none |
+| `vault()` / `executor()` | `0xfFE873cDaAF1755268FC130E8d61fc7d79c9B903` / `0xebF155711b2668e533fbb45130961550b3e44183` |
+| `ReserveVault.manager()` / `executor()` | the manager and executor above |
+| `RepayExecutor.manager()` | the manager above |
+| `isKeeper` keeper `0xeB54…0089` | true |
+| `isAdapter` for the four adapters (cirbtc-usdc, cirbtc-eurc, mock-usdc, mock-eurc) | true ×4 |
+| `supportedToken` USDC / EURC | true / true |
+| `maxOracleAge` / `paused()` / `MIN_TIP` / `ADMIN_DELAY` | 3600 s / false / 10,000 (0.01) / 86,400 s |
+| Mock feed owners (cirBTC/USD `0x5B234eFa8e6A9A2De78C123B4db39c147711263C`, cirBTC/EUR `0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5`) | feed-owner wallet `0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4`, not the keeper |
+
+The deployer and the feed owner were funded from the bench wallet `0xe562…63d9`: 5 USDC
+(`0x8755e919b6a7e0fa88fd2ba08c7feecc31d7cd277cd0cb9e76ce441b0f268e22`) and 1 USDC
+(`0xcc1bd04a3bb6dda9fd55509fe6af6f6040f194a72f570293e0352e98ed59bd19`). Keys live only in the git-ignored `.env` files.
+
+## Transactions
+
+| Step | Transaction | Block |
+|---|---|---|
+| deploy ReserveVault | `0x77dd4afda396a455c4fc4eecaf6965d8c15e46cebb34a4b828a18504693db47d` | 76443788 |
+| deploy MockCirBTC | `0x2d09f5ffec71e70bb0b036d236d990fa08793031c2f8424cfacc0d5385d8529c` | 76443791 |
+| deploy MockFeed cirBTC/USD | `0x6af3fe29162b858ef7718f369a37eaba8265168dc6da79aacf162f489b369bee` | 76443795 |
+| deploy MockFeed cirBTC/EUR | `0xff4bc68d6b87d43f5e878befb07eab768a86a58b78dc278460a0eb720d8dfbf2` | 76443798 |
+| deploy MockMarket cirBTC (Circle) / USDC | `0xe604db8377d2a1453e48c3f5be224f02f3498930cd936b81cb98e49b8b847424` | 76443800 |
+| setBorrowRate cirBTC (Circle) / USDC | `0x7ff65eea4ee45a6da93688c34825bce2c6dd7fa1781fa5047957918e5a59943a` | 76443803 |
+| deploy Adapter cirBTC (Circle) / USDC | `0x4e61a0db59267232a03d53dcf630542d44e095723b83afc2191440180e3bf1e2` | 76443806 |
+| deploy MockMarket cirBTC (Circle) / EURC | `0x530dec2e460a52f3e08206d7c1161f60f4da88b8933015f732884d3fec03da5e` | 76443809 |
+| setBorrowRate cirBTC (Circle) / EURC | `0x7a29011e8c06488903868b59cfac219ab06a73397bc5e74282eae381b70d091a` | 76443811 |
+| deploy Adapter cirBTC (Circle) / EURC | `0x9970333f75f50af536d46aae193678ae4b9c1ab84540c1df4ac5b2e103857e01` | 76443813 |
+| deploy MockMarket mcirBTC (fallback) / USDC | `0xa42c204b9eb9ac5fc8dee3af96916697a7510324b0bff4ace01c5234341e1f36` | 76443816 |
+| setBorrowRate mcirBTC (fallback) / USDC | `0xdec4c43124beec89e0b1bba40cca89f7b7df1d5cac7d21e692716f18c588da5f` | 76443850 |
+| deploy Adapter mcirBTC (fallback) / USDC | `0x9e765995da6220c60150a35420d787090d07f23621e9dcc984f36fff6537c3f5` | 76443853 |
+| deploy MockMarket mcirBTC (fallback) / EURC | `0x40950356561d689a97679b5dd8d41878dbdfb97759affd6724857276248a0070` | 76443856 |
+| setBorrowRate mcirBTC (fallback) / EURC | `0x64f61ca4956502aaa411204c1ab94e81427273febcbfaee6840989d3f45c1da4` | 76443859 |
+| deploy Adapter mcirBTC (fallback) / EURC | `0x6f7068bb5bc293ac33ee39065bce4f224b1153946558b6de251f5c8625b6687c` | 76443861 |
+| deploy ProtectionManager | `0xcec7113fbdd82a926a9bf80e7f3ddf08ff0cb583f5519589fe58f3c8b329f9f0` | 76443864 |
+| deploy RepayExecutor | `0x96658ed31ab21bbc68489b002285fa3993810f2abe72bb479be3cf14b5287f77` | 76443867 |
+| bindExecutor | `0x258b1df1af78204516a69fc6724cb374e3c35cc0168921a867c23b0b0d794412` | 76443869 |
+| vault.bind | `0x9489d61b873c0729cf657dcb379ee8fd305c4402f5f9d674e9b2e93f4358d21a` | 76443871 |
+| setKeeper (keeperOnly policies) | `0x8e557cd68715c29b94a7ad63e26f97f7e6b8743aac34f0b1a8943aa5726626bf` | 76443874 |
+| feed cirBTC/USD owner -> feed owner | `0xaf4f27fc7c6ef161d75a5fab48d879323212a1c15f03814600ba0d4e79bc4d67` | 76443877 |
+| feed cirBTC/EUR owner -> feed owner | `0x78374013bb4ead56879613f684dcc60bc0d5473d65bf204cb368a513a92ee05c` | 76443879 |
+
+## Abandoned first attempt
+
+A first run on the same day stopped at the first `setBorrowRate` (`0xdce7b9610bc56610136aacb00f34b89c7c16ae3496c1e2fc34b51df972b71b24`): out of gas,
+because the gas estimate ran in the same second as the market deployment, before `accrue()` had storage to write. The
+script now adds 50 % to every estimate. These contracts were never wired to anything and are not used:
+
+| Contract | Address | Deploy tx |
+|---|---|---|
+| deploy ReserveVault | `0x4179b9c5a47e120fe8d603985e97fa4efcb2408e` | `0xd6dc80ab184bad0f49c91295c493683fd910fc5cec13c94837681c8fb6b6653a` |
+| deploy MockCirBTC | `0x1175b232a9a965d6a2c2a7c9168f4e0108e8cd54` | `0x02a5531bd8e20b84c4791b651ab8b588e4a7150f25946759e8e094206e754372` |
+| deploy MockFeed cirBTC/USD | `0xf8855d2d3a41707411d309212a6f46029956c463` | `0xc1bdb1573b76628556e7e569bd83254c65104d81b09f8e3acf153487cc5af685` |
+| deploy MockFeed cirBTC/EUR | `0xb96cc268f8a7c1cb0e88c17ce3b6060282371aeb` | `0xec6c07c8a293fec04412c8c8a11e140b3d0881d6bf26eeb93c77706204fcdaed` |
+| deploy MockMarket cirBTC (Circle) / USDC | `0xdaea1fc5722b73707fcc01958ea4ad7af493c257` | `0x99b1201e7a639e64f81ac0c7d828e309f0a69e5996633ed66612808ef3558cc1` |
+
+## Not run yet on v3
+
+Automatic repayment by the keeper after a price drop (protected and unprotected positions, USDC and EURC), the tip-versus-gas
+receipt, and the latency benchmark.
+
+# v2 deployment (replaced by v3 on 2026-12-09), 2026-12-05
 
 Manifest: `contracts/deployments/arc-testnet.json`, deploy block 75,762,973. All 14 contracts are source-verified on the
 Arc Testnet explorer (Blockscout, full match). v1 is kept in `contracts/deployments/arc-testnet-v1.json`, marked deprecated.

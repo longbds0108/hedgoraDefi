@@ -218,6 +218,40 @@ export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Po
   };
 }
 
+/* ---------- Hedgora test markets: market-wide figures, no wallet needed ---------- */
+export interface TestMarketRow {
+  market: MarketRef;
+  lt: bigint;                       // WAD
+  totalDebt: bigint;                // debt token base units, interest to the block
+  liquidity: bigint;                // debt token held by the market
+  borrowRatePerSecond: bigint | null;
+  price: bigint; feedDecimals: number; priceUpdatedAt: number;
+}
+export interface TestMarketsSnapshot { block: bigint; blockTime: number; maxOracleAge: number | null; rows: TestMarketRow[] }
+
+/** The bundled mock markets of `net`, read at one block. */
+export async function readTestMarkets(net: ArcNetwork): Promise<TestMarketsSnapshot> {
+  const c = readClient(net);
+  const blk = await c.getBlock();
+  const at = { blockNumber: blk.number } as const;
+  const pm = net.deployment.protectionManager as Address | '';
+  const [maxOracleAge, rows] = await Promise.all([
+    pm ? c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'maxOracleAge' }).then(Number).catch(() => null) : Promise.resolve(null),
+    Promise.all(net.markets.filter((m) => m.mock).map(async (m): Promise<TestMarketRow> => {
+      const [lt, totalDebt, liquidity, borrowRatePerSecond, round, feedDecimals] = await Promise.all([
+        c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'lt' }),
+        c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'totalDebt' }),
+        c.readContract({ ...at, address: net.tokens[m.debt].address, abi: erc20Abi, functionName: 'balanceOf', args: [m.market] }),
+        c.readContract({ ...at, address: m.market, abi: mockMarketAbi, functionName: 'borrowRatePerSecond' }).catch(() => null),
+        c.readContract({ ...at, address: m.feed, abi: mockFeedAbi, functionName: 'latestRoundData' }),
+        c.readContract({ ...at, address: m.feed, abi: mockFeedAbi, functionName: 'decimals' }),
+      ]);
+      return { market: m, lt, totalDebt, liquidity, borrowRatePerSecond, price: round[1] > 0n ? BigInt(round[1]) : 0n, feedDecimals: Number(feedDecimals), priceUpdatedAt: Number(round[3]) };
+    })),
+  ]);
+  return { block: blk.number, blockTime: Number(blk.timestamp), maxOracleAge, rows };
+}
+
 /* ---------- activity: event history for one owner ---------- */
 export type ActivityKind = 'Deposited' | 'Withdrawn' | 'PolicyCreated' | 'PolicyUpdated' | 'PolicyStatusChanged' | 'AllocationChanged' | 'ProtectionExecuted' | 'Liquidated';
 export interface ActivityItem {
@@ -337,7 +371,16 @@ const ERROR_TEXT: Record<string, (args: readonly unknown[]) => string> = {
   InvalidParams: (a) => `Invalid policy parameter: ${String(a[0])}.`,
   NotExecutable: (a) => `Not executable: ${SKIP_TEXT[SKIP[Number(a[0])]] ?? 'skipped'}.`,
   NotKeeper: () => 'This policy is keeper-only: only allowlisted keepers may execute it.',
-  EnforcedPause: () => 'Hedgora is paused by the admin. Withdrawals and revokes still work.',
+  EnforcedPause: () => 'The admin pause blocks new exposure (new policies, added funds, resumes) for at most 7 days. Execution, releases, revokes and withdrawals still work.',
+  ExpectedPause: () => 'Hedgora is not paused.',
+  VersionChanged: (a) => `The policy changed since it was read (version ${String(a[0])} → ${String(a[1])}). Nothing was executed; the page re-reads the new terms.`,
+  ExecutorNotBound: () => 'The protection manager has no repay executor yet.',
+  HfNotImproved: () => 'The repayment did not raise the health factor, so the contract undid it.',
+  EmptyPriceUpdate: () => 'No signed price update was supplied.',
+  AlreadyQueued: () => 'This admin change is already queued.',
+  NotQueued: () => 'This admin change was never queued.',
+  TooEarly: (a) => `This admin change is still in its 24-hour delay (ready at ${new Date(Number(a[1]) * 1000).toISOString().replace('T', ' ').slice(0, 16)} UTC).`,
+  ChangeExpired: () => 'This queued admin change expired (14 days after it became ready). Queue it again.',
   Unhealthy: () => 'The mock market refuses this: the position would fall below health factor 1.00.',
   InsufficientLiquidity: () => 'The mock market no longer holds enough of this stablecoin to lend this amount. Its liquidity changed; the limit is re-read so you can try again within it.',
   RepayTooLarge: () => 'That is more than the outstanding debt, or more than one liquidation may repay (half the debt).',
@@ -346,7 +389,7 @@ const ERROR_TEXT: Record<string, (args: readonly unknown[]) => string> = {
   RateTooHigh: () => 'The borrow rate is above the mock market cap (100 % a year).',
   ERC20InsufficientBalance: () => 'Your wallet balance is too low for this amount.',
   ERC20InsufficientAllowance: () => 'The token allowance is too low. Approve again.',
-  OwnableUnauthorizedAccount: () => 'Only the owner of this contract can do this. For the mock price feeds that is the keeper wallet.',
+  OwnableUnauthorizedAccount: () => 'Only the owner of this contract can do this. For the mock price feeds that is a separate feed-owner wallet, not the keeper.',
 };
 
 export function explainError(e: unknown): string {

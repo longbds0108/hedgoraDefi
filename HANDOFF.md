@@ -26,10 +26,12 @@ FIX 1 → 2 → 4 → 5 → 6 → 7 → UX-1 (phần contract, nằm trong bản
 | FIX 6: `executeProtection(id, expectedVersion)`, keeper + bench nhận v2/v3 | xong, đã push (nút UI chuyển ở FIX 8) | `c392eaf` |
 | FIX 7: Slither, coverage, CI fork-test, THREAT_MODEL | xong, commit local (chưa push) | xem `git log` |
 | UX-1: createPolicyWithDeposit, topUpPolicy, depositAndAllocate, previewPolicy, permit (đã xác minh EIP-2612 trên USDC/EURC testnet) | xong, commit local (chưa push) | xem `git log` |
-| FIX 8 | **đang chờ chủ dự án: (1) tạo `contracts/.env` với `DEPLOYER_PRIVATE_KEY`, (2) thêm `FEED_OWNER_PRIVATE_KEY` vào `keeper/.env`, (3) nói chữ "deploy"**. Script đã sẵn sàng và đã diễn tập trên anvil (xem dưới) | |
+| FIX 8: deploy v3 + đồng bộ web/keeper/bench/docs, tab "Hedgora test markets" trên /markets, `lib/integration-status.ts` | xong, commit local (chưa push). Railway vẫn chạy v2 cho tới khi chủ dự án đổi biến và push | xem `git log` |
 | FIX 3, UX-2..7 | chưa làm | |
 
 Chuẩn bị FIX 8 (2026-12-09): `deploy-testnet.mjs` tự đọc `DEPLOYER_PRIVATE_KEY` từ `contracts/.env` và địa chỉ (chỉ địa chỉ) của `FEED_OWNER_PRIVATE_KEY` trong `keeper/.env`; từ chối nếu feed owner trùng keeper hoặc deployer; sau deploy kiểm tra code ở mọi địa chỉ, `owner()` của 2 feed, `ADMIN_DELAY`; ghi manifest v3 và lưu bản v2 thành `arc-testnet-v2.json`. Diễn tập trên anvil (chain id 5042002, khoá test công khai của anvil): 23 giao dịch, 14,78 triệu gas ≈ 0,37 USDC ở 25 gwei, không lộ khoá trong log/manifest. Lệnh chạy thật: `cd contracts && forge build && KEEPER_ADDRESS=0xeB547BF08F04bcF8911dCCD0989175513a9E0089 SUPPLY_USDC=0 node script/deploy-testnet.mjs`. Số dư lúc đó: deployer 4,71 USDC / 0 EURC; ví bench và proof đều 0. Thanh khoản market (USDC và EURC) thêm sau ở FIX 3 khi đã nạp tiền (`market.supply`).
+
+Kết quả QA lúc FIX 8: forge 213 pass / 0 fail / 4 skip (contract không đổi từ UX-1), web 53/53, typecheck sạch, `next build` đạt, keeper e2e đạt hết, dry-run keeper trên v3 nhận `v3: executeProtection(id, expectedVersion)`. Ảnh /markets ở 1440 và 390: 4 market v3 đọc on-chain, tràn ngang 0, không lỗi console.
 
 Kết quả QA lúc UX-1: forge 213 pass / 0 fail / 4 skip, PM 100 % line / 98.63 % branch, Slither 0 Medium trở lên (23 kết quả Low/Info), keeper e2e 25/25, bench test đạt. `previewPolicy` trả giá dưới dạng tỉ lệ WAD so với giá hiện tại (adapter chỉ báo collateralValue, không có giá đơn vị): UI nhân với giá hiện tại.
 
@@ -37,9 +39,16 @@ Kết quả QA lúc FIX 7: forge 187 pass / 0 fail / 4 skip, coverage PM 100 % l
 
 Kết quả QA lúc `c392eaf`: forge 178 pass / 0 fail / 4 skip (skip = fork test), fork 12/12 (`FORK_TESTS=true`), keeper e2e đạt hết (gồm kịch bản 17/17b của FIX 6), bench test đạt, web 53/53, typecheck sạch.
 
-**Lưu ý quan trọng:** contract **v2 vẫn đang chạy thật** trên Arc Testnet (manager `0x856577feD956Add245664498053CAE2E607CAB7D`). Code nguồn trong repo đã là v3 (chưa deploy). Vì vậy:
-- `apps/web/lib/abi.ts` vẫn là ABI v2. **Không chạy `contracts/script/gen-abi.mjs` trước FIX 8**, nếu không app gọi sai hàm trên v2.
-- Keeper và `bench/independent-executor.mjs` tự nhận v3 bằng cách gọi `ADMIN_DELAY()` (v2 không có hàm này) rồi chọn chữ ký `executeProtection` tương ứng. Dry-run trên v2 thật đã cho kết quả `executeInterface: v2`.
+**v3 đã deploy (2026-12-09, block 76443788, verify đủ 14 hợp đồng trên Blockscout).** Địa chỉ trong `contracts/deployments/arc-testnet.json` (v2 lưu ở `arc-testnet-v2.json`):
+- ProtectionManager `0xd21bc27Fce74BEc374F9454e4e79af1D522b2642`, ReserveVault `0xfFE873cDaAF1755268FC130E8d61fc7d79c9B903`, RepayExecutor `0xebF155711b2668e533fbb45130961550b3e44183`.
+- Feed USD `0x5B234eFa8e6A9A2De78C123B4db39c147711263C`, feed EUR `0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5`, MockCirBTC `0xFf5049a4D872E71E4C1B47e46b22A6D07d16D9E6`; 4 market + 4 adapter xem manifest.
+- Ví (chỉ Arc Testnet, khoá chỉ nằm trong `.env` không track, quyền 600): deployer/owner mới `0xB154F7928c3C38b2e44AaED02b63ee47952228Be` (`contracts/.env` `DEPLOYER_PRIVATE_KEY`); feed owner `0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4` (`keeper/.env` `FEED_OWNER_PRIVATE_KEY`); keeper vẫn `0xeB54…0089`; bench `0xe562…63d9`; proof protected `0x4261…31D4`; proof unprotected `0x098C…a9b1`. Ví cũ `0x6908…446B` không còn khoá (chủ dự án xác nhận), còn kẹt ~84,7 USDC / 20 EURC / 0,0002 cirBTC.
+- Lần chạy đầu hỏng ở `setBorrowRate` (hết gas vì gas limit đúng bằng estimate): 5 contract mồ côi + tx lỗi ghi trong manifest (`abandonedPartialRun`) và `docs/TESTNET_EVIDENCE.md`. `deploy-testnet.mjs` nay cộng 50 % gas dự phòng.
+- Kiểm tra bằng eth_call sau deploy: owner = deployer, `isKeeper(keeper)`, 4 adapter, wiring vault/executor, `maxOracleAge` 3600, `paused` false, `MIN_TIP` 10000, `owner()` của 2 feed = feed owner.
+- Verify: Blockscout `/api` (kiểu Etherscan) bị rate-limit từ máy này; dùng `POST /api/v2/smart-contracts/{addr}/verification/via/standard-input` với file từ `forge verify-contract … --show-standard-json-input`. Python urllib lỗi SSL trên máy này: dùng curl.
+- **Railway vẫn trỏ v2** cho tới khi chủ dự án đặt `PROTECTION_MANAGER=0xd21bc27Fce74BEc374F9454e4e79af1D522b2642` và xoá `REFRESH_MOCK_FEEDS` (keeper không còn là chủ feed).
+- Thanh khoản 4 market v3 đang là 0; feed sẽ cũ sau 1 h vì chưa có tiến trình cập nhật giá: cả hai làm ở FIX 3 (`market.supply`, `keeper/feed-refresher.mjs` chạy bằng ví feed owner).
+- `apps/web/tsconfig.json` bật `allowImportingTsExtensions`: file trong `lib/` được test bằng `node --test` phải import file khác kèm đuôi `.ts`.
 - Mỗi lần push lên `main` thì Vercel và keeper trên Railway tự deploy lại.
 
 ### 0.2 Thoả thuận với chủ dự án (bắt buộc)
@@ -52,14 +61,14 @@ Kết quả QA lúc `c392eaf`: forge 178 pass / 0 fail / 4 skip (skip = fork tes
 - Mọi thay đổi contract phải có test. Không xoá hay nới test cũ; test phải đổi theo spec mới thì viết lại để kiểm quy tắc mới và báo rõ.
 - Địa chỉ contract mới phải được xác minh bằng `eth_getCode`/`eth_call`, ghi ngày xác minh trong comment.
 - **Khoá bí mật:** chỉ đọc từ biến môi trường hoặc `.env` không track. Không in ra log hay chat, không ghi vào file, không commit. Thiếu khoá thì dừng lại và hỏi.
-  - `contracts/.env`: `DEPLOYER_PRIVATE_KEY` (ví 0x6908…446B, owner testnet theo quyết định). Lúc ghi tài liệu này file chưa tồn tại; chủ dự án sẽ tạo.
+  - `contracts/.env`: `DEPLOYER_PRIVATE_KEY` (ví 0xB154…28Be, tạo ngày 2026-12-09 theo yêu cầu chủ dự án vì không còn khoá của 0x6908…446B; là owner v3 trên testnet).
   - `keeper/.env` (mode 600): `FEED_OWNER_PRIVATE_KEY` (ví do chủ dự án tạo; địa chỉ lấy từ khoá, không in khoá), `BENCH_EXECUTOR_PRIVATE_KEY`, `PROOF_PROTECTED_PRIVATE_KEY`, `PROOF_UNPROTECTED_PRIVATE_KEY`. Cả `contracts/.env` và `keeper/.env` đều đã có trong gitignore (`contracts/.gitignore:5`, `.gitignore:6`).
 - Ví (địa chỉ công khai, chỉ dùng trên Arc Testnet):
   - BENCH_EXECUTOR `0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9`: cần ~8 USDC và ~5 EURC.
   - PROOF_PROTECTED `0x42614A8782C36D94125d995f14BD12260e6E31D4`: cần ~0.0004 cirBTC và ~2 USDC.
   - PROOF_UNPROTECTED `0x098Ca371DB842c725DE34a184BFF9aac743Ca9b1`: cần ~0.0004 cirBTC và ~1 USDC.
   - FEED_OWNER: ~1 USDC gas.
-  - Deployer 0x6908…446B: ~60 USDC và ~50 EURC (thanh khoản cho market v3 + gas).
+  - Deployer 0xB154…28Be: USDC và EURC cho thanh khoản market v3 + gas (thay cho 0x6908…446B, không còn khoá).
   - Đây là số ước tính, gửi cho chủ dự án ngày 2026-12-09. Số chốt tính lại ở FIX 3.
   - Không dùng ví demo `0xd3cC…Eab7` cho proof. Keeper `0xeB54…0089` vẫn là executor và **không** được làm owner của feed v3.
 - **Railway:** chủ dự án tự thao tác trên dashboard; agent **không chạy lệnh `railway`**. Trước mỗi phase, gửi checklist: dừng hay chạy service nào, biến nào đổi sang giá trị gì (ghi tên biến, không ghi khoá), và lúc nào làm. Chờ chủ dự án trả lời "xong" rồi mới chạy phase đó. Sau bench, gửi checklist khôi phục cấu hình chạy thường trên v3.

@@ -10,7 +10,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 const val = (key, fallback = '') => (process.env[key] ?? fallback).trim();
 const rpc = val('ARC_RPC_URL', 'https://rpc.testnet.arc.io');
 const ws = val('ARC_WS_URL', rpc.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:'));
-const manager = val('PROTECTION_MANAGER', '0x856577feD956Add245664498053CAE2E607CAB7D');
+const manager = val('PROTECTION_MANAGER', '0xd21bc27Fce74BEc374F9454e4e79af1D522b2642');
 const key = val('BENCH_EXECUTOR_PRIVATE_KEY');
 const ids = val('BENCH_POLICY_IDS').split(',').map((s) => s.trim()).filter(Boolean).map(BigInt);
 if (!/^0x[0-9a-fA-F]{64}$/.test(key) || ids.length !== 1) throw new Error('Set BENCH_EXECUTOR_PRIVATE_KEY and one BENCH_POLICY_IDS id.');

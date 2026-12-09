@@ -18,7 +18,7 @@ const env = (key, fallback = '') => (process.env[key] ?? fallback).trim();
 const mode = env('BENCH_MODE', process.argv[2] ?? 'auto');
 const rpc = env('ARC_RPC_URL', 'https://rpc.testnet.arc.io');
 const ws = env('ARC_WS_URL', rpc.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:'));
-const manager = env('PROTECTION_MANAGER', '0x856577feD956Add245664498053CAE2E607CAB7D');
+const manager = env('PROTECTION_MANAGER', '0xd21bc27Fce74BEc374F9454e4e79af1D522b2642');
 const scheduleMs = Number(env('BENCH_SCHEDULE_MS', '3000'));
 const timeoutMs = Number(env('BENCH_EXECUTION_TIMEOUT_MS', '45000'));
 const casesFile = resolve(env('BENCH_CASES_FILE', resolve(here, 'cases.json')));

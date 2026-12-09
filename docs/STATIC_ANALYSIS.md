@@ -1,6 +1,6 @@
 # Static analysis and coverage
 
-Run on 2026-12-09 against the contract v3 source (not yet deployed): first at the FIX 7 commit, then again after the one-step funding and preview functions (UX-1).
+Run on 2026-12-09 against the contract v3 source (deployed on Arc Testnet on 2026-12-09): first at the FIX 7 commit, then again after the one-step funding and preview functions (UX-1).
 
 ## Slither
 

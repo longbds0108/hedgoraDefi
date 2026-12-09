@@ -104,7 +104,7 @@ Tests: `test/AdminTimelock.t.sol`, including `testFuzz_FreeBalanceAlwaysWithdraw
 - **Ownership.** `renounceOwnership` (inherited from OpenZeppelin `Ownable`) would freeze the adapter list and the
   oracle window forever. A pause in force would still end within 7 days. Ownership moves in two steps
   (`Ownable2Step`), so a wrong address in `transferOwnership` changes nothing until that address accepts.
-- **Single key.** On testnet the owner is the deployer key 0x6908…446B, by decision. A mainnet deployment should be
+- **Single key.** On testnet v3 the owner is the deployer key 0xB154…28Be, by decision. A mainnet deployment should be
   owned by a multisig (next section).
 
 ## Handover to a multisig (for a future mainnet deployment)
@@ -153,6 +153,6 @@ Rehearsal (2026-12-09, local anvil fork of Arc Testnet, nothing sent to a real c
 
 | Deployment | Owner | Timelock / expiring pause |
 |---|---|---|
-| Arc Testnet v2 (`contracts/deployments/arc-testnet.json`, until v3 replaces it) | deployer 0x6908…446B, single key | No: built before this change |
-| Arc Testnet v3 (after FIX 8) | deployer 0x6908…446B, single key, by decision | Yes |
+| Arc Testnet v2 (`contracts/deployments/arc-testnet-v2.json`, replaced 2026-12-09) | deployer 0x6908…446B, single key | No: built before this change |
+| Arc Testnet v3 (`contracts/deployments/arc-testnet.json`, 2026-12-09) | deployer 0xB154…28Be, single key, by decision | Yes |
 | Arc Mainnet (`contracts/deployments/arc-mainnet*.json`) | single key | No: built before this change; paused by `script/mainnet-pause.mjs` |

@@ -32,7 +32,7 @@ const DRY = args.has('--dry-run');
 
 const env = (k, d) => (process.env[k] ?? '').trim() || d;
 const RPC = env('ARC_RPC_URL', 'https://rpc.testnet.arc.io');
-const MANAGER = env('PROTECTION_MANAGER', '0x856577feD956Add245664498053CAE2E607CAB7D');
+const MANAGER = env('PROTECTION_MANAGER', '0xd21bc27Fce74BEc374F9454e4e79af1D522b2642');
 const INTERVAL_MS = Number(env('INTERVAL_MS', '1000')); // fallback polling only; normal mode follows new blocks
 // Minimum time between two rounds. Arc's public RPC refuses bursts of reads; 2 s keeps a round at about 10 reads.
 const ROUND_MIN_INTERVAL_MS = Number(env('ROUND_MIN_INTERVAL_MS', '2000'));
@@ -100,7 +100,7 @@ const log = (level, msg, extra = {}) => console.log(JSON.stringify({ t: new Date
 const DEPRECATED_V1_MANAGER = '0x9e9e5594e93eb5df6b1055ad0dca43180bd1dce8';
 if (!/^0x[0-9a-fA-F]{40}$/.test(MANAGER)) { log('error', 'PROTECTION_MANAGER is not an address', { manager: MANAGER }); process.exit(2); }
 if (MANAGER.toLowerCase() === DEPRECATED_V1_MANAGER) {
-  log('error', 'Refusing to run: PROTECTION_MANAGER is the deprecated v1 manager (exposed admin key). Use ProtectionManager v2 0x856577feD956Add245664498053CAE2E607CAB7D.', { manager: MANAGER });
+  log('error', 'Refusing to run: PROTECTION_MANAGER is the deprecated v1 manager (exposed admin key). Use ProtectionManager v3 0xd21bc27Fce74BEc374F9454e4e79af1D522b2642.', { manager: MANAGER });
   process.exit(2);
 }
 const hf = (x) => (x === undefined || x === null ? null : x > 10n ** 30n ? 'inf' : Number(formatUnits(x, 18)).toFixed(4));

@@ -29,10 +29,10 @@ Set variables in the shell or an untracked local `.env`:
 
 ```sh
 KEEPER_PRIVATE_KEY=0x...                 # funded testnet keeper key
-BENCH_FEED_OWNER_PRIVATE_KEY=0x...       # verified owner of the mock feeds
+BENCH_FEED_OWNER_PRIVATE_KEY=0x...       # verified owner of the mock feeds (v3: the feed-owner wallet)
 ARC_RPC_URL=https://rpc.testnet.arc.io
 ARC_WS_URL=wss://rpc.testnet.arc.io
-PROTECTION_MANAGER=0x856577feD956Add245664498053CAE2E607CAB7D
+PROTECTION_MANAGER=0xd21bc27Fce74BEc374F9454e4e79af1D522b2642
 BENCH_CASES_FILE=../bench/cases.json
 BENCH_MODE=auto
 ```

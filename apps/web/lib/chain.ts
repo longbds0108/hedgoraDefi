@@ -1,4 +1,5 @@
 import { defineChain, type Address, type Chain } from 'viem';
+import { INTEGRATIONS } from './integration-status.ts';
 
 /**
  * Arc Mainnet and Testnet — values from docs.arc.io (connect-to-arc, rpc-endpoints, contract-addresses).
@@ -86,23 +87,24 @@ const deployment = (pm?: string, rv?: string) => ({ protectionManager: (pm || ''
 
 const TESTNET_RPC = process.env.NEXT_PUBLIC_ARC_RPC_URL || 'https://rpc.testnet.arc.io';
 const MAINNET_RPC = process.env.NEXT_PUBLIC_ARC_MAINNET_RPC_URL || 'https://rpc.mainnet.arc.io';
-/** Arc Testnet deployment v2, verified on Blockscout (contracts/deployments/arc-testnet.json). Unaudited. Env vars override. */
+/** Arc Testnet deployment v3 (2026-12-09), source-verified on Blockscout (contracts/deployments/arc-testnet.json). Unaudited.
+ *  Code at every address and the feed owners were checked by eth_getCode / eth_call on 2026-12-09. Env vars override. */
 export const TESTNET_CORE = {
-  protectionManager: '0x856577feD956Add245664498053CAE2E607CAB7D',
-  reserveVault: '0x4b3260A73561f4c3DeC8aCF415E87fC3c49b999C',
-  repayExecutor: '0x18E337AeA088dc39984596b8fAE5F0AD1c1242B8',
+  protectionManager: '0xd21bc27Fce74BEc374F9454e4e79af1D522b2642',
+  reserveVault: '0xfFE873cDaAF1755268FC130E8d61fc7d79c9B903',
+  repayExecutor: '0xebF155711b2668e533fbb45130961550b3e44183',
 } as const;
 /** Circle's official Arc Testnet cirBTC (docs.arc.io contract-addresses), obtained from faucet.circle.com. */
 const CIRCLE_CIRBTC = { symbol: 'cirBTC', address: '0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF', decimals: 8, mintable: false } as const;
 /** Testnet-only mocks deployed with the core. The lending markets and price feeds are Hedgora mocks, not real protocols. */
 export const TESTNET_MOCKS = {
-  cirBTC: { symbol: 'mcirBTC', address: '0xac068245Ae74D818eA88394c96112859180F1e9D', decimals: 8, mintable: true },
-  feeds: { USD: '0xE7DdBb48f45c13D01869beF58d7231D0972f4d35', EUR: '0x7a4b134ed5826b86839AB10c81D99786B9549626' },
+  cirBTC: { symbol: 'mcirBTC', address: '0xFf5049a4D872E71E4C1B47e46b22A6D07d16D9E6', decimals: 8, mintable: true },
+  feeds: { USD: '0x5B234eFa8e6A9A2De78C123B4db39c147711263C', EUR: '0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5' },
   markets: [
-    { key: 'cirbtc-usdc', debt: 'USDC', circle: true, market: '0x118E5Bfa3Ef9F0de2F0a715fB810f2f0bed4B2eA', adapter: '0x0BA28ffc45E9DD098528C8293BdC0fA8B1a26bbd', feed: '0xE7DdBb48f45c13D01869beF58d7231D0972f4d35' },
-    { key: 'cirbtc-eurc', debt: 'EURC', circle: true, market: '0x1dD8C448d19fe1dd60Dea88b0Cd1A36eF0baba7F', adapter: '0x1249385C288b6a6099ED3DB83FF274E7491B8971', feed: '0x7a4b134ed5826b86839AB10c81D99786B9549626' },
-    { key: 'mock-usdc', debt: 'USDC', circle: false, market: '0x8B8eE18ce5b5e3d1BcA4872532C306248d68CFdb', adapter: '0x9E61b3dC705DE7BeCd608e1c2699102D91F041DE', feed: '0xE7DdBb48f45c13D01869beF58d7231D0972f4d35' },
-    { key: 'mock-eurc', debt: 'EURC', circle: false, market: '0x59D9fa4237a04aE1A89987879322866B79Fc0217', adapter: '0xCfC81aEaCfdD4361f44d2B016f272de324DFF216', feed: '0x7a4b134ed5826b86839AB10c81D99786B9549626' },
+    { key: 'cirbtc-usdc', debt: 'USDC', circle: true, market: '0x3C278e121A4115e62D855955f99ca390FD4ECa2E', adapter: '0xc8e46b19490712163f1F25F62902c3A79Fb49847', feed: '0x5B234eFa8e6A9A2De78C123B4db39c147711263C' },
+    { key: 'cirbtc-eurc', debt: 'EURC', circle: true, market: '0xb7E3579dfc334cc1847CFDB698c05a056d998909', adapter: '0xBc533482d459D28076BC4BAed5aC75B3186EdE45', feed: '0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5' },
+    { key: 'mock-usdc', debt: 'USDC', circle: false, market: '0xC1b1240B831a01648aD767f5f74e1c4e8D945544', adapter: '0xca8C814E0F2e63331765CF16154F7a655AD2d4CC', feed: '0x5B234eFa8e6A9A2De78C123B4db39c147711263C' },
+    { key: 'mock-eurc', debt: 'EURC', circle: false, market: '0x37a1850c36A7ea6383B720c6Ad2FfcCF530169cB', adapter: '0x8fEe8884068d0DECA3D937231Bf9b41EB428A7cC', feed: '0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5' },
   ],
 } as const;
 const TESTNET_MARKETS: MarketRef[] = TESTNET_MOCKS.markets.map(({ circle, ...m }) => ({
@@ -146,7 +148,7 @@ export const NETWORKS: Record<NetworkId, ArcNetwork> = {
     },
     infra: infra({ tm: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA', mt: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275', gw: '0x0077777d7EBA4688BDeF3E311b846F25870A19B9', gm: '0x0022222ABE238Cc2C7Bb1f21003F0a260052475B', fx: '0xd68256f4D69C6BbEcB873D8588AE0Dc6B8E22E10' }),
     deployment: testnetDeployment, deployed: Boolean(testnetDeployment.protectionManager && testnetDeployment.reserveVault),
-    deployBlock: bundledTestnet ? 75762973n : null,
+    deployBlock: bundledTestnet ? 76443788n : null,
     markets: bundledTestnet ? TESTNET_MARKETS : [],
     readOnly: false,
   },
@@ -181,13 +183,14 @@ export const notDeployedReason = (net: ArcNetwork) =>
   `Hedgora contracts are not deployed on ${net.label} yet, so no transaction can be sent.`;
 
 export type IntegrationStatus = 'live' | 'testnet' | 'planned' | 'unknown';
+/** Notes come from lib/integration-status.ts, the single source for what is integrated where. */
 export const ECOSYSTEM: { name: string; role: string; status: IntegrationStatus; note: string; logo: string; desc: string }[] = [
-  { name: 'Arc Network', role: 'Settlement network', status: 'live', note: 'Testnet 5042002 read on chain · no mainnet deployment', logo: '/eco/arc.png', desc: 'USDC as gas. Blocks measured at about 0.5 s; finality per docs.arc.io.' },
+  { name: 'Arc Network', role: 'Settlement network', status: 'live', note: 'Testnet 5042002: Hedgora v3 live · Mainnet 5042: read-only', logo: '/eco/arc.png', desc: 'USDC as gas. Blocks measured at about 0.5 s; finality per docs.arc.io.' },
   { name: 'Circle', role: 'Stablecoin issuer', status: 'live', note: 'Issuer of USDC and EURC; testnet cirBTC collateral', logo: '/eco/circle.png', desc: 'Issues the USDC and EURC used for debt and reserves, and the testnet cirBTC collateral.' },
-  { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: 'Adapter built, not deployed: no Arc deployment', logo: '/eco/aave.png', desc: 'Loan, collateral and health factor data; repays debt through an approved position manager.' },
+  { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: `Adapter built, not deployed · ${INTEGRATIONS.aaveV4.short}`, logo: '/eco/aave.png', desc: 'Loan, collateral and health factor data; repays debt through an approved position manager.' },
   { name: 'Chainlink', role: 'Oracle', status: 'unknown', note: 'Data Feeds on Arc Mainnet; no testnet feed found', logo: '/eco/chainlink.png', desc: 'Price data behind health factors and triggers, where a feed exists.' },
   { name: 'Circle USDC', role: 'Reserve & gas asset', status: 'live', note: 'Read on both networks', logo: '/eco/usdc.png', desc: 'USDC and EURC for debt, reserves and repayment.' },
-  { name: 'Circle CCTP', role: 'USDC top-up', status: 'testnet', note: 'Top-up page · one transfer recorded on testnet', logo: '/eco/usdc.png', desc: 'Moves testnet USDC from five chains to Arc, then into the reserve.' },
+  { name: 'Circle CCTP', role: 'USDC top-up', status: 'testnet', note: `Top-up page · ${INTEGRATIONS.cctp.short}`, logo: '/eco/usdc.png', desc: 'Moves testnet USDC from five chains to Arc, then into the reserve.' },
   { name: 'RainbowKit', role: 'Wallet connection', status: 'testnet', note: 'Wallet modal on Arc Testnet · WalletConnect needs a project ID', logo: '/eco/rainbow.png', desc: 'Connects the wallet through wagmi 2; switches the network before each transaction.' },
-  { name: 'Morpho', role: 'Lending adapter', status: 'planned', note: 'Adapter built, not deployed: Arc Mainnet only', logo: '/eco/morpho.png', desc: 'Morpho Blue markets, with accrued debt and the oracle price.' },
+  { name: 'Morpho', role: 'Lending adapter', status: 'planned', note: `Adapter v1 · ${INTEGRATIONS.morpho.short}`, logo: '/eco/morpho.png', desc: 'Morpho Blue markets, with accrued debt and the oracle price.' },
 ];

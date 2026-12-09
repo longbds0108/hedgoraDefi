@@ -78,6 +78,9 @@ const art = (name) => JSON.parse(readFileSync(join(OUT, `${name}.sol`, `${name}.
 const txs = [];
 async function sendRaw(req, label) {
   const prep = await wal.prepareTransactionRequest({ account: deployer, chain, ...req });
+  // 50 % headroom: Arc makes about two blocks a second, so the estimate can run in the same second as the previous
+  // transaction while the real one lands a second later and does more work (setBorrowRate's accrue() writes storage).
+  prep.gas = (prep.gas * 3n) / 2n;
   const raw = await wal.signTransaction(prep);
   const hash = keccak256(raw);
   for (let i = 0; ; i++) {
@@ -174,7 +177,7 @@ const manifest = {
   audited: false,
   admin: admin
     ? { address: admin, status: 'pending: admin must call acceptOwnership() on ProtectionManager', transferTx: txs.at(-1).tx }
-    : { address: null, interimOwner: deployer.address, status: 'Testnet: the deployer 0x6908…446B remains owner by decision; a mainnet deployment would use a new multisig.' },
+    : { address: null, interimOwner: deployer.address, status: `Testnet: the deployer ${deployer.address} remains owner by decision; a mainnet deployment would use a new multisig.` },
   deployer: { address: deployer.address, note: 'throwaway key; owner only until the admin accepts, then no role. ReserveVault.deployer can only call bind(), already done.' },
   execution: 'permissionless by default; per-policy keeperOnly opt-in; optional executor tip (<= 50 bps, tipMax), paid from the policy allocation after the repayment is verified',
   keeper: keeper ? { address: keeper, allowlisted: true, mockFeedOwner: false } : null,

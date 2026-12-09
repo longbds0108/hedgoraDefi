@@ -1,3 +1,4 @@
+import { INTEGRATIONS } from '@/lib/integration-status';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArchitectureDiagram } from '@/components/architecture';
@@ -74,7 +75,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
             <span className="technical-label">05 / Execution flow</span>
             <h2>Atomic or nothing.</h2>
             <ol className="timeline">
-              <li data-tone="info"><span className="t-title">Keeper (or anyone) observes HF ≤ trigger</span><span className="t-meta">simulates first, submits executeProtection(id), or executeProtectionWithPrice(id, update) to push a signed oracle update in the same transaction</span></li>
+              <li data-tone="info"><span className="t-title">Keeper (or anyone) observes HF ≤ trigger</span><span className="t-meta">simulates first, submits executeProtection(id, version), or executeProtectionWithPrice(id, version, update) to push a signed oracle update in the same transaction</span></li>
               <li data-tone="info"><span className="t-title">Executor re-reads state</span><span className="t-meta">policy status, version, cooldown, expiry, oracle freshness</span></li>
               <li data-tone="info"><span className="t-title">Computes repayment</span><span className="t-meta">min(desired, debt, allocation, perExec, dailyLeft), minus the optional executor tip</span></li>
               <li data-tone="info"><span className="t-title">Repays through an allowlisted adapter</span><span className="t-meta">exact approval, post-condition: debt decreased by the amount (up to 2 base units of protocol rounding allowed)</span></li>
@@ -128,10 +129,12 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
               <div><dt>Keeper</dt><dd className="t-warning">testnet keeper on Railway, operator-run, follows new Arc blocks over WebSocket with at most one round every 2 s · no alert webhook configured yet · execution is permissionless, so the keeper is not a single point of failure</dd></div>
               <div><dt>Audit</dt><dd className="t-warning">none</dd></div>
               <div><dt>EURC reserve & EURC debt</dt><dd>same-asset repay · on Arc Testnet</dd></div>
-              <div><dt>CCTP V2 top-up</dt><dd className="t-success">in the app · one real Base Sepolia → Arc transfer recorded</dd></div>
-              <div><dt>Gateway · StableFX</dt><dd>researched, not integrated</dd></div>
-              <div><dt>Stork price adapter</dt><dd className="t-warning">built and tested · not deployed (no fresh Stork feed on testnet, no API key)</dd></div>
-              <div><dt>Morpho Blue · Aave V4 adapters</dt><dd className="t-warning">built, unit- and fork-tested · not deployed (no Arc Testnet deployment of either)</dd></div>
+              <div><dt>{INTEGRATIONS.hedgoraTestMarkets.name}</dt><dd className="t-success">{INTEGRATIONS.hedgoraTestMarkets.short}</dd></div>
+              <div><dt>{INTEGRATIONS.cctp.name} top-up</dt><dd className="t-success">{INTEGRATIONS.cctp.short}</dd></div>
+              <div><dt>{INTEGRATIONS.gatewayStableFx.name}</dt><dd>{INTEGRATIONS.gatewayStableFx.short}</dd></div>
+              <div><dt>{INTEGRATIONS.stork.name}</dt><dd className="t-warning">{INTEGRATIONS.stork.short}: {INTEGRATIONS.stork.detail}</dd></div>
+              <div><dt>{INTEGRATIONS.morpho.name} adapter</dt><dd className="t-warning">{INTEGRATIONS.morpho.short}: {INTEGRATIONS.morpho.detail}</dd></div>
+              <div><dt>{INTEGRATIONS.aaveV4.name} adapter</dt><dd className="t-warning">{INTEGRATIONS.aaveV4.short}: {INTEGRATIONS.aaveV4.detail}</dd></div>
             </dl>
             <p>The app shows only real on-chain reads. Until contracts are deployed, screens say so instead of showing sample data. <Link className="link" href="/dashboard">Open the app →</Link></p>
           </section>

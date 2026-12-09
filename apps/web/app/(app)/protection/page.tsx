@@ -30,7 +30,7 @@ export default function ProtectionPage() {
   const eligible = data?.positions.filter((p) => p.debt > 0n && p.livePolicyId === 0n) ?? [];
   const canCreate = source === 'live' && net.deployed && !!data && !data.paused && eligible.length > 0;
   const why = !net.deployed ? `Requires a deployed Protection Manager on ${net.label}` : source !== 'live' ? 'Connect a wallet on this network first'
-    : !data ? 'Reading on-chain state…' : data.paused ? 'Hedgora is paused by the admin' : 'Every position with debt already has a policy, or there is no debt to protect';
+    : !data ? 'Reading on-chain state…' : data.paused ? 'New policies are paused by the admin (for at most 7 days); execution and withdrawals still work' : 'Every position with debt already has a policy, or there is no debt to protect';
   return (
     <div className="page-container">
       <PageHeader title="Protection" sub="Create and manage bounded auto-repay policies. Every limit is enforced on-chain."
@@ -89,6 +89,8 @@ function PoliciesLive({ create, setCreate }: { create: string | null; setCreate:
   );
 }
 
+const PAUSED_REASON = 'The admin pause blocks new exposure (new policies, added funds, resumes) for at most 7 days. Execution, releases, revokes and withdrawals still work.';
+
 function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => void }) {
   const { net } = useApp();
   const { data, send, busy, readOnly } = usePortfolio();
@@ -131,16 +133,16 @@ function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => void }) {
       {pol.allocation === 0n && <p className="tiny t-warning" style={{ margin: 0 }}>No allocation: there is nothing to repay with. Add an allocation from your free {stable} reserve.</p>}
       <div className="row-wrap">
         {q?.skip === 'None' && !pol.params.keeperOnly && (
-          <button className="btn btn-primary btn-sm" disabled={busy || data!.paused || readOnly}
-            title={readOnly ? READ_ONLY_REASON : 'executeProtection is permissionless: you do not have to wait for the keeper. Any tip goes to the account that executes, here your own.'}
-            onClick={() => send(`Execute policy #${pol.id}`, [{ label: `Repay ${t(q.amount)} from the allocation`, call: call('executeProtection', [pol.id]) }])}>Execute now</button>
+          <button className="btn btn-primary btn-sm" disabled={busy || readOnly}
+            title={readOnly ? READ_ONLY_REASON : 'executeProtection is permissionless: you do not have to wait for the keeper. Any tip goes to the account that executes, here your own. The call carries the policy version shown here, so it refuses to run if the policy changed in the meantime.'}
+            onClick={() => send(`Execute policy #${pol.id}`, [{ label: `Repay ${t(q.amount)} from the allocation`, call: call('executeProtection', [pol.id, pol.version]) }])}>Execute now</button>
         )}
         {pol.status === 'active'
           ? <button className="btn btn-secondary btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => send(`Pause policy #${pol.id}`, [{ label: 'Pause policy', call: call('pausePolicy', [pol.id]) }])}><IPause size={14} />Pause</button>
-          : <button className="btn btn-secondary btn-sm" disabled={busy || pol.expired || data!.paused || readOnly} title={readOnly ? READ_ONLY_REASON : pol.expired ? 'Expired: edit the expiry first' : undefined}
+          : <button className="btn btn-secondary btn-sm" disabled={busy || pol.expired || data!.paused || readOnly} title={readOnly ? READ_ONLY_REASON : pol.expired ? 'Expired: edit the expiry first' : data!.paused ? PAUSED_REASON : undefined}
               onClick={() => send(`Resume policy #${pol.id}`, [{ label: 'Resume policy', call: call('resumePolicy', [pol.id]) }])}><IPlay size={14} />Resume</button>}
         <button className="btn btn-secondary btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={onEdit}>Edit limits</button>
-        <button className="btn btn-secondary btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => setAlloc('add')}>Add funds</button>
+        <button className="btn btn-secondary btn-sm" disabled={busy || data!.paused || readOnly} title={readOnly ? READ_ONLY_REASON : data!.paused ? PAUSED_REASON : undefined} onClick={() => setAlloc('add')}>Add funds</button>
         <button className="btn btn-secondary btn-sm" disabled={busy || pol.allocation === 0n || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => setAlloc('remove')}>Release funds</button>
         <button className="btn btn-danger-outline btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => setRevoke(true)}><ITrash size={14} />Revoke</button>
       </div>

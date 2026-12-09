@@ -17,10 +17,14 @@ import {
   type MorphoMarket, type SortDir,
 } from '@/lib/markets';
 import type { MorphoResponse } from '@/lib/morpho-read';
+import { readTestMarkets, type TestMarketsSnapshot } from '@/lib/hedgora';
+import { INTEGRATIONS } from '@/lib/integration-status';
+import { ago, fmtTok } from '@/components/hedgora-ui';
 import { CHAIN_NAME, LOGO_SOURCE_LABEL, pickTokenLogo, tokenKey } from '@/lib/token-logos';
 
-type Source = 'morpho' | 'aave';
+type Source = 'hedgora' | 'morpho' | 'aave';
 const ARC = NETWORKS.mainnet;
+const TESTNET = NETWORKS.testnet;
 /** Morpho markets Hedgora's adapter reads on Arc Mainnet. */
 const ADAPTER_MARKETS = new Set(ARC.markets.map((m) => m.marketId?.toLowerCase()).filter(Boolean));
 const hasAdapter = (id: string) => ADAPTER_MARKETS.has(id.toLowerCase());
@@ -225,6 +229,69 @@ function SkeletonRows({ cols }: { cols: number }) {
 }
 const Partial = ({ missing }: { missing: string[] }) =>
   missing.length ? <span className="badge badge-warning mk-partial" title={`Not returned by the source: ${missing.join(', ')}`}>Partial</span> : null;
+
+/* ---------- Hedgora test markets (Arc Testnet), read on chain ---------- */
+function useTestMarkets() {
+  const [data, setData] = useState<(TestMarketsSnapshot & { at: number }) | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { const s = await readTestMarkets(TESTNET); setData({ ...s, at: Date.now() }); setErr(null); }
+    catch (e: any) { setErr(e?.shortMessage || e?.message || 'Could not read the test markets.'); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  return { data, err: data ? null : err, staleErr: data ? err : null, loading, refresh: load };
+}
+
+const aprOf = (ratePerSecond: bigint) => Number((ratePerSecond * 365n * 86_400n * 10_000n) / 10n ** 18n) / 100;
+
+function HedgoraTable({ snap, err, q }: { snap: TestMarketsSnapshot | null; err: string | null; q: string }) {
+  const cols = 7;
+  const needle = q.trim().toLowerCase();
+  const list = (snap?.rows ?? []).filter((r) => !needle || [r.market.collateral.symbol, r.market.debt, r.market.key, r.market.market].some((x) => x.toLowerCase().includes(needle)));
+  return (
+    <table className="data-table mk-table">
+      <thead><tr>
+        <th title="Collateral / debt. The markets and their price feeds are Hedgora mocks on Arc Testnet">Market</th>
+        <th className="r" title="Liquidation threshold: the position is liquidatable below health factor 1.00">LT</th>
+        <th className="r" title="totalDebt(): all borrowers, interest accrued to the block">Total debt</th>
+        <th className="r" title="Debt token held by the market: what can be borrowed now">Liquidity now</th>
+        <th className="r" title="Mock borrow rate, simple interest, as an annual rate">Borrow APR</th>
+        <th className="r" title="Mock feed price of one collateral unit in the debt token">Price</th>
+        <th className="r" title="Time since the mock feed was last updated, at the block read. Executions skip once it is older than the oracle window">Price age</th>
+      </tr></thead>
+      <tbody>
+        {err ? <TableState cols={cols}><span className="mk-error">Could not read the Hedgora test markets on Arc Testnet: {err}</span></TableState>
+          : !snap ? <TableState cols={cols}>Reading Arc Testnet…</TableState>
+          : list.length === 0 ? <TableState cols={cols}>No market matches this search.</TableState>
+          : list.map((r) => {
+            const d = TESTNET.tokens[r.market.debt].decimals;
+            const age = snap.blockTime - r.priceUpdatedAt;
+            const stale = snap.maxOracleAge !== null && age > snap.maxOracleAge;
+            return (
+              <tr key={r.market.key} data-market={r.market.key}>
+                <td>
+                  <div className="mk-cell">
+                    <span className="mk-pair">{r.market.collateral.symbol} / {r.market.debt}</span>
+                    <a className="mono mk-addr link" href={explorerAddress(TESTNET, r.market.market)} target="_blank" rel="noreferrer" title={`Market ${r.market.market} on Arc Testnet`}>{shortAddr(r.market.market)}</a>
+                    <span className="tiny muted">{r.market.label.replace('Hedgora test market · ', '')}</span>
+                  </div>
+                </td>
+                <td className="r mono">{pct(Number(r.lt) / 1e18)}</td>
+                <td className="r mono">{fmtTok(r.totalDebt, d, 2)} {r.market.debt}</td>
+                <td className="r mono">{fmtTok(r.liquidity, d, 2)} {r.market.debt}</td>
+                <td className="r mono">{r.borrowRatePerSecond === null ? '—' : `${aprOf(r.borrowRatePerSecond).toFixed(2)} %`}</td>
+                <td className="r mono">{r.price > 0n ? `${fmtTok(r.price, r.feedDecimals, 2)} ${r.market.debt}` : '—'}</td>
+                <td className="r">{r.priceUpdatedAt ? <>{ago(age)}{stale && <> <span className="badge badge-warning" title={`Older than the ${ago(snap.maxOracleAge!)} oracle window: protections on this market skip until the feed owner posts a price`}>Stale</span></>}</> : '—'}</td>
+              </tr>
+            );
+          })}
+      </tbody>
+    </table>
+  );
+}
 
 /* ---------- Morpho table ---------- */
 type MorphoKey = 'lltv' | 'supplied' | 'borrowed' | 'liquidity' | 'reallocatable' | 'borrowApy' | 'supplyApy';
@@ -558,14 +625,14 @@ function TotalPill({ label, sum, unit, title }: { label: string; sum: { total: n
 }
 function setUrl(s: Source, id: string | null) {
   const p = new URLSearchParams();
-  if (s === 'aave') p.set('source', 'aave');
+  if (s !== 'hedgora') p.set('source', s);
   if (id) p.set(s === 'aave' ? 'reserve' : 'market', id);
   const qs = p.toString();
   window.history.replaceState(null, '', qs ? `/markets?${qs}` : '/markets');
 }
 
 export default function MarketsPage() {
-  const [source, setSource] = useState<Source>('morpho');
+  const [source, setSource] = useState<Source>('hedgora');
   const [q, setQ] = useState('');
   const [loanSel, setLoanSel] = useState<Set<string>>(new Set());
   const [colSel, setColSel] = useState<Set<string>>(new Set());
@@ -575,11 +642,13 @@ export default function MarketsPage() {
   const [openReserve, setOpenReserve] = useState<number | null>(null);
   const morpho = useSnapshot<MorphoResponse>('/api/morpho-arc', 'Morpho markets');
   const aave = useSnapshot<AaveV4Response>('/api/aave-v4', 'Aave V4');
+  const test = useTestMarkets();
   const rows = morpho.data?.markets ?? null;
 
   // ?source=aave, ?market=<id> and ?reserve=<n> are read once, so links from other pages land on the right view.
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
+    if (p.get('source') === 'morpho') setSource('morpho');
     if (p.get('source') === 'aave') { setSource('aave'); const n = p.get('reserve'); if (n && /^\d+$/.test(n)) setOpenReserve(Number(n)); }
     const id = p.get('market');
     if (id) { setSource('morpho'); setOpenId(id.toLowerCase()); }
@@ -601,14 +670,20 @@ export default function MarketsPage() {
   const morphoTotals = useMemo(() => (rows ? { loans: sumUsd(visibleMorpho.map((r) => r.borrowedUsd)), liq: sumUsd(visibleMorpho.map((r) => r.liquidityUsd)) } : null), [rows, visibleMorpho]);
   const aaveTot = useMemo(() => (aave.data ? aaveTotals(aave.data) : null), [aave.data]);
   const morphoBlock = useMemo(() => maxBlock((rows ?? []).flatMap((r) => [r.blocks.state, r.blocks.liquidity, r.blocks.apy])), [rows]);
-  const anyFilter = q !== '' || (source === 'morpho' ? loanSel.size + colSel.size > 0 || showUnlisted : assetSel.size > 0);
+  const anyFilter = q !== '' || (source === 'morpho' ? loanSel.size + colSel.size > 0 || showUnlisted : source === 'aave' ? assetSel.size > 0 : false);
+  const testDebt = (sym: 'USDC' | 'EURC') => test.data ? fmtTok(test.data.rows.filter((r) => r.market.debt === sym).reduce((a, r) => a + r.totalDebt, 0n), TESTNET.tokens[sym].decimals, 2) : '—';
   const clear = () => { setQ(''); setLoanSel(new Set()); setColSel(new Set()); setAssetSel(new Set()); setShowUnlisted(false); };
 
   return (
     <div className="page-container">
-      <PageHeader title="Markets" sub="Lending markets Hedgora reads: Morpho on Arc Mainnet from the Morpho Read API, and Aave V4 on Ethereum read on-chain."
+      <PageHeader title="Markets" sub={source === 'hedgora' ? `${INTEGRATIONS.hedgoraTestMarkets.name} on ${INTEGRATIONS.hedgoraTestMarkets.network}, read on chain at one block. The markets and their price feeds are Hedgora mocks.`
+          : source === 'morpho' ? `Morpho Blue on ${INTEGRATIONS.morpho.network}, from the Morpho Read API. Read-only in Hedgora.`
+          : `Aave V4 on ${INTEGRATIONS.aaveV4.network}, read on-chain. Read-only: Aave V4 is not on Arc.`}
         actions={<div className="mk-pills">
-          {source === 'morpho' ? <>
+          {source === 'hedgora' ? <>
+            <span className="mk-pill" title="Sum of totalDebt() over the USDC test markets"><span>Debt · USDC</span><strong>{testDebt('USDC')}</strong></span>
+            <span className="mk-pill" title="Sum of totalDebt() over the EURC test markets"><span>Debt · EURC</span><strong>{testDebt('EURC')}</strong></span>
+          </> : source === 'morpho' ? <>
             <TotalPill label="Borrowed" sum={morphoTotals?.loans ?? null} unit="markets" title="Sum of total_borrow_assets × loan price over the markets shown" />
             <TotalPill label="Liquidity now" sum={morphoTotals?.liq ?? null} unit="markets" title="Sum of market_liquidity × loan price over the markets shown. Reallocatable liquidity is not included" />
           </> : <>
@@ -621,14 +696,17 @@ export default function MarketsPage() {
         <div className="mk-toolbar">
           <div className="mk-toolbar-left">
             <div className="segmented mk-source" role="tablist" aria-label="Source">
+              <button role="tab" aria-selected={source === 'hedgora'} onClick={() => pickSource('hedgora')}>
+                <img src="/eco/arc.png" alt="" aria-hidden />{INTEGRATIONS.hedgoraTestMarkets.name}<span className="mk-tab-net">{INTEGRATIONS.hedgoraTestMarkets.network}</span>{test.data && <span className="mk-count">{test.data.rows.length}</span>}
+              </button>
               <button role="tab" aria-selected={source === 'morpho'} onClick={() => pickSource('morpho')}>
-                <img src="/eco/morpho.png" alt="" aria-hidden />Morpho · Arc{rows && <span className="mk-count">{visibleMorpho.length}</span>}
+                <img src="/eco/morpho.png" alt="" aria-hidden />Morpho<span className="mk-tab-net">{INTEGRATIONS.morpho.short}</span>{rows && <span className="mk-count">{visibleMorpho.length}</span>}
               </button>
               <button role="tab" aria-selected={source === 'aave'} onClick={() => pickSource('aave')}>
-                <img src="/eco/aave.png" alt="" aria-hidden />Aave V4 · Ethereum{aave.data && <span className="mk-count">{aave.data.reserves.length}</span>}
+                <img src="/eco/aave.png" alt="" aria-hidden />Aave V4<span className="mk-tab-net">{INTEGRATIONS.aaveV4.short}</span>{aave.data && <span className="mk-count">{aave.data.reserves.length}</span>}
               </button>
             </div>
-            {source === 'morpho' ? <>
+            {source === 'hedgora' ? null : source === 'morpho' ? <>
               <FilterMenu label="Loan" options={loanOpts} selected={loanSel} onChange={setLoanSel} />
               <FilterMenu label="Collateral" options={colOpts} selected={colSel} onChange={setColSel} />
               <button className="mk-chip" aria-pressed={showUnlisted} data-active={showUnlisted} onClick={() => setShowUnlisted((v) => !v)}
@@ -640,22 +718,29 @@ export default function MarketsPage() {
           </div>
           <label className="mk-search">
             <ISearch size={15} aria-hidden />
-            <input aria-label={source === 'morpho' ? 'Filter markets' : 'Filter assets'} placeholder={source === 'morpho' ? 'Symbol, market id or address' : 'Symbol or address'} value={q} onChange={(e) => setQ(e.target.value)} />
+            <input aria-label={source === 'aave' ? 'Filter assets' : 'Filter markets'} placeholder={source === 'aave' ? 'Symbol or address' : 'Symbol, market id or address'} value={q} onChange={(e) => setQ(e.target.value)} />
             {q && <button type="button" aria-label="Clear search" onClick={() => setQ('')}><IClose size={13} /></button>}
           </label>
         </div>
-        {source === 'morpho'
+        {source === 'hedgora'
+          ? <FreshnessBar snap={test.data ? { fetchedAt: test.data.at, stale: !!test.staleErr, error: test.staleErr ?? undefined } : null} block={test.data ? test.data.block.toString() : null} blockLabel="Arc Testnet block" blockTime={test.data?.blockTime} loading={test.loading} onRefresh={test.refresh} />
+          : source === 'morpho'
           ? <FreshnessBar snap={morpho.data} block={morphoBlock} blockLabel="indexed to Arc block" loading={morpho.loading} onRefresh={morpho.refresh} />
           : <FreshnessBar snap={aave.data} block={aave.data?.block ?? null} blockLabel="Ethereum block" blockTime={aave.data?.blockTime} loading={aave.loading} onRefresh={aave.refresh} />}
         <div className="mk-scroll">
-          {source === 'morpho'
+          {source === 'hedgora'
+            ? <HedgoraTable snap={test.data} err={test.err} q={q} />
+            : source === 'morpho'
             ? <MorphoTable rows={rows} err={morpho.err} q={q} loanSel={loanSel} colSel={colSel} showUnlisted={showUnlisted} onOpen={openMarket} onClear={clear} />
             : <AaveTable snap={aave.data} err={aave.err} q={q} assetSel={assetSel} onOpen={openAave} onClear={clear} />}
         </div>
       </section>
 
       <p className="muted tiny mk-foot">
-        {source === 'morpho' ? <>
+        {source === 'hedgora' ? <>
+          {INTEGRATIONS.hedgoraTestMarkets.detail} A price older than the oracle window makes protections on that market skip until the feed owner posts a new price.
+        </> : source === 'morpho' ? <>
+          {INTEGRATIONS.morpho.detail}{' '}
           Powered by Morpho. Markets on {ARC.label} (chain {ARC.chainId}) from the Morpho Read API, identified by chain and market id.
           Liquidity now is what can be borrowed from a market; reallocatable liquidity could be moved in by the Public Allocator and is shown apart.
           APYs are realized 6-hour averages, before Merkl rewards. A “—” means the source returned nothing for that figure; totals marked Incomplete leave those markets out.
@@ -664,7 +749,7 @@ export default function MarketsPage() {
         </> : <>
           Aave V4 Main Spoke on Ethereum, read on-chain at one block. Supplied and Borrowed are this Spoke&apos;s reserves only; Available, Hub debt / supplied and Borrow APR
           are the Hub&apos;s, shared by every Spoke, and each Hub asset is counted once in the totals. The borrow APR is the Hub&apos;s drawn rate, an annual rate at the block shown,
-          before each borrower&apos;s risk premium. Hedgora&apos;s AaveV4Adapter passes fork tests against this Spoke, but Aave V4 has no Spoke on Arc, so Hedgora cannot protect these positions yet.
+          before each borrower&apos;s risk premium. {INTEGRATIONS.aaveV4.detail} Hedgora cannot protect these positions yet.
         </>}
         {' '}RWA collateral such as BUIDL is not supported: eligibility, transfer restrictions, NAV and liquidity are unverified.
       </p>

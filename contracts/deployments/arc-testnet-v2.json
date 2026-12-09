@@ -1,0 +1,240 @@
+{
+  "version": 2,
+  "network": "arc-testnet",
+  "chainId": 5042002,
+  "deployedAt": "2026-12-05T16:06:47.984Z",
+  "deployBlock": 75762973,
+  "compiler": {
+    "solc": "0.8.28",
+    "optimizer": true,
+    "runs": 200,
+    "evmVersion": "cancun",
+    "tool": "forge build + script/deploy-testnet.mjs"
+  },
+  "audited": false,
+  "admin": {
+    "address": null,
+    "interimOwner": "0x6908c98155284A07b44a53e796592e602F7b446B",
+    "status": "Testnet: the deployer 0x6908…446B remains owner by decision; a mainnet deployment would use a new multisig."
+  },
+  "deployer": {
+    "address": "0x6908c98155284A07b44a53e796592e602F7b446B",
+    "note": "throwaway key; owner only until the admin accepts, then no role. ReserveVault.deployer can only call bind(), already done."
+  },
+  "execution": "permissionless by default; per-policy keeperOnly opt-in; optional executor tip (<= 50 bps, tipMax), paid from the policy allocation after the repayment is verified",
+  "keeper": {
+    "address": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+    "allowlisted": true,
+    "mockFeedOwner": true
+  },
+  "core": {
+    "ProtectionManager": "0x856577feD956Add245664498053CAE2E607CAB7D",
+    "ReserveVault": "0x4b3260A73561f4c3DeC8aCF415E87fC3c49b999C",
+    "RepayExecutor": "0x18E337AeA088dc39984596b8fAE5F0AD1c1242B8"
+  },
+  "tokens": {
+    "USDC": {
+      "address": "0x3600000000000000000000000000000000000000",
+      "decimals": 6
+    },
+    "EURC": {
+      "address": "0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a",
+      "decimals": 6
+    },
+    "cirBTC": {
+      "address": "0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF",
+      "decimals": 8,
+      "source": "Circle testnet cirBTC, docs.arc.io contract-addresses"
+    }
+  },
+  "testnetMocks": {
+    "note": "TESTNET MOCKS: the price feeds and lending markets are Hedgora mocks, not real protocols or oracles. cirBTC markets use Circle's official testnet cirBTC as collateral; mcirBTC markets use a mintable test token (fallback).",
+    "MockCirBTC": "0xac068245Ae74D818eA88394c96112859180F1e9D",
+    "MockFeedCirBtcUsd": "0xE7DdBb48f45c13D01869beF58d7231D0972f4d35",
+    "MockFeedCirBtcEur": "0x7a4b134ed5826b86839AB10c81D99786B9549626",
+    "markets": [
+      {
+        "key": "cirbtc-usdc",
+        "collateral": "cirBTC",
+        "collateralAddress": "0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF",
+        "debt": "USDC",
+        "market": "0x118E5Bfa3Ef9F0de2F0a715fB810f2f0bed4B2eA",
+        "adapter": "0x0BA28ffc45E9DD098528C8293BdC0fA8B1a26bbd",
+        "feed": "0xE7DdBb48f45c13D01869beF58d7231D0972f4d35"
+      },
+      {
+        "key": "cirbtc-eurc",
+        "collateral": "cirBTC",
+        "collateralAddress": "0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF",
+        "debt": "EURC",
+        "market": "0x1dD8C448d19fe1dd60Dea88b0Cd1A36eF0baba7F",
+        "adapter": "0x1249385C288b6a6099ED3DB83FF274E7491B8971",
+        "feed": "0x7a4b134ed5826b86839AB10c81D99786B9549626"
+      },
+      {
+        "key": "mock-usdc",
+        "collateral": "mcirBTC",
+        "collateralAddress": "0xac068245Ae74D818eA88394c96112859180F1e9D",
+        "debt": "USDC",
+        "market": "0x8B8eE18ce5b5e3d1BcA4872532C306248d68CFdb",
+        "adapter": "0x9E61b3dC705DE7BeCd608e1c2699102D91F041DE",
+        "feed": "0xE7DdBb48f45c13D01869beF58d7231D0972f4d35"
+      },
+      {
+        "key": "mock-eurc",
+        "collateral": "mcirBTC",
+        "collateralAddress": "0xac068245Ae74D818eA88394c96112859180F1e9D",
+        "debt": "EURC",
+        "market": "0x59D9fa4237a04aE1A89987879322866B79Fc0217",
+        "adapter": "0xCfC81aEaCfdD4361f44d2B016f272de324DFF216",
+        "feed": "0x7a4b134ed5826b86839AB10c81D99786B9549626"
+      }
+    ]
+  },
+  "notDeployed": {
+    "StorkPriceAdapter": "ready, not deployed: Stork BTCUSD on Arc Testnet is 166.7 days old and fresh signed updates need a Stork API key (docs/SOURCES.md)",
+    "MorphoBlueAdapter": "ready, not deployed: Morpho Blue has no Arc Testnet deployment (it is on Arc Mainnet)",
+    "AaveV4Adapter": "ready, not deployed: Aave V4 has no Arc deployment"
+  },
+  "transactions": [
+    {
+      "label": "deploy ReserveVault",
+      "tx": "0x702dfd8bc7130ce2ee36e5662ec21caefff6b55db1902a24cbf64a4be4f7d3c2",
+      "block": 75762973
+    },
+    {
+      "label": "deploy ProtectionManager",
+      "tx": "0xbeb52d6ee9d9dbe637268a050658a1167a7d9543bcc5afb2c8334cb77d3b3bbb",
+      "block": 75762975
+    },
+    {
+      "label": "deploy RepayExecutor",
+      "tx": "0x31bec8bf52b17235fc1d9b4cbc0e9078e7596fb741df89a2185bdb1a7379c91a",
+      "block": 75762978
+    },
+    {
+      "label": "bindExecutor",
+      "tx": "0x8cfc52e3be6cec468d6bff9aa5dc491b484ba851e3eebc032682b34e4792692c",
+      "block": 75762980
+    },
+    {
+      "label": "vault.bind",
+      "tx": "0x988e1812f5e3995af3cac00b35b24ebabc9d019c65fbac0ce2c60ee9afcc76b7",
+      "block": 75762984
+    },
+    {
+      "label": "deploy MockCirBTC",
+      "tx": "0x92f82fa57df722b902472f7ed7b2a9ba82d54ceb02be50ff6d0d1000d2659308",
+      "block": 75762998
+    },
+    {
+      "label": "deploy MockFeed cirBTC/USD",
+      "tx": "0x12c892f30bf561162dfb739015aa30a246970f332be26a150ec94c631ce17e84",
+      "block": 75763005
+    },
+    {
+      "label": "deploy MockFeed cirBTC/EUR",
+      "tx": "0xe6554fdb7f98e192b5c9c1f4424e0b15676311ce41224bb9cc98b2e97a3c7d4c",
+      "block": 75763008
+    },
+    {
+      "label": "deploy MockMarket cirBTC (Circle) / USDC",
+      "tx": "0x6a055f1585266ce35b704b0968ab551bffaa4e4fd982dbf1419ccde9f6cb9296",
+      "block": 75763012
+    },
+    {
+      "label": "deploy Adapter cirBTC (Circle) / USDC",
+      "tx": "0x9db69560b5d98f838602a10f121a3f65643ee20b3b877e1d6824d88a7b738401",
+      "block": 75763016
+    },
+    {
+      "label": "setAdapter cirBTC (Circle) / USDC",
+      "tx": "0x8d35a832ef6644708bad919c383e25f4698e9b058a75fc2b531a1419ab7ecaf2",
+      "block": 75763019
+    },
+    {
+      "label": "deploy MockMarket cirBTC (Circle) / EURC",
+      "tx": "0x8fd0a9ba31a1bb53452934cd57ea90a1c5f6f93132a0b552322d65fedb726c35",
+      "block": 75763021
+    },
+    {
+      "label": "deploy Adapter cirBTC (Circle) / EURC",
+      "tx": "0x8ebb4ff2873b9b2b1348f66f8444fbb0c55718e4f3a9a2a35ed3f0ab514b6779",
+      "block": 75763025
+    },
+    {
+      "label": "setAdapter cirBTC (Circle) / EURC",
+      "tx": "0x56b2297a8208e551318b92341b502cb2a121687f24e0a425a1ab3dd5091748a3",
+      "block": 75763027
+    },
+    {
+      "label": "deploy MockMarket mcirBTC (fallback) / USDC",
+      "tx": "0xc621c61ae0fb243e450ef1d1490b06e9ff75fa84c63b5fc07abe97bf55871800",
+      "block": 75763030
+    },
+    {
+      "label": "deploy Adapter mcirBTC (fallback) / USDC",
+      "tx": "0x31bd9ec950dd4e903b3248d90ee64665abc957c274ce557e1dbec76607d87562",
+      "block": 75763033
+    },
+    {
+      "label": "setAdapter mcirBTC (fallback) / USDC",
+      "tx": "0xd219463273d9c010db02c73238b0a7ca0c6c213f81aa8ae82b490e9e3a7814d3",
+      "block": 75763036
+    },
+    {
+      "label": "deploy MockMarket mcirBTC (fallback) / EURC",
+      "tx": "0xe3dba6867e4612077c697229378607c65a79708a74382d23f57eed0bdde0e119",
+      "block": 75763040
+    },
+    {
+      "label": "deploy Adapter mcirBTC (fallback) / EURC",
+      "tx": "0xb507dce2e27774f71fd343ead35c9ead8a038f98eac16dcc125a17fb6d71362d",
+      "block": 75763050
+    },
+    {
+      "label": "setAdapter mcirBTC (fallback) / EURC",
+      "tx": "0xf40f29adb36ee221158a611c9adc7fbfa315fde52bd7b7e919b3a8058a4a44d6",
+      "block": 75763062
+    },
+    {
+      "label": "setKeeper (keeperOnly policies)",
+      "tx": "0x884cce4efd09f3ae252c4f85782cc7f7115807c5a7a6257bb32923d1cb2aa3ba",
+      "block": 75763068
+    },
+    {
+      "label": "approve USDC -> cirbtc-usdc",
+      "tx": "0x804225eb542843318cbe2984713307ef58190bdca438f733178cc1e4f6ad9523",
+      "block": 75763072
+    },
+    {
+      "label": "supply USDC liquidity cirbtc-usdc",
+      "tx": "0x0163e45cb4e394a47dc1e7d9bb37e448789bfef4635893ca77f469b1af36bfab",
+      "block": 75763075
+    },
+    {
+      "label": "approve USDC -> mock-usdc",
+      "tx": "0x9169ed807daa0f8e2540921ad186b501d422a95b3ce626f29c22d420cacd704f",
+      "block": 75763080
+    },
+    {
+      "label": "supply USDC liquidity mock-usdc",
+      "tx": "0x3ed507cfeec32edf056b433448f05f7dcf5e0a8334cf6ef84fd540f8cdb9970b",
+      "block": 75763083
+    },
+    {
+      "label": "feed cirBTC/USD owner -> keeper",
+      "tx": "0xa5f61b09083ca4692210442be89b70467110aac96e1eef8f46a210824f1a7dda",
+      "block": 75763969
+    },
+    {
+      "label": "feed cirBTC/EUR owner -> keeper",
+      "tx": "0xab60bbd644d9b296cfa9b8fdd25050b5d2bd418bc92f531fa1eba468e13fe61b",
+      "block": 75763971
+    }
+  ],
+  "verification": "verified on explorer.testnet.arc.io (Blockscout), full match, all 14 contracts, 2026-12-05",
+  "previous": "deployments/arc-testnet-v1.json (deprecated)",
+  "evidence": "docs/TESTNET_EVIDENCE.md (v2 section): Circle cirBTC position, permissionless execution with tip, CCTP top-up from Base Sepolia",
+  "replaced": "Replaced by v3 on 2026-12-09: v2 has no timelock, a pause that blocks execution, no tip floor and no expected-version check."
+}

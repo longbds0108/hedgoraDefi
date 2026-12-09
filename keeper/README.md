@@ -34,12 +34,12 @@ The keeper is a background worker: it needs no domain and no open port, only the
    | Name | Value | Secret |
    |---|---|---|
    | `KEEPER_PRIVATE_KEY` | the keeper wallet's key | yes |
-   | `PROTECTION_MANAGER` | `0x856577feD956Add245664498053CAE2E607CAB7D` (ProtectionManager v2) | no |
-   | `REFRESH_MOCK_FEEDS` | the two mock feed addresses, comma-separated, from `contracts/deployments/arc-testnet.json` | no |
+   | `PROTECTION_MANAGER` | `0xd21bc27Fce74BEc374F9454e4e79af1D522b2642` (ProtectionManager v3) | no |
+   | `REFRESH_MOCK_FEEDS` | empty on v3: the mock feeds belong to a separate feed-owner wallet, not the keeper | no |
    | `ALERT_WEBHOOK_URL` | the alert receiver's URL (it carries a token) | yes |
    | `ALERT_MIN_INTERVAL_MS` | optional, default `60000` | no |
 
-   Leave `PROTECTION_MANAGER` at v2. The keeper refuses to start with the deprecated v1 address (`0x9E9E…dCe8`), and logs `keeper started` with `chainId` and `manager` on every start. Do not set `HEALTH_PORT` on Railway: the service has no inbound port.
+   Set `PROTECTION_MANAGER` to v3. The keeper refuses to start with the deprecated v1 address (`0x9E9E…dCe8`), and logs `keeper started` with `chainId` and `manager` on every start. Do not set `HEALTH_PORT` on Railway: the service has no inbound port.
 4. Deploy. The JSON log lines appear under Deployments → Logs.
 
 Deploy from the CLI (from `keeper/`, a linked Railway project): `railway up --detach`.

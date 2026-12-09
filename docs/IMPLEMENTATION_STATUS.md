@@ -31,9 +31,9 @@ The app is read-only on Arc Mainnet: every write action is disabled there, and a
 |---|---|
 | Real price feed on testnet | No usable BTC feed on Arc Testnet (re-checked 2026-12-05). The Stork pull adapter and the keeper's Stork path are built and tested; going live needs a Stork API key (REST answers 401 without one). |
 | Real lending market | No official lending deployment on Arc Testnet. Morpho Blue is on Arc Mainnet only; Aave V4 is not on Arc. Adapters are ready for both. |
-| Price-drop demo on testnet | Needs the feed owner (keeper wallet) to sign in the Price lab. Automatic repayment itself is proven (trigger by extra borrowing). |
-| Admin | Testnet: the deployer 0x6908…446B remains owner by decision. Mainnet v1: single-key owner `0x4682F12D04C44cD8FBb83C21142e1255626E58D1`, not a multisig. `script/handover.mjs` keeps its block on the v1 address. |
-| Refund fix on chain | Fixed in source and tested (`contracts/test/PriceRefund.t.sol`). Not deployed: testnet v2 and mainnet v1 still run the old code. |
+| Price-drop demo on testnet (v3) | The v3 feeds belong to a separate feed-owner wallet; the run with it is next. On v1, automatic repayment was proven by extra borrowing. |
+| Admin | Testnet v3: the deployer 0xB154…28Be remains owner by decision. Mainnet v1: single-key owner `0x4682F12D04C44cD8FBb83C21142e1255626E58D1`, not a multisig. `script/handover.mjs` keeps its block on the v1 address. |
+| Refund fix on chain | Fixed and tested (`contracts/test/PriceRefund.t.sol`), deployed with testnet v3. Mainnet v1 still runs the old code. |
 | Keeper monitoring | Webhook hook is implemented but no webhook URL is configured or live-delivery verified. |
 | 40-run execution evidence | Benchmark scripts are ready; no prepared 40-policy case file or test keys are present in the workspace, so the required 30 automatic + 10 independent runs are pending. |
 | Event indexer | Activity uses the explorer API plus RPC. A dedicated indexer is needed once there are many policies. |

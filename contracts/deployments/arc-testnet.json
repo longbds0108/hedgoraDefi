@@ -1,9 +1,9 @@
 {
-  "version": 2,
+  "version": 3,
   "network": "arc-testnet",
   "chainId": 5042002,
-  "deployedAt": "2026-12-05T16:06:47.984Z",
-  "deployBlock": 75762973,
+  "deployedAt": "2026-12-09T15:17:56.623Z",
+  "deployBlock": 76443788,
   "compiler": {
     "solc": "0.8.28",
     "optimizer": true,
@@ -14,23 +14,33 @@
   "audited": false,
   "admin": {
     "address": null,
-    "interimOwner": "0x6908c98155284A07b44a53e796592e602F7b446B",
-    "status": "Testnet: the deployer 0x6908…446B remains owner by decision; a mainnet deployment would use a new multisig."
+    "interimOwner": "0xB154F7928c3C38b2e44AaED02b63ee47952228Be",
+    "status": "Testnet: the deployer 0xB154F7928c3C38b2e44AaED02b63ee47952228Be remains owner by decision; a mainnet deployment would use a new multisig."
   },
   "deployer": {
-    "address": "0x6908c98155284A07b44a53e796592e602F7b446B",
+    "address": "0xB154F7928c3C38b2e44AaED02b63ee47952228Be",
     "note": "throwaway key; owner only until the admin accepts, then no role. ReserveVault.deployer can only call bind(), already done."
   },
   "execution": "permissionless by default; per-policy keeperOnly opt-in; optional executor tip (<= 50 bps, tipMax), paid from the policy allocation after the repayment is verified",
   "keeper": {
     "address": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
     "allowlisted": true,
-    "mockFeedOwner": true
+    "mockFeedOwner": false
   },
+  "feedOwner": {
+    "address": "0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4",
+    "note": "owns the two mock price feeds (moves the test price); not the keeper",
+    "verified": "owner() read on both feeds on 2026-12-09",
+    "feeds": {
+      "MockFeedCirBtcUsd": "0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4",
+      "MockFeedCirBtcEur": "0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4"
+    }
+  },
+  "contract": "v3: 24 h timelock on adapters and the oracle window, pause of new exposure for at most 7 days, MIN_TIP 0.01, executeProtection(id, expectedVersion), createPolicyWithDeposit / topUpPolicy (+ permit), previewPolicy",
   "core": {
-    "ProtectionManager": "0x856577feD956Add245664498053CAE2E607CAB7D",
-    "ReserveVault": "0x4b3260A73561f4c3DeC8aCF415E87fC3c49b999C",
-    "RepayExecutor": "0x18E337AeA088dc39984596b8fAE5F0AD1c1242B8"
+    "ProtectionManager": "0xd21bc27Fce74BEc374F9454e4e79af1D522b2642",
+    "ReserveVault": "0xfFE873cDaAF1755268FC130E8d61fc7d79c9B903",
+    "RepayExecutor": "0xebF155711b2668e533fbb45130961550b3e44183"
   },
   "tokens": {
     "USDC": {
@@ -49,45 +59,45 @@
   },
   "testnetMocks": {
     "note": "TESTNET MOCKS: the price feeds and lending markets are Hedgora mocks, not real protocols or oracles. cirBTC markets use Circle's official testnet cirBTC as collateral; mcirBTC markets use a mintable test token (fallback).",
-    "MockCirBTC": "0xac068245Ae74D818eA88394c96112859180F1e9D",
-    "MockFeedCirBtcUsd": "0xE7DdBb48f45c13D01869beF58d7231D0972f4d35",
-    "MockFeedCirBtcEur": "0x7a4b134ed5826b86839AB10c81D99786B9549626",
+    "MockCirBTC": "0xFf5049a4D872E71E4C1B47e46b22A6D07d16D9E6",
+    "MockFeedCirBtcUsd": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C",
+    "MockFeedCirBtcEur": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5",
     "markets": [
       {
         "key": "cirbtc-usdc",
         "collateral": "cirBTC",
         "collateralAddress": "0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF",
         "debt": "USDC",
-        "market": "0x118E5Bfa3Ef9F0de2F0a715fB810f2f0bed4B2eA",
-        "adapter": "0x0BA28ffc45E9DD098528C8293BdC0fA8B1a26bbd",
-        "feed": "0xE7DdBb48f45c13D01869beF58d7231D0972f4d35"
+        "market": "0x3C278e121A4115e62D855955f99ca390FD4ECa2E",
+        "adapter": "0xc8e46b19490712163f1F25F62902c3A79Fb49847",
+        "feed": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C"
       },
       {
         "key": "cirbtc-eurc",
         "collateral": "cirBTC",
         "collateralAddress": "0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF",
         "debt": "EURC",
-        "market": "0x1dD8C448d19fe1dd60Dea88b0Cd1A36eF0baba7F",
-        "adapter": "0x1249385C288b6a6099ED3DB83FF274E7491B8971",
-        "feed": "0x7a4b134ed5826b86839AB10c81D99786B9549626"
+        "market": "0xb7E3579dfc334cc1847CFDB698c05a056d998909",
+        "adapter": "0xBc533482d459D28076BC4BAed5aC75B3186EdE45",
+        "feed": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5"
       },
       {
         "key": "mock-usdc",
         "collateral": "mcirBTC",
-        "collateralAddress": "0xac068245Ae74D818eA88394c96112859180F1e9D",
+        "collateralAddress": "0xFf5049a4D872E71E4C1B47e46b22A6D07d16D9E6",
         "debt": "USDC",
-        "market": "0x8B8eE18ce5b5e3d1BcA4872532C306248d68CFdb",
-        "adapter": "0x9E61b3dC705DE7BeCd608e1c2699102D91F041DE",
-        "feed": "0xE7DdBb48f45c13D01869beF58d7231D0972f4d35"
+        "market": "0xC1b1240B831a01648aD767f5f74e1c4e8D945544",
+        "adapter": "0xca8C814E0F2e63331765CF16154F7a655AD2d4CC",
+        "feed": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C"
       },
       {
         "key": "mock-eurc",
         "collateral": "mcirBTC",
-        "collateralAddress": "0xac068245Ae74D818eA88394c96112859180F1e9D",
+        "collateralAddress": "0xFf5049a4D872E71E4C1B47e46b22A6D07d16D9E6",
         "debt": "EURC",
-        "market": "0x59D9fa4237a04aE1A89987879322866B79Fc0217",
-        "adapter": "0xCfC81aEaCfdD4361f44d2B016f272de324DFF216",
-        "feed": "0x7a4b134ed5826b86839AB10c81D99786B9549626"
+        "market": "0x37a1850c36A7ea6383B720c6Ad2FfcCF530169cB",
+        "adapter": "0x8fEe8884068d0DECA3D937231Bf9b41EB428A7cC",
+        "feed": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5"
       }
     ]
   },
@@ -99,141 +109,158 @@
   "transactions": [
     {
       "label": "deploy ReserveVault",
-      "tx": "0x702dfd8bc7130ce2ee36e5662ec21caefff6b55db1902a24cbf64a4be4f7d3c2",
-      "block": 75762973
-    },
-    {
-      "label": "deploy ProtectionManager",
-      "tx": "0xbeb52d6ee9d9dbe637268a050658a1167a7d9543bcc5afb2c8334cb77d3b3bbb",
-      "block": 75762975
-    },
-    {
-      "label": "deploy RepayExecutor",
-      "tx": "0x31bec8bf52b17235fc1d9b4cbc0e9078e7596fb741df89a2185bdb1a7379c91a",
-      "block": 75762978
-    },
-    {
-      "label": "bindExecutor",
-      "tx": "0x8cfc52e3be6cec468d6bff9aa5dc491b484ba851e3eebc032682b34e4792692c",
-      "block": 75762980
-    },
-    {
-      "label": "vault.bind",
-      "tx": "0x988e1812f5e3995af3cac00b35b24ebabc9d019c65fbac0ce2c60ee9afcc76b7",
-      "block": 75762984
+      "tx": "0x77dd4afda396a455c4fc4eecaf6965d8c15e46cebb34a4b828a18504693db47d",
+      "block": 76443788
     },
     {
       "label": "deploy MockCirBTC",
-      "tx": "0x92f82fa57df722b902472f7ed7b2a9ba82d54ceb02be50ff6d0d1000d2659308",
-      "block": 75762998
+      "tx": "0x2d09f5ffec71e70bb0b036d236d990fa08793031c2f8424cfacc0d5385d8529c",
+      "block": 76443791
     },
     {
       "label": "deploy MockFeed cirBTC/USD",
-      "tx": "0x12c892f30bf561162dfb739015aa30a246970f332be26a150ec94c631ce17e84",
-      "block": 75763005
+      "tx": "0x6af3fe29162b858ef7718f369a37eaba8265168dc6da79aacf162f489b369bee",
+      "block": 76443795
     },
     {
       "label": "deploy MockFeed cirBTC/EUR",
-      "tx": "0xe6554fdb7f98e192b5c9c1f4424e0b15676311ce41224bb9cc98b2e97a3c7d4c",
-      "block": 75763008
+      "tx": "0xff4bc68d6b87d43f5e878befb07eab768a86a58b78dc278460a0eb720d8dfbf2",
+      "block": 76443798
     },
     {
       "label": "deploy MockMarket cirBTC (Circle) / USDC",
-      "tx": "0x6a055f1585266ce35b704b0968ab551bffaa4e4fd982dbf1419ccde9f6cb9296",
-      "block": 75763012
+      "tx": "0xe604db8377d2a1453e48c3f5be224f02f3498930cd936b81cb98e49b8b847424",
+      "block": 76443800
+    },
+    {
+      "label": "setBorrowRate cirBTC (Circle) / USDC",
+      "tx": "0x7ff65eea4ee45a6da93688c34825bce2c6dd7fa1781fa5047957918e5a59943a",
+      "block": 76443803
     },
     {
       "label": "deploy Adapter cirBTC (Circle) / USDC",
-      "tx": "0x9db69560b5d98f838602a10f121a3f65643ee20b3b877e1d6824d88a7b738401",
-      "block": 75763016
-    },
-    {
-      "label": "setAdapter cirBTC (Circle) / USDC",
-      "tx": "0x8d35a832ef6644708bad919c383e25f4698e9b058a75fc2b531a1419ab7ecaf2",
-      "block": 75763019
+      "tx": "0x4e61a0db59267232a03d53dcf630542d44e095723b83afc2191440180e3bf1e2",
+      "block": 76443806
     },
     {
       "label": "deploy MockMarket cirBTC (Circle) / EURC",
-      "tx": "0x8fd0a9ba31a1bb53452934cd57ea90a1c5f6f93132a0b552322d65fedb726c35",
-      "block": 75763021
+      "tx": "0x530dec2e460a52f3e08206d7c1161f60f4da88b8933015f732884d3fec03da5e",
+      "block": 76443809
+    },
+    {
+      "label": "setBorrowRate cirBTC (Circle) / EURC",
+      "tx": "0x7a29011e8c06488903868b59cfac219ab06a73397bc5e74282eae381b70d091a",
+      "block": 76443811
     },
     {
       "label": "deploy Adapter cirBTC (Circle) / EURC",
-      "tx": "0x8ebb4ff2873b9b2b1348f66f8444fbb0c55718e4f3a9a2a35ed3f0ab514b6779",
-      "block": 75763025
-    },
-    {
-      "label": "setAdapter cirBTC (Circle) / EURC",
-      "tx": "0x56b2297a8208e551318b92341b502cb2a121687f24e0a425a1ab3dd5091748a3",
-      "block": 75763027
+      "tx": "0x9970333f75f50af536d46aae193678ae4b9c1ab84540c1df4ac5b2e103857e01",
+      "block": 76443813
     },
     {
       "label": "deploy MockMarket mcirBTC (fallback) / USDC",
-      "tx": "0xc621c61ae0fb243e450ef1d1490b06e9ff75fa84c63b5fc07abe97bf55871800",
-      "block": 75763030
+      "tx": "0xa42c204b9eb9ac5fc8dee3af96916697a7510324b0bff4ace01c5234341e1f36",
+      "block": 76443816
+    },
+    {
+      "label": "setBorrowRate mcirBTC (fallback) / USDC",
+      "tx": "0xdec4c43124beec89e0b1bba40cca89f7b7df1d5cac7d21e692716f18c588da5f",
+      "block": 76443850
     },
     {
       "label": "deploy Adapter mcirBTC (fallback) / USDC",
-      "tx": "0x31bd9ec950dd4e903b3248d90ee64665abc957c274ce557e1dbec76607d87562",
-      "block": 75763033
-    },
-    {
-      "label": "setAdapter mcirBTC (fallback) / USDC",
-      "tx": "0xd219463273d9c010db02c73238b0a7ca0c6c213f81aa8ae82b490e9e3a7814d3",
-      "block": 75763036
+      "tx": "0x9e765995da6220c60150a35420d787090d07f23621e9dcc984f36fff6537c3f5",
+      "block": 76443853
     },
     {
       "label": "deploy MockMarket mcirBTC (fallback) / EURC",
-      "tx": "0xe3dba6867e4612077c697229378607c65a79708a74382d23f57eed0bdde0e119",
-      "block": 75763040
+      "tx": "0x40950356561d689a97679b5dd8d41878dbdfb97759affd6724857276248a0070",
+      "block": 76443856
+    },
+    {
+      "label": "setBorrowRate mcirBTC (fallback) / EURC",
+      "tx": "0x64f61ca4956502aaa411204c1ab94e81427273febcbfaee6840989d3f45c1da4",
+      "block": 76443859
     },
     {
       "label": "deploy Adapter mcirBTC (fallback) / EURC",
-      "tx": "0xb507dce2e27774f71fd343ead35c9ead8a038f98eac16dcc125a17fb6d71362d",
-      "block": 75763050
+      "tx": "0x6f7068bb5bc293ac33ee39065bce4f224b1153946558b6de251f5c8625b6687c",
+      "block": 76443861
     },
     {
-      "label": "setAdapter mcirBTC (fallback) / EURC",
-      "tx": "0xf40f29adb36ee221158a611c9adc7fbfa315fde52bd7b7e919b3a8058a4a44d6",
-      "block": 75763062
+      "label": "deploy ProtectionManager",
+      "tx": "0xcec7113fbdd82a926a9bf80e7f3ddf08ff0cb583f5519589fe58f3c8b329f9f0",
+      "block": 76443864
+    },
+    {
+      "label": "deploy RepayExecutor",
+      "tx": "0x96658ed31ab21bbc68489b002285fa3993810f2abe72bb479be3cf14b5287f77",
+      "block": 76443867
+    },
+    {
+      "label": "bindExecutor",
+      "tx": "0x258b1df1af78204516a69fc6724cb374e3c35cc0168921a867c23b0b0d794412",
+      "block": 76443869
+    },
+    {
+      "label": "vault.bind",
+      "tx": "0x9489d61b873c0729cf657dcb379ee8fd305c4402f5f9d674e9b2e93f4358d21a",
+      "block": 76443871
     },
     {
       "label": "setKeeper (keeperOnly policies)",
-      "tx": "0x884cce4efd09f3ae252c4f85782cc7f7115807c5a7a6257bb32923d1cb2aa3ba",
-      "block": 75763068
+      "tx": "0x8e557cd68715c29b94a7ad63e26f97f7e6b8743aac34f0b1a8943aa5726626bf",
+      "block": 76443874
     },
     {
-      "label": "approve USDC -> cirbtc-usdc",
-      "tx": "0x804225eb542843318cbe2984713307ef58190bdca438f733178cc1e4f6ad9523",
-      "block": 75763072
+      "label": "feed cirBTC/USD owner -> feed owner",
+      "tx": "0xaf4f27fc7c6ef161d75a5fab48d879323212a1c15f03814600ba0d4e79bc4d67",
+      "block": 76443877
     },
     {
-      "label": "supply USDC liquidity cirbtc-usdc",
-      "tx": "0x0163e45cb4e394a47dc1e7d9bb37e448789bfef4635893ca77f469b1af36bfab",
-      "block": 75763075
-    },
-    {
-      "label": "approve USDC -> mock-usdc",
-      "tx": "0x9169ed807daa0f8e2540921ad186b501d422a95b3ce626f29c22d420cacd704f",
-      "block": 75763080
-    },
-    {
-      "label": "supply USDC liquidity mock-usdc",
-      "tx": "0x3ed507cfeec32edf056b433448f05f7dcf5e0a8334cf6ef84fd540f8cdb9970b",
-      "block": 75763083
-    },
-    {
-      "label": "feed cirBTC/USD owner -> keeper",
-      "tx": "0xa5f61b09083ca4692210442be89b70467110aac96e1eef8f46a210824f1a7dda",
-      "block": 75763969
-    },
-    {
-      "label": "feed cirBTC/EUR owner -> keeper",
-      "tx": "0xab60bbd644d9b296cfa9b8fdd25050b5d2bd418bc92f531fa1eba468e13fe61b",
-      "block": 75763971
+      "label": "feed cirBTC/EUR owner -> feed owner",
+      "tx": "0x78374013bb4ead56879613f684dcc60bc0d5473d65bf204cb368a513a92ee05c",
+      "block": 76443879
     }
   ],
-  "verification": "verified on explorer.testnet.arc.io (Blockscout), full match, all 14 contracts, 2026-12-05",
-  "previous": "deployments/arc-testnet-v1.json (deprecated)",
-  "evidence": "docs/TESTNET_EVIDENCE.md (v2 section): Circle cirBTC position, permissionless execution with tip, CCTP top-up from Base Sepolia"
+  "verification": "All 14 contracts source-verified on explorer.testnet.arc.io (Blockscout), full match, checked 2026-12-09 via /api/v2/smart-contracts/<address>. Mocks with bytecode identical to earlier deployments were matched by the explorer; the rest were submitted as solc standard JSON input (v0.8.28+commit.7893614a, optimizer 200 runs, cancun).",
+  "previous": [
+    "deployments/arc-testnet-v2.json (replaced by v3)",
+    "deployments/arc-testnet-v1.json (deprecated)"
+  ],
+  "checks": {
+    "codeAtEveryAddress": true,
+    "checkedAt": "2026-12-09"
+  },
+  "abandonedPartialRun": {
+    "note": "A first v3 run on the same day stopped at setBorrowRate (out of gas: the estimate ran in the same second as the market deployment, before accrue() had storage to write). These contracts were never wired to anything and are not used. The script now adds 50 % to every gas estimate.",
+    "failedTx": "0xdce7b9610bc56610136aacb00f34b89c7c16ae3496c1e2fc34b51df972b71b24",
+    "contracts": [
+      {
+        "label": "deploy ReserveVault",
+        "tx": "0xd6dc80ab184bad0f49c91295c493683fd910fc5cec13c94837681c8fb6b6653a",
+        "address": "0x4179b9c5a47e120fe8d603985e97fa4efcb2408e"
+      },
+      {
+        "label": "deploy MockCirBTC",
+        "tx": "0x02a5531bd8e20b84c4791b651ab8b588e4a7150f25946759e8e094206e754372",
+        "address": "0x1175b232a9a965d6a2c2a7c9168f4e0108e8cd54"
+      },
+      {
+        "label": "deploy MockFeed cirBTC/USD",
+        "tx": "0xc1bdb1573b76628556e7e569bd83254c65104d81b09f8e3acf153487cc5af685",
+        "address": "0xf8855d2d3a41707411d309212a6f46029956c463"
+      },
+      {
+        "label": "deploy MockFeed cirBTC/EUR",
+        "tx": "0xec6c07c8a293fec04412c8c8a11e140b3d0881d6bf26eeb93c77706204fcdaed",
+        "address": "0xb96cc268f8a7c1cb0e88c17ce3b6060282371aeb"
+      },
+      {
+        "label": "deploy MockMarket cirBTC (Circle) / USDC",
+        "tx": "0x99b1201e7a639e64f81ac0c7d828e309f0a69e5996633ed66612808ef3558cc1",
+        "address": "0xdaea1fc5722b73707fcc01958ea4ad7af493c257"
+      }
+    ]
+  }
 }
