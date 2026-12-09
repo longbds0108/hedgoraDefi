@@ -6,12 +6,16 @@ import {
   type ApiApy, type ApiLiquidity, type ApiMarket, type ApiState, type ApiToken, type MorphoMarket,
 } from './markets';
 
-export interface MorphoSnapshot { markets: MorphoMarket[]; fetchedAt: number }
+import type { Freshness } from './snapshot-cache';
 
-const REVALIDATE = 120;
+export interface MorphoSnapshot { chainId: number; markets: MorphoMarket[]; fetchedAt: number }
+/** What /api/morpho-arc returns: the snapshot plus its freshness state. */
+export type MorphoResponse = MorphoSnapshot & Freshness;
 
+// No framework data cache here: /api/morpho-arc keeps one snapshot with its own fetchedAt, so the time shown on
+// the page is the time the API was actually read.
 async function get<T>(path: string): Promise<T> {
-  const r = await fetch(`${MORPHO_READ_API}${path}`, { headers: { accept: 'application/json' }, next: { revalidate: REVALIDATE } } as RequestInit);
+  const r = await fetch(`${MORPHO_READ_API}${path}`, { headers: { accept: 'application/json' }, cache: 'no-store' });
   if (!r.ok) throw new Error(`Morpho API ${r.status} on ${path.split('?')[0]}`);
   return (await r.json()) as T;
 }
@@ -68,5 +72,5 @@ export async function readArcMorpho(): Promise<MorphoSnapshot> {
     ]);
     return buildMorphoRow(m, listedIds.has(m.market_id.toLowerCase()), { state, apy, liq }, tokens);
   });
-  return { markets: rows, fetchedAt: Date.now() };
+  return { chainId: ARC_CHAIN_ID, markets: rows, fetchedAt: Date.now() };
 }

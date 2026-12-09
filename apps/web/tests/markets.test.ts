@@ -4,9 +4,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildMorphoRow, compact, compactUsd, isBorrowable, liquidationIncentive, oracleHumanPrice, pct, sortBy, ZERO,
+  buildMorphoRow, compact, compactRaw, compactUsd, fullRaw, isBorrowable, liquidationIncentive, maxBlock, oracleHumanPrice, pct, sortBy, sumUsd, units, ZERO,
   type ApiMarket,
 } from '../lib/markets.ts';
+
+const C2DB = '0xc2db905f174e5defcce01d321b09f15f78856a36a21b90cc7e1abbc29225815d';
 
 const USDC = '0x3600000000000000000000000000000000000000';
 const CIRBTC = '0x171A4217b86A807A64eB94757Db6849fb4bDbAA0';
@@ -20,37 +22,59 @@ const tokens = new Map([
   [CIRBTC.toLowerCase(), { symbol: 'cirBTC', decimals: 8, logo_uri: null, price: 47_000 }],
 ]);
 
-test('buildMorphoRow converts base units with the loan decimals, and LLTV and fee from WAD', () => {
-  // Values captured from the live API for the cirBTC / USDC market.
-  const r = buildMorphoRow(market(), true, {
-    state: { total_supply_assets: '193825260343446', total_borrow_assets: '67475264839512', fee_wad: '100000000000000000', last_indexed_block: '35418845' },
-    apy: { supply_apy_averages: { '6h': 0.0042, '24h': 0.0046 }, borrow_apy_averages: { '6h': 0.0118, '7d': 0.0184 } },
-    liq: { market_liquidity: '126349995503934', reallocatable_liquidity: '39939699472396' },
+test('buildMorphoRow keeps the source fields raw, with the loan decimals, and LLTV and fee from WAD', () => {
+  // Values from the live API for market 5042:0xc2db…815d at block 35427344–35427346.
+  const r = buildMorphoRow(market({ market_id: C2DB }), true, {
+    state: { total_supply_assets: '193825390357936', total_borrow_assets: '67475368894246', fee_wad: '100000000000000000', last_indexed_block: '35427344' },
+    apy: { supply_apy_averages: { '6h': 0.004170335172386963, '24h': 0.0046 }, borrow_apy_averages: { '6h': 0.011707661893635146, '7d': 0.0184 }, last_indexed_block: '35427346' },
+    liq: { market_liquidity: '126350021463690', reallocatable_liquidity: '39939670253268', last_indexed_block: '35427345' },
   }, tokens);
+  assert.equal(r.chainId, 5042);
+  assert.equal(r.id, C2DB);
   assert.equal(r.lltv, 0.86);
   assert.equal(r.fee, 0.1);
-  assert.equal(r.supplied, 193_825_260.343446);
-  assert.equal(r.borrowed, 67_475_264.839512);
-  assert.equal(r.liquidity, 126_349_995.503934);
-  assert.equal(r.reallocatable, 39_939_699.472396);
-  assert.equal(r.borrowedUsd, 67_475_264.839512);
-  assert.equal(r.borrowApy, 0.0118);
-  assert.equal(r.supplyApy, 0.0042);
+  assert.deepEqual(r.raw, {
+    supplyAssets: '193825390357936', borrowAssets: '67475368894246', marketLiquidity: '126350021463690',
+    reallocatableLiquidity: '39939670253268', feeWad: '100000000000000000', lltvWad: '860000000000000000',
+  });
+  assert.equal(r.loan.decimals, 6);
+  assert.equal(units(r.raw.supplyAssets, r.loan.decimals), 193_825_390.357936);
+  assert.equal(compactRaw(r.raw.borrowAssets, r.loan.decimals), '67.48M');
+  assert.equal(compactRaw(r.raw.marketLiquidity, r.loan.decimals), '126.35M');
+  assert.equal(compactRaw(r.raw.reallocatableLiquidity, r.loan.decimals), '39.94M');
+  assert.equal(fullRaw(r.raw.marketLiquidity, r.loan.decimals), '126,350,021.46369');
+  assert.equal(r.borrowedUsd, 67_475_368.894246);
+  assert.equal(r.borrowApy, 0.011707661893635146);
+  assert.equal(r.supplyApy, 0.004170335172386963);
   assert.equal(r.borrowApys['7d'], 0.0184);
   assert.ok(Math.abs((r.utilization ?? 0) - 0.34813) < 1e-4);
-  assert.equal(r.collateral.symbol, 'cirBTC');
-  assert.equal(r.collateral.logo, undefined);
-  assert.equal(r.lastBlock, '35418845');
+  assert.deepEqual(r.blocks, { state: '35427344', liquidity: '35427345', apy: '35427346' });
+  assert.deepEqual(r.missing, []);
+  // market_liquidity equals supply − borrow at the same index.
+  assert.equal(BigInt(r.raw.supplyAssets!) - BigInt(r.raw.borrowAssets!), BigInt(r.raw.marketLiquidity!));
 });
 
-test('buildMorphoRow survives missing parts: no state, no APY, no price', () => {
+test('buildMorphoRow shows a missing source as missing, never as 0 or with guessed decimals', () => {
   const r = buildMorphoRow(market({ loan_token: '0x1111111111111111111111111111111111111111' }), false, { state: null, apy: null, liq: null }, tokens);
-  assert.equal(r.borrowed, 0);
+  assert.equal(r.raw.borrowAssets, null);
+  assert.equal(r.raw.marketLiquidity, null);
+  assert.equal(r.loan.decimals, null, 'unknown token: no 18-decimals guess');
+  assert.equal(compactRaw(r.raw.borrowAssets, r.loan.decimals), '—');
   assert.equal(r.utilization, null);
   assert.equal(r.borrowApy, null);
   assert.equal(r.borrowedUsd, null);
-  assert.equal(r.reallocatable, null);
-  assert.equal(r.loan.symbol, '0x1111…');
+  assert.equal(r.loan.symbol, '0x1111…1111');
+  assert.deepEqual(r.missing, ['loan token metadata', 'loan token USD price', 'market state', 'liquidity', 'APY averages']);
+  // A real zero from the source stays 0.
+  const z = buildMorphoRow(market(), true, { state: { total_supply_assets: '0', total_borrow_assets: '0', fee_wad: '0' }, apy: null, liq: { market_liquidity: '0', reallocatable_liquidity: '0' } }, tokens);
+  assert.equal(compactRaw(z.raw.marketLiquidity, z.loan.decimals), '0');
+});
+
+test('sumUsd flags totals that leave rows out', () => {
+  assert.deepEqual(sumUsd([1, 2, null, 3]), { total: 6, missing: 1, count: 4 });
+  assert.deepEqual(sumUsd([null, null]), { total: null, missing: 2, count: 2 });
+  assert.deepEqual(sumUsd([0, 0]), { total: 0, missing: 0, count: 2 });
+  assert.equal(maxBlock(['35427344', null, '35427346', '35427345']), '35427346');
 });
 
 test('isBorrowable drops idle markets: no collateral, oracle, IRM or loan token', () => {

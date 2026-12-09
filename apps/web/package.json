@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/risk.test.ts tests/tip.test.ts tests/readonly.test.ts tests/morpho.test.ts tests/markets.test.ts tests/borrow.test.ts"
+    "test": "node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/risk.test.ts tests/tip.test.ts tests/readonly.test.ts tests/morpho.test.ts tests/markets.test.ts tests/borrow.test.ts tests/market-sources.test.ts"
   },
   "dependencies": {
     "@rainbow-me/rainbowkit": "^2.2.11",

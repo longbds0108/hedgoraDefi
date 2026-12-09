@@ -11,7 +11,7 @@ import { ILayers, IShield } from '@/components/icons';
 import { PriceLab } from '@/components/price-lab';
 import { mockErc20Abi, mockMarketAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
-import { READ_ONLY_REASON, STABLE_SIGN, explorerAddress, marketLink } from '@/lib/chain';
+import { NETWORKS, NETWORK_IDS, READ_ONLY_REASON, STABLE_SIGN, explorerAddress, marketLink } from '@/lib/chain';
 import { WAD, readClient, type PositionLive } from '@/lib/hedgora';
 import { borrowBlock, borrowLimit, borrowStepLabel, exactAmount, type BorrowLimit } from '@/lib/borrow';
 import { usePortfolio, type TxStepDef } from '@/lib/portfolio';
@@ -21,7 +21,35 @@ export default function PositionsPage() {
   return (
     <div className="page-container">
       <PageHeader title="Positions" sub="Loans read from lending markets that have a registered Hedgora adapter." actions={<BlockStamp />} />
+      <OtherNetworkLink />
       <SourceGate what="your positions" live={<LiveData what="your positions"><PositionsLive /></LiveData>} />
+    </div>
+  );
+}
+
+/**
+ * A deep link (/positions?manage=<key>) to a market on another network than the one selected in Hedgora:
+ * say where the market is and offer to switch, instead of silently showing this network's markets.
+ */
+function OtherNetworkLink() {
+  const { net, setNetwork } = useApp();
+  const [want, setWant] = useState<{ label: string; id: (typeof NETWORK_IDS)[number] } | null>(null);
+  useEffect(() => {
+    const k = new URLSearchParams(window.location.search).get('manage');
+    if (!k || net.markets.some((m) => m.key === k)) { setWant(null); return; }
+    const id = NETWORK_IDS.find((n) => NETWORKS[n].markets.some((m) => m.key === k));
+    const m = id && NETWORKS[id].markets.find((x) => x.key === k);
+    setWant(id && m ? { id, label: m.label } : null);
+  }, [net]);
+  if (!want) return null;
+  const other = NETWORKS[want.id];
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <Notice tone="warning" role="status" title={`This market is on ${other.label}`}>
+        {want.label} has a Hedgora adapter on {other.label}. Hedgora is set to {net.label}, so this page lists {net.label} markets.{' '}
+        <button className="link" onClick={() => setNetwork(want.id)}>Switch Hedgora to {other.label}</button>
+        {' '}to open it; your wallet then needs to be on {other.label} (chain {other.chainId}) too.
+      </Notice>
     </div>
   );
 }

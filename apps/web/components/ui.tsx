@@ -17,6 +17,19 @@ export function TokenIcon({ symbol, color, size, logo }: { symbol: string; color
   return <span className="token-icon" style={{ background: color, ...st }} aria-hidden>{GLYPH[symbol] ?? symbol.replace(/^cir/, '').slice(0, 1)}</span>;
 }
 
+/**
+ * A logo chosen by the caller from the token's chain + address (lib/token-logos). With no src, or when the image
+ * fails to load, it draws a neutral circle with the symbol's first character. Decorative: the symbol and address
+ * are always written next to it, so the logo never stands in for the token's identity.
+ */
+export function TokenLogo({ symbol, src, size = 22 }: { symbol: string; src: string | null; size?: number }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const st = { width: size, height: size };
+  if (src && failed !== src) return <img className="token-icon token-img" src={src} alt="" aria-hidden style={st} onError={() => setFailed(src)} data-logo="image" />;
+  const ch = symbol.replace(/[^A-Za-z0-9]/g, '').slice(0, 1).toUpperCase() || '?';
+  return <span className="token-icon token-fallback" style={{ ...st, fontSize: Math.round(size * 0.45) }} aria-hidden data-logo="fallback">{ch}</span>;
+}
+
 export function Pair({ c, d, sub }: { c: { symbol: string; color: string; logo?: string }; d: { symbol: string; color: string; logo?: string }; sub?: ReactNode }) {
   return (
     <span className="pair">

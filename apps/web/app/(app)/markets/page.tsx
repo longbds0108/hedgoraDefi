@@ -1,57 +1,141 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/app-shell';
-import { Drawer, Kv, TokenIcon } from '@/components/ui';
-import { IArrowDown, IArrowUp, IClose, IExternal, IFilter, ISearch } from '@/components/icons';
-import type { AaveV4Reserve, AaveV4Snapshot } from '@/lib/aave-v4';
+import { Drawer, Kv, TokenLogo } from '@/components/ui';
+import { IArrowDown, IArrowUp, IClose, IExternal, IFilter, IRefresh, ISearch } from '@/components/icons';
+import type { AaveV4Reserve, AaveV4Response } from '@/lib/aave-v4';
+import { aaveTotals, drawnApr, hubAssetKey, hubDebtToSupplied, reserveUsd } from '@/lib/aave-v4-rows';
 import { NETWORKS, explorerAddress } from '@/lib/chain';
+import { useApp } from '@/lib/app-state';
 import { shortAddr } from '@/lib/app-state';
 import {
-  APY_WINDOWS, MORPHO_READ_API, compact, compactUsd, liquidationIncentive, marketSelector, morphoAppUrl, oracleHumanPrice, pct, sortBy,
+  APY_WINDOWS, MORPHO_READ_API, compactRaw, compactUsd, fullRaw, liquidationIncentive, marketSelector, maxBlock, morphoAppUrl,
+  oracleHumanPrice, pct, sortBy, sumUsd,
   type MorphoMarket, type SortDir,
 } from '@/lib/markets';
-import type { MorphoSnapshot } from '@/lib/morpho-read';
+import type { MorphoResponse } from '@/lib/morpho-read';
+import { CHAIN_NAME, LOGO_SOURCE_LABEL, pickTokenLogo, tokenKey } from '@/lib/token-logos';
 
 type Source = 'morpho' | 'aave';
 const ARC = NETWORKS.mainnet;
 /** Morpho markets Hedgora's adapter reads on Arc Mainnet. */
 const ADAPTER_MARKETS = new Set(ARC.markets.map((m) => m.marketId?.toLowerCase()).filter(Boolean));
 const hasAdapter = (id: string) => ADAPTER_MARKETS.has(id.toLowerCase());
+/** Hedgora's own key for an adapter market (Positions deep link: /positions?manage=<key>). */
+const adapterKey = (id: string) => ARC.markets.find((m) => m.marketId?.toLowerCase() === id.toLowerCase())?.key ?? null;
+const STALE_AFTER_MS = 5 * 60_000;
+const etherscan = (a: string) => `https://etherscan.io/address/${a}`;
 
 /* ---------- Data ---------- */
-function useMorphoArc() {
-  const [rows, setRows] = useState<MorphoMarket[] | null>(null);
+/**
+ * One server snapshot with its freshness. Refresh asks the route for a new read; if that fails, the last snapshot
+ * stays on screen marked stale with the error, and is never presented as current.
+ */
+function useSnapshot<T extends { fetchedAt: number; stale: boolean; error?: string; throttled?: boolean }>(url: string, what: string) {
+  const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetch('/api/morpho-arc', { signal: ctrl.signal })
-      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || 'read failed'); return j as MorphoSnapshot; })
-      .then((j) => setRows(j.markets))
-      .catch((e) => { if (e.name !== 'AbortError') setErr(e.message || 'Could not read Morpho markets.'); });
-    return () => ctrl.abort();
-  }, []);
-  return { rows, err };
+  const [loading, setLoading] = useState(true);
+  const req = useRef(0);
+  const load = useCallback(async (refresh: boolean) => {
+    const id = ++req.current;
+    setLoading(true);
+    try {
+      const r = await fetch(refresh ? `${url}?refresh=1` : url, { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      if (id === req.current) { setData(j as T); setErr(null); }
+    } catch (e: any) {
+      if (id !== req.current) return;
+      const msg = e?.message || `Could not read ${what}.`;
+      setData((d) => (d ? { ...d, stale: true, error: msg } : d));
+      setErr(msg);
+    } finally {
+      if (id === req.current) setLoading(false);
+    }
+  }, [url, what]);
+  useEffect(() => { load(false); }, [load]);
+  const refresh = useCallback(() => load(true), [load]);
+  return { data, err: data ? null : err, loading, refresh };
 }
 
-function useAaveV4() {
-  const [snap, setSnap] = useState<AaveV4Snapshot | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetch('/api/aave-v4', { signal: ctrl.signal })
-      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || 'read failed'); return j as AaveV4Snapshot; })
-      .then(setSnap)
-      .catch((e) => { if (e.name !== 'AbortError') setErr(e.message || 'Could not read Aave V4.'); });
-    return () => ctrl.abort();
-  }, []);
-  return { snap, err };
+/* ---------- Small pieces ---------- */
+const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
+const blockNo = (b: string) => Number(b).toLocaleString('en-US');
+
+function useNow(every: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), every); return () => clearInterval(t); }, [every]);
+  return now;
 }
 
-/* ---------- Toolbar pieces ---------- */
+function FreshnessBar({ snap, block, blockLabel, blockTime, loading, onRefresh }: {
+  snap: { fetchedAt: number; stale: boolean; error?: string; throttled?: boolean } | null;
+  block: string | null; blockLabel: string; blockTime?: number; loading: boolean; onRefresh: () => void;
+}) {
+  const now = useNow(30_000);
+  const old = !!snap && now - snap.fetchedAt > STALE_AFTER_MS;
+  return (
+    <div className="mk-fresh" aria-live="polite">
+      {snap ? <>
+        <span>Updated {clock(snap.fetchedAt)}</span>
+        {block && <span>· {blockLabel} <span className="mono">{blockNo(block)}</span>{blockTime ? <> ({clock(blockTime * 1000)})</> : null}</span>}
+        {(snap.stale || old) && (
+          <span className="badge badge-warning" role="status" title={snap.error}>
+            Stale snapshot{snap.stale && snap.error ? `: the latest read failed (${snap.error})` : `: older than ${STALE_AFTER_MS / 60_000} min`}
+          </span>
+        )}
+        {snap.throttled && !snap.stale && <span>· read less than 15 s ago, showing that read</span>}
+      </> : <span>{loading ? 'Reading…' : 'No data yet'}</span>}
+      <button className="mk-chip mk-refresh" onClick={onRefresh} disabled={loading} aria-label="Refresh market data">
+        <IRefresh size={14} />{loading && snap ? 'Refreshing…' : 'Refresh'}
+      </button>
+    </div>
+  );
+}
+
+type TokenLike = { chainId: number; address: string; symbol: string | null; logoUri?: string | null };
+const tokenLabel = (t: TokenLike) => t.symbol ?? shortAddr(t.address);
+const tokenTitle = (t: TokenLike) => `${tokenLabel(t)} · ${CHAIN_NAME[t.chainId] ?? `chain ${t.chainId}`} · ${t.address}`;
+/** Logo + symbol; the chain and full address are in the tooltip, the short address is written out when asked. */
+function TokenCell({ t, showAddr }: { t: TokenLike; showAddr?: boolean }) {
+  const logo = pickTokenLogo(t);
+  return (
+    <span className="mk-token" title={tokenTitle(t)}>
+      <TokenLogo symbol={tokenLabel(t)} src={logo.src} size={22} />
+      <span className="mk-token-id"><span>{tokenLabel(t)}</span>{showAddr && <span className="mk-addr mono">{shortAddr(t.address)}</span>}</span>
+    </span>
+  );
+}
+
+/**
+ * Pair, market id and Hedgora marker. Two markets can share a pair (cirBTC / USDC twice on Arc): the short id and
+ * the Adapter badge tell them apart. Token addresses are written out when a symbol is used by more than one contract.
+ */
+function MarketCell({ r, showAddrs }: { r: MorphoMarket; showAddrs: boolean }) {
+  return (
+    <span className="mk-market">
+      <span className="pair-icons">
+        <span title={tokenTitle(r.collateral)}><TokenLogo symbol={r.collateral.symbol} src={pickTokenLogo(r.collateral).src} size={24} /></span>
+        <span title={tokenTitle(r.loan)}><TokenLogo symbol={r.loan.symbol} src={pickTokenLogo(r.loan).src} size={24} /></span>
+      </span>
+      <span className="mk-token-id">
+        <span className="mk-pair"><span title={tokenTitle(r.collateral)}>{r.collateral.symbol}</span> / <span title={tokenTitle(r.loan)}>{r.loan.symbol}</span></span>
+        <span className="mk-market-id">
+          <span className="mono mk-addr" title={`${CHAIN_NAME[r.chainId]} · market ${r.id}`}>{shortAddr(r.id)}</span>
+          {hasAdapter(r.id) && <span className="badge badge-info mk-adapter" title="Read by Hedgora's Morpho adapter"><span className="mk-dot" aria-hidden />Adapter</span>}
+          <Partial missing={r.missing} />
+        </span>
+        {showAddrs && <span className="mk-addr mono">{shortAddr(r.collateral.address)} / {shortAddr(r.loan.address)}</span>}
+      </span>
+    </span>
+  );
+}
+
 function FilterMenu({ label, options, selected, onChange }: {
-  label: string; options: { symbol: string; logo?: string; count: number }[]; selected: Set<string>; onChange: (s: Set<string>) => void;
+  label: string; options: { key: string; label: string; token: TokenLike; count: number }[]; selected: Set<string>; onChange: (s: Set<string>) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -62,7 +146,7 @@ function FilterMenu({ label, options, selected, onChange }: {
     document.addEventListener('mousedown', onDown); document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
   }, [open]);
-  const toggle = (s: string) => { const n = new Set(selected); if (n.has(s)) n.delete(s); else n.add(s); onChange(n); };
+  const toggle = (k: string) => { const n = new Set(selected); if (n.has(k)) n.delete(k); else n.add(k); onChange(n); };
   return (
     <div className="mk-filter" ref={ref}>
       <button className="mk-chip" aria-expanded={open} aria-haspopup="true" data-active={selected.size > 0} onClick={() => setOpen((o) => !o)}>
@@ -72,10 +156,10 @@ function FilterMenu({ label, options, selected, onChange }: {
         <div className="menu mk-menu" role="group" aria-label={label}>
           {options.length === 0 && <p className="tiny muted" style={{ padding: 8 }}>Nothing to filter yet.</p>}
           {options.map((o) => (
-            <label key={o.symbol} className="menu-item mk-menu-item">
-              <input type="checkbox" checked={selected.has(o.symbol)} onChange={() => toggle(o.symbol)} />
-              <TokenIcon symbol={o.symbol} logo={o.logo} color="#64748b" size={20} />
-              <span>{o.symbol}</span><span className="mk-menu-count">{o.count}</span>
+            <label key={o.key} className="menu-item mk-menu-item" title={`${o.token.address} on ${CHAIN_NAME[o.token.chainId]}`}>
+              <input type="checkbox" checked={selected.has(o.key)} onChange={() => toggle(o.key)} />
+              <TokenLogo symbol={o.label} src={pickTokenLogo(o.token).src} size={20} />
+              <span>{o.label}</span><span className="mk-menu-count">{o.count}</span>
             </label>
           ))}
           {selected.size > 0 && <button className="menu-item mk-menu-clear" onClick={() => onChange(new Set())}>Clear {label.toLowerCase()}</button>}
@@ -83,6 +167,26 @@ function FilterMenu({ label, options, selected, onChange }: {
       )}
     </div>
   );
+}
+
+/** Filter options keyed by chain:address. Symbols shared by different contracts get their short address. */
+function tokenOptions(tokens: TokenLike[]) {
+  const m = new Map<string, { key: string; label: string; token: TokenLike; count: number }>();
+  for (const t of tokens) {
+    const k = tokenKey(t.chainId, t.address);
+    const e = m.get(k);
+    if (e) e.count++; else m.set(k, { key: k, label: tokenLabel(t), token: t, count: 1 });
+  }
+  const bySymbol = new Map<string, number>();
+  for (const o of m.values()) bySymbol.set(o.label, (bySymbol.get(o.label) ?? 0) + 1);
+  for (const o of m.values()) if ((bySymbol.get(o.label) ?? 0) > 1) o.label = `${o.label} · ${shortAddr(o.token.address)}`;
+  return [...m.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+/** Symbols that more than one contract uses in this list. */
+function sharedSymbols(tokens: TokenLike[]) {
+  const seen = new Map<string, Set<string>>();
+  for (const t of tokens) { const s = tokenLabel(t); (seen.get(s) ?? seen.set(s, new Set()).get(s)!).add(t.address.toLowerCase()); }
+  return new Set([...seen].filter(([, a]) => a.size > 1).map(([s]) => s));
 }
 
 function SortTh<K extends string>({ k, sort, onSort, children, title }: { k: K; sort: { k: K; dir: SortDir }; onSort: (k: K) => void; children: ReactNode; title?: string }) {
@@ -95,19 +199,22 @@ function SortTh<K extends string>({ k, sort, onSort, children, title }: { k: K; 
     </th>
   );
 }
-
 function useSort<K extends string>(initial: K) {
   const [sort, setSort] = useState<{ k: K; dir: SortDir }>({ k: initial, dir: 'desc' });
   const onSort = useCallback((k: K) => setSort((s) => (s.k === k ? { k, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { k, dir: 'desc' })), []);
   return { sort, onSort };
 }
 
-const Token = ({ symbol, logo }: { symbol: string; logo?: string }) => (
-  <span className="mk-token"><TokenIcon symbol={symbol} logo={logo} color="#64748b" size={22} /><span>{symbol}</span></span>
-);
-const Amount = ({ value, unit, usd }: { value: string; unit?: string; usd?: string }) => (
-  <span className="mk-amt"><span>{value}{unit && <> {unit}</>}</span>{usd && <span className="mk-usd">{usd}</span>}</span>
-);
+/** Amount from raw base units, its unit, and the USD value ("—" when there is no price). */
+const Amount = ({ raw, decimals, unit, usd }: { raw: string | null; decimals: number | null; unit: string; usd: number | null }) => {
+  const v = compactRaw(raw, decimals);
+  return (
+    <span className="mk-amt">
+      <span>{v}{v !== '—' && <> {unit}</>}</span>
+      {v !== '—' && <span className="mk-usd" title={usd == null ? 'No USD price from the source' : undefined}>{compactUsd(usd)}</span>}
+    </span>
+  );
+};
 function TableState({ cols, children }: { cols: number; children: ReactNode }) {
   return <tr className="mk-state"><td colSpan={cols}>{children}</td></tr>;
 }
@@ -116,11 +223,14 @@ function SkeletonRows({ cols }: { cols: number }) {
     <tr key={i} aria-hidden>{Array.from({ length: cols }, (_, j) => <td key={j}><div className="skeleton-loader" style={{ width: j === 0 ? 90 : 64, marginLeft: j === 0 ? 0 : 'auto' }} /></td>)}</tr>
   ))}</>;
 }
+const Partial = ({ missing }: { missing: string[] }) =>
+  missing.length ? <span className="badge badge-warning mk-partial" title={`Not returned by the source: ${missing.join(', ')}`}>Partial</span> : null;
 
 /* ---------- Morpho table ---------- */
-type MorphoKey = 'lltv' | 'borrowed' | 'liquidity' | 'borrowApy' | 'supplyApy';
+type MorphoKey = 'lltv' | 'supplied' | 'borrowed' | 'liquidity' | 'reallocatable' | 'borrowApy' | 'supplyApy';
 const MORPHO_SORT: Record<MorphoKey, (r: MorphoMarket) => number | null> = {
-  lltv: (r) => r.lltv, borrowed: (r) => r.borrowedUsd, liquidity: (r) => r.liquidityUsd, borrowApy: (r) => r.borrowApy, supplyApy: (r) => r.supplyApy,
+  lltv: (r) => r.lltv, supplied: (r) => r.suppliedUsd, borrowed: (r) => r.borrowedUsd, liquidity: (r) => r.liquidityUsd,
+  reallocatable: (r) => r.reallocatableUsd, borrowApy: (r) => r.borrowApy, supplyApy: (r) => r.supplyApy,
 };
 
 function MorphoTable({ rows, err, q, loanSel, colSel, showUnlisted, onOpen, onClear }: {
@@ -132,34 +242,37 @@ function MorphoTable({ rows, err, q, loanSel, colSel, showUnlisted, onOpen, onCl
     if (!rows) return null;
     const needle = q.trim().toLowerCase();
     const f = rows.filter((r) => (showUnlisted || r.listed)
-      && (loanSel.size === 0 || loanSel.has(r.loan.symbol)) && (colSel.size === 0 || colSel.has(r.collateral.symbol))
-      && (!needle || `${r.loan.symbol} ${r.collateral.symbol} ${r.id}`.toLowerCase().includes(needle)));
+      && (loanSel.size === 0 || loanSel.has(tokenKey(r.chainId, r.loan.address))) && (colSel.size === 0 || colSel.has(tokenKey(r.chainId, r.collateral.address)))
+      && (!needle || `${r.loan.symbol} ${r.collateral.symbol} ${r.id} ${r.loan.address} ${r.collateral.address}`.toLowerCase().includes(needle)));
     return sortBy(f, MORPHO_SORT[sort.k], sort.dir);
   }, [rows, q, loanSel, colSel, showUnlisted, sort]);
+  const shared = useMemo(() => sharedSymbols((rows ?? []).flatMap((r) => [r.loan, r.collateral])), [rows]);
   const cols = 8;
   return (
     <table className="data-table mk-table">
       <thead><tr>
-        <th>Loan</th><th>Collateral</th>
+        <th title="Collateral / loan, then the market id on chain 5042. Full id and token addresses in the drawer.">Market</th>
         <SortTh k="lltv" sort={sort} onSort={onSort} title="Liquidation loan-to-value">LLTV</SortTh>
-        <th>Hedgora</th>
-        <SortTh k="borrowed" sort={sort} onSort={onSort}>Outstanding loans</SortTh>
-        <SortTh k="liquidity" sort={sort} onSort={onSort}>Total liquidity</SortTh>
-        <SortTh k="borrowApy" sort={sort} onSort={onSort} title="Realized average over the last 6 hours">Borrow APY (6h)</SortTh>
-        <SortTh k="supplyApy" sort={sort} onSort={onSort} title="Realized average over the last 6 hours, before rewards">Lend APY (6h)</SortTh>
+        <SortTh k="supplied" sort={sort} onSort={onSort} title="total_supply_assets">Supplied</SortTh>
+        <SortTh k="borrowed" sort={sort} onSort={onSort} title="total_borrow_assets">Borrowed</SortTh>
+        <SortTh k="liquidity" sort={sort} onSort={onSort} title="market_liquidity: can be borrowed from this market now">Liquidity now</SortTh>
+        <SortTh k="reallocatable" sort={sort} onSort={onSort} title="reallocatable_liquidity: the Public Allocator could move it in from vaults. Not guaranteed">Reallocatable</SortTh>
+        <SortTh k="borrowApy" sort={sort} onSort={onSort} title="Realized average APY over the last 6 hours">Borrow APY (6h)</SortTh>
+        <SortTh k="supplyApy" sort={sort} onSort={onSort} title="Realized average APY over the last 6 hours, before rewards">Lend APY (6h)</SortTh>
       </tr></thead>
       <tbody>
         {err ? <TableState cols={cols}><span className="mk-error">Could not load Morpho markets: {err}</span></TableState>
           : !list ? <SkeletonRows cols={cols} />
           : list.length === 0 ? <TableState cols={cols}>No markets match these filters. <button className="link" onClick={onClear}>Clear filters</button></TableState>
           : list.map((r) => (
-            <tr key={r.id} className="clickable" tabIndex={0} onClick={() => onOpen(r)} onKeyDown={(e) => e.key === 'Enter' && onOpen(r)} aria-label={`${r.collateral.symbol} / ${r.loan.symbol} market details`}>
-              <td><Token symbol={r.loan.symbol} logo={r.loan.logo} /></td>
-              <td><Token symbol={r.collateral.symbol} logo={r.collateral.logo} /></td>
+            <tr key={r.id} className="clickable" tabIndex={0} data-market={r.id} onClick={() => onOpen(r)} onKeyDown={(e) => e.key === 'Enter' && onOpen(r)}
+              aria-label={`${r.collateral.symbol} / ${r.loan.symbol} market ${shortAddr(r.id)} details`}>
+              <td><MarketCell r={r} showAddrs={shared.has(r.loan.symbol) || shared.has(r.collateral.symbol)} /></td>
               <td className="r mono">{pct(r.lltv)}</td>
-              <td>{hasAdapter(r.id) ? <span className="badge badge-info"><span className="mk-dot" aria-hidden />Adapter</span> : <span className="muted">—</span>}</td>
-              <td className="r mono"><Amount value={compact(r.borrowed)} unit={r.loan.symbol} usd={compactUsd(r.borrowedUsd)} /></td>
-              <td className="r mono"><Amount value={compact(r.liquidity)} unit={r.loan.symbol} usd={compactUsd(r.liquidityUsd)} /></td>
+              <td className="r mono"><Amount raw={r.raw.supplyAssets} decimals={r.loan.decimals} unit={r.loan.symbol} usd={r.suppliedUsd} /></td>
+              <td className="r mono"><Amount raw={r.raw.borrowAssets} decimals={r.loan.decimals} unit={r.loan.symbol} usd={r.borrowedUsd} /></td>
+              <td className="r mono"><Amount raw={r.raw.marketLiquidity} decimals={r.loan.decimals} unit={r.loan.symbol} usd={r.liquidityUsd} /></td>
+              <td className="r mono"><Amount raw={r.raw.reallocatableLiquidity} decimals={r.loan.decimals} unit={r.loan.symbol} usd={r.reallocatableUsd} /></td>
               <td className="r mono">{pct(r.borrowApy)}</td>
               <td className="r mono">{pct(r.supplyApy)}</td>
             </tr>
@@ -170,52 +283,66 @@ function MorphoTable({ rows, err, q, loanSel, colSel, showUnlisted, onOpen, onCl
 }
 
 /* ---------- Aave V4 table ---------- */
-type AaveKey = 'cf' | 'bonus' | 'supply' | 'borrow' | 'util' | 'apr';
-const AAVE_SORT: Record<AaveKey, (r: AaveV4Reserve) => number | null> = {
-  cf: (r) => r.collateralFactor, bonus: (r) => r.liquidationBonus, supply: (r) => r.supplyUsd, borrow: (r) => r.borrowUsd, util: (r) => r.utilization, apr: (r) => r.borrowApr,
-};
+type AaveKey = 'cf' | 'bonus' | 'supply' | 'borrow' | 'hubLiq' | 'util' | 'apr';
+const aaveToken = (r: AaveV4Reserve): TokenLike => ({ chainId: 1, address: r.underlying, symbol: r.symbol, logoUri: null });
 
-function AaveTable({ snap, err, q, assetSel, onClear }: { snap: AaveV4Snapshot | null; err: string | null; q: string; assetSel: Set<string>; onClear: () => void }) {
+function AaveTable({ snap, err, q, assetSel, onOpen, onClear }: {
+  snap: AaveV4Response | null; err: string | null; q: string; assetSel: Set<string>; onOpen: (r: AaveV4Reserve) => void; onClear: () => void;
+}) {
   const { sort, onSort } = useSort<AaveKey>('supply');
   const list = useMemo(() => {
     if (!snap) return null;
+    const pd = snap.priceDecimals;
+    const key: Record<AaveKey, (r: AaveV4Reserve) => number | null> = {
+      cf: (r) => r.collateralFactorBps, bonus: (r) => r.maxLiquidationBonusBps,
+      supply: (r) => reserveUsd(r.spoke.supplied, r, pd), borrow: (r) => reserveUsd(r.spoke.debt, r, pd),
+      hubLiq: (r) => reserveUsd(r.hubAsset.liquidity, r, pd), util: (r) => hubDebtToSupplied(r.hubAsset), apr: (r) => drawnApr(r.hubAsset.drawnRateRay),
+    };
     const needle = q.trim().toLowerCase();
-    const f = snap.reserves.filter((r) => (assetSel.size === 0 || assetSel.has(r.symbol)) && (!needle || r.symbol.toLowerCase().includes(needle)));
-    return sortBy(f, AAVE_SORT[sort.k], sort.dir);
+    const f = snap.reserves.filter((r) => (assetSel.size === 0 || assetSel.has(tokenKey(1, r.underlying)))
+      && (!needle || `${r.symbol ?? ''} ${r.underlying}`.toLowerCase().includes(needle)));
+    return sortBy(f, key[sort.k], sort.dir);
   }, [snap, q, assetSel, sort]);
-  const cols = 7;
+  const cols = 8;
+  const pd = snap?.priceDecimals ?? 8;
   return (
     <table className="data-table mk-table">
       <thead><tr>
         <th>Asset</th>
-        <SortTh k="cf" sort={sort} onSort={onSort} title="Collateral factor. Borrow only means it cannot back a loan">Collateral factor</SortTh>
-        <SortTh k="bonus" sort={sort} onSort={onSort}>Liq. bonus</SortTh>
-        <SortTh k="supply" sort={sort} onSort={onSort}>Supplied</SortTh>
-        <SortTh k="borrow" sort={sort} onSort={onSort}>Borrowed</SortTh>
-        <SortTh k="util" sort={sort} onSort={onSort}>Utilization</SortTh>
-        <SortTh k="apr" sort={sort} onSort={onSort}>Borrow APR</SortTh>
+        <SortTh k="cf" sort={sort} onSort={onSort} title="Collateral factor on the Main Spoke. Borrow only means it cannot back a loan">Collateral factor</SortTh>
+        <SortTh k="bonus" sort={sort} onSort={onSort} title="Maximum liquidation bonus on the Main Spoke">Liq. bonus</SortTh>
+        <SortTh k="supply" sort={sort} onSort={onSort} title="Spoke.getReserveSuppliedAssets: supplied through the Main Spoke only">Supplied · Spoke</SortTh>
+        <SortTh k="borrow" sort={sort} onSort={onSort} title="Spoke.getReserveTotalDebt: owed by Main Spoke borrowers only">Borrowed · Spoke</SortTh>
+        <SortTh k="hubLiq" sort={sort} onSort={onSort} title="Hub.getAssetLiquidity: available in the Hub, shared by every Spoke">Available · Hub</SortTh>
+        <SortTh k="util" sort={sort} onSort={onSort} title="Hub debt / supplied = Hub.getAssetTotalOwed ÷ Hub.getAddedAssets, all Spokes, drawn and premium debt included. Not Aave's usage ratio, which is drawn ÷ (liquidity + drawn + swept)">Hub debt / supplied</SortTh>
+        <SortTh k="apr" sort={sort} onSort={onSort} title="Hub drawn rate: annual rate (APR) at this block, before each borrower's risk premium">Borrow APR · Hub</SortTh>
       </tr></thead>
       <tbody>
         {err ? <TableState cols={cols}><span className="mk-error">Could not read Aave V4 on Ethereum: {err}</span></TableState>
           : !list ? <SkeletonRows cols={cols} />
           : list.length === 0 ? <TableState cols={cols}>No reserves match these filters. <button className="link" onClick={onClear}>Clear filters</button></TableState>
-          : list.map((r) => (
-            <tr key={r.id}>
-              <td><Token symbol={r.symbol} /></td>
-              <td className="r">{r.collateralFactor == null ? '—' : r.collateralFactor === 0 ? <span className="muted">Borrow only</span> : <span className="mono">{r.collateralFactor.toFixed(2)}%</span>}</td>
-              <td className="r mono">{r.liquidationBonus == null ? '—' : `${(r.liquidationBonus - 100).toFixed(2)}%`}</td>
-              <td className="r mono">{compactUsd(r.supplyUsd)}</td>
-              <td className="r mono">{compactUsd(r.borrowUsd)}</td>
-              <td className="r mono">{r.utilization == null ? '—' : `${r.utilization.toFixed(2)}%`}</td>
-              <td className="r mono">{pct(r.borrowApr)}</td>
-            </tr>
-          ))}
+          : list.map((r) => {
+            const sym = r.symbol ?? shortAddr(r.underlying);
+            return (
+              <tr key={r.reserveId} className="clickable" tabIndex={0} data-reserve={r.reserveId} onClick={() => onOpen(r)} onKeyDown={(e) => e.key === 'Enter' && onOpen(r)}
+                aria-label={`${sym} reserve ${r.reserveId} details`}>
+                <td><TokenCell t={aaveToken(r)} showAddr /></td>
+                <td className="r">{r.collateralFactorBps == null ? '—' : r.collateralFactorBps === 0 ? <span className="muted">Borrow only</span> : <span className="mono">{(r.collateralFactorBps / 100).toFixed(2)}%</span>}</td>
+                <td className="r mono">{r.maxLiquidationBonusBps == null ? '—' : `${((r.maxLiquidationBonusBps - 10_000) / 100).toFixed(2)}%`}</td>
+                <td className="r mono"><Amount raw={r.spoke.supplied} decimals={r.decimals} unit={sym} usd={reserveUsd(r.spoke.supplied, r, pd)} /></td>
+                <td className="r mono"><Amount raw={r.spoke.debt} decimals={r.decimals} unit={sym} usd={reserveUsd(r.spoke.debt, r, pd)} /></td>
+                <td className="r mono"><Amount raw={r.hubAsset.liquidity} decimals={r.decimals} unit={sym} usd={reserveUsd(r.hubAsset.liquidity, r, pd)} /></td>
+                <td className="r mono">{pct(hubDebtToSupplied(r.hubAsset))}</td>
+                <td className="r mono">{pct(drawnApr(r.hubAsset.drawnRateRay))}</td>
+              </tr>
+            );
+          })}
       </tbody>
     </table>
   );
 }
 
-/* ---------- Market drawer ---------- */
+/* ---------- Morpho market drawer ---------- */
 type ApyPoint = { t: number; supply: number | null; borrow: number | null };
 /** Per-market reads made when the drawer opens: 30-day APY history and the oracle price. Straight from the Read API. */
 function useMarketExtras(m: MorphoMarket | null) {
@@ -231,9 +358,12 @@ function useMarketExtras(m: MorphoMarket | null) {
     get(`/v0/blue/markets/${marketSelector(id)}/apy/history?lookback=thirty_days`)
       .then((j) => setHistory((j.data as any[]).map((p) => ({ t: Number(p.timestamp), supply: p.supply_apy ?? null, borrow: p.borrow_apy ?? null })).sort((a, b) => a.t - b.t)))
       .catch((e) => { if (e.name !== 'AbortError') setErr(e.message); });
-    if (m.oracle) get(`/v0/oracles/${ARC.chainId}:${m.oracle}/state`)
-      .then((j) => { if (j.data?.price) setOracle({ price: oracleHumanPrice(j.data.price, m.loan.decimals, m.collateral.decimals), at: Number(j.data.last_updated_at) }); })
-      .catch(() => {});
+    if (m.oracle && m.loan.decimals != null && m.collateral.decimals != null) {
+      const ld = m.loan.decimals, cd = m.collateral.decimals;
+      get(`/v0/oracles/${m.chainId}:${m.oracle}/state`)
+        .then((j) => { if (j.data?.price) setOracle({ price: oracleHumanPrice(j.data.price, ld, cd), at: Number(j.data.last_updated_at) }); })
+        .catch(() => {});
+    }
     return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -268,31 +398,63 @@ function ApyChart({ points }: { points: ApyPoint[] }) {
   );
 }
 
+/** Identity of a token for the drawers: chain, full address with explorer link, and where its logo came from. */
+function TokenIdentity({ t, href }: { t: TokenLike & { name?: string | null; decimals?: number | null }; href: string }) {
+  const logo = pickTokenLogo(t);
+  return (
+    <span className="mk-ident">
+      <span className="mk-ident-head"><TokenLogo symbol={tokenLabel(t)} src={logo.src} size={18} />{tokenLabel(t)}{t.name ? <span className="muted"> · {t.name}</span> : null}</span>
+      <span className="tiny muted">{CHAIN_NAME[t.chainId]} ({t.chainId}){t.decimals != null && <> · {t.decimals} decimals</>}</span>
+      <a className="link mono mk-full" href={href} target="_blank" rel="noreferrer">{t.address} ↗</a>
+      <span className="tiny muted">Logo: {LOGO_SOURCE_LABEL[logo.source]}</span>
+    </span>
+  );
+}
+
 function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => void }) {
   const adapter = m ? hasAdapter(m.id) : false;
+  // These markets live on Arc Mainnet. Positions shows the network selected in Hedgora, so when that is another
+  // network the button says so and switches Hedgora first; the wallet is then asked to switch on Positions.
+  const { network, net, setNetwork } = useApp();
+  const router = useRouter();
+  const onArc = network === ARC.id;
+  const key = m ? adapterKey(m.id) : null;
+  const positionHref = key ? `/positions?manage=${key}` : '/positions';
   const { history, oracle, err } = useMarketExtras(m);
-  const addr = (a: string | null | undefined) => (a ? <a className="link" href={explorerAddress(ARC, a)} target="_blank" rel="noreferrer">{shortAddr(a)} ↗</a> : '—');
+  const addr = (a: string | null | undefined) => (a ? <a className="link mono" href={explorerAddress(ARC, a)} target="_blank" rel="noreferrer">{shortAddr(a)} ↗</a> : '—');
   const windows = APY_WINDOWS.filter((w) => w !== '1y');
+  const f = (raw: string | null) => (m ? `${fullRaw(raw, m.loan.decimals)}${raw != null && m.loan.decimals != null ? ` ${m.loan.symbol}` : ''}` : '');
+  const src = (field: string, raw: string | null, block: string | null) => (
+    <span className="mk-src"><span>{f(raw)}</span><span className="tiny muted mono">{field} = {raw ?? 'not returned'}{block ? ` · block ${blockNo(block)}` : ''}</span></span>
+  );
   return (
     <Drawer open={!!m} onClose={onClose}
-      title={m ? <span className="mk-drawer-title"><span className="pair-icons"><TokenIcon symbol={m.collateral.symbol} logo={m.collateral.logo} color="#64748b" /><TokenIcon symbol={m.loan.symbol} logo={m.loan.logo} color="#64748b" /></span>{m.collateral.symbol} / {m.loan.symbol}</span> : ''}
-      sub={m ? `Morpho · ${ARC.label} · LLTV ${pct(m.lltv)}` : undefined}
+      title={m ? <span className="mk-drawer-title"><span className="pair-icons">
+        <TokenLogo symbol={m.collateral.symbol} src={pickTokenLogo(m.collateral).src} size={24} /><TokenLogo symbol={m.loan.symbol} src={pickTokenLogo(m.loan).src} size={24} />
+      </span>{m.collateral.symbol} / {m.loan.symbol}</span> : ''}
+      sub={m ? <>Morpho · {CHAIN_NAME[m.chainId]} · LLTV {pct(m.lltv)} · market <span className="mono">{shortAddr(m.id)}</span></> : undefined}
       footer={m && <>
-        {adapter && <Link className="btn btn-primary" href="/positions">View position</Link>}
+        {adapter && key && (onArc
+          ? <Link className="btn btn-primary" href={positionHref}>View position</Link>
+          : <button className="btn btn-primary" onClick={() => { setNetwork(ARC.id); router.push(positionHref); }}>Switch to {ARC.label} and view</button>)}
         <a className="btn btn-secondary" href={morphoAppUrl(m.id)} target="_blank" rel="noreferrer">Open on Morpho <IExternal size={14} /></a>
       </>}>
       {m ? <div className="mk-drawer-stack">
+        {m.missing.length > 0 && <p className="tiny mk-warn" role="status">Partial data: the source did not return {m.missing.join(', ')}. Those figures show “—”.</p>}
         <div className="mk-stats">
-          <div><span>Outstanding loans</span><strong>{compact(m.borrowed)} {m.loan.symbol}</strong><em>{compactUsd(m.borrowedUsd)}</em></div>
-          <div><span>Total liquidity</span><strong>{compact(m.liquidity)} {m.loan.symbol}</strong><em>{m.reallocatable ? `+${compact(m.reallocatable)} reallocatable` : compactUsd(m.liquidityUsd)}</em></div>
-          <div><span>Borrow APY (6h)</span><strong>{pct(m.borrowApy)}</strong></div>
-          <div><span>Lend APY (6h)</span><strong>{pct(m.supplyApy)}</strong></div>
+          <div><span>Borrowed</span><strong>{compactRaw(m.raw.borrowAssets, m.loan.decimals)} {m.loan.symbol}</strong><em>{compactUsd(m.borrowedUsd)}</em></div>
+          <div><span>Supplied</span><strong>{compactRaw(m.raw.supplyAssets, m.loan.decimals)} {m.loan.symbol}</strong><em>{compactUsd(m.suppliedUsd)}</em></div>
+          <div><span>Liquidity now</span><strong>{compactRaw(m.raw.marketLiquidity, m.loan.decimals)} {m.loan.symbol}</strong><em>{compactUsd(m.liquidityUsd)}</em></div>
+          <div><span>Reallocatable (not guaranteed)</span><strong>{compactRaw(m.raw.reallocatableLiquidity, m.loan.decimals)} {m.loan.symbol}</strong><em>{compactUsd(m.reallocatableUsd)}</em></div>
+          <div><span>Borrow APY (6h avg)</span><strong>{pct(m.borrowApy)}</strong></div>
+          <div><span>Lend APY (6h avg)</span><strong>{pct(m.supplyApy)}</strong></div>
         </div>
         <div className="mk-protect" data-on={adapter}>
           <strong>{adapter ? 'Read by the Hedgora adapter' : 'No Hedgora adapter'}</strong>
           <span>{adapter
             ? `Hedgora's Morpho adapter (v1, integration testing) reads positions in this market on ${ARC.label}. Positions shows your health factor here.`
             : 'Hedgora does not read or protect positions in this market.'}</span>
+          {adapter && !onArc && <span className="mk-warn" role="status">Hedgora is set to {net.label}. This market is on {ARC.label}: switch Hedgora to {ARC.label} to see your position, then switch your wallet when Positions asks.</span>}
         </div>
         {err ? <p className="tiny mk-error">Could not load APY history: {err}</p> : history ? <ApyChart points={history} /> : <div className="skeleton-loader" style={{ height: 140 }} aria-hidden />}
         <div className="mk-avg" role="table" aria-label="Average APY by window">
@@ -300,42 +462,104 @@ function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => v
           <div role="row"><span role="rowheader">Borrow</span>{windows.map((w) => <span role="cell" key={w}>{pct(m.borrowApys[w])}</span>)}</div>
           <div role="row"><span role="rowheader">Lend</span>{windows.map((w) => <span role="cell" key={w}>{pct(m.supplyApys[w])}</span>)}</div>
         </div>
+        <div className="mk-idblock">
+          <span>Market id · {CHAIN_NAME[m.chainId]} ({m.chainId})</span>
+          <code className="mono">{m.id}</code>
+        </div>
         <Kv items={[
+          ['Loan token', <TokenIdentity key="l" t={m.loan} href={explorerAddress(ARC, m.loan.address)} />],
+          ['Collateral token', <TokenIdentity key="c" t={m.collateral} href={explorerAddress(ARC, m.collateral.address)} />],
+          ['Supplied', src('total_supply_assets', m.raw.supplyAssets, m.blocks.state)],
+          ['Borrowed', src('total_borrow_assets', m.raw.borrowAssets, m.blocks.state)],
+          ['Liquidity now', src('market_liquidity', m.raw.marketLiquidity, m.blocks.liquidity)],
+          ['Reallocatable', src('reallocatable_liquidity', m.raw.reallocatableLiquidity, m.blocks.liquidity)],
+          ['APY averages', m.blocks.apy ? `apy-averages · block ${blockNo(m.blocks.apy)}` : 'not returned'],
           ['Oracle price', oracle ? `${oracle.price.toLocaleString('en-US', { maximumFractionDigits: oracle.price < 10 ? 6 : 2 })} ${m.loan.symbol} per ${m.collateral.symbol}` : '—'],
+          ['Loan token USD price', m.loan.priceUsd == null ? '— (none from the source)' : `$${m.loan.priceUsd.toLocaleString('en-US', { maximumFractionDigits: 6 })}`],
           ['Liquidation LTV', pct(m.lltv)],
           ['Liquidation bonus', pct(liquidationIncentive(m.lltv) - 1)],
           ['Utilization', pct(m.utilization)],
-          ['Supplied', `${compact(m.supplied)} ${m.loan.symbol}`],
-          ['Reallocatable liquidity', m.reallocatable == null ? '—' : `${compact(m.reallocatable)} ${m.loan.symbol}`],
           ['Protocol fee', pct(m.fee)],
           ['Listed on Morpho', m.listed ? 'Yes' : 'No'],
-          ['Loan token', addr(m.loan.address)],
-          ['Collateral token', addr(m.collateral.address)],
           ['Oracle', addr(m.oracle)],
           ['Interest rate model', addr(m.irm)],
-          ['Market id', <span key="id" title={m.id}>{shortAddr(m.id)}</span>],
         ]} />
-        <p className="tiny muted">
-          Morpho Read API{m.lastBlock && <>, indexed to block {Number(m.lastBlock).toLocaleString('en-US')}</>}. APYs are realized averages and exclude Merkl rewards.
-          Liquidation bonus = min(15%, 1 / (0.3 × LLTV + 0.7) − 1). Reallocatable liquidity can move in through the Public Allocator but is not guaranteed.
-          USD values use the API&apos;s token prices.
+        <p className="tiny muted" style={{ overflowWrap: 'anywhere' }}>
+          Morpho Read API, market {m.chainId}:{m.id}. Amounts are the API&apos;s raw base units, scaled by the loan token&apos;s decimals for display.
+          APYs are realized averages over each window and exclude Merkl rewards. Liquidity now is what can be borrowed from this market;
+          reallocatable liquidity could be moved in by the Public Allocator but is not guaranteed. Liquidation bonus = min(15%, 1 / (0.3 × LLTV + 0.7) − 1).
+          USD values use the API&apos;s token price.
         </p>
       </div> : null}
     </Drawer>
   );
 }
 
+/* ---------- Aave V4 reserve drawer ---------- */
+function ReserveDrawer({ r, snap, onClose }: { r: AaveV4Reserve | null; snap: AaveV4Response | null; onClose: () => void }) {
+  if (!r || !snap) return <Drawer open={false} onClose={onClose} title=""><span /></Drawer>;
+  const pd = snap.priceDecimals;
+  const sym = r.symbol ?? shortAddr(r.underlying);
+  const amt = (raw: string | null) => (raw == null ? '— (read failed)' : `${fullRaw(raw, r.decimals)} ${sym}`);
+  const usdOf = (raw: string | null) => compactUsd(reserveUsd(raw, r, pd));
+  const price = r.priceRaw == null ? null : Number(fullRaw(r.priceRaw, pd).replace(/,/g, ''));
+  const sharing = snap.reserves.filter((x) => hubAssetKey(x) === hubAssetKey(r)).length;
+  const t = aaveToken(r);
+  return (
+    <Drawer open onClose={onClose}
+      title={<span className="mk-drawer-title"><TokenLogo symbol={sym} src={pickTokenLogo(t).src} size={24} />{sym}</span>}
+      sub={<>Aave V4 · Ethereum · Main Spoke reserve #{r.reserveId}</>}
+      footer={<a className="btn btn-secondary" href={etherscan(r.underlying)} target="_blank" rel="noreferrer">Token on Etherscan <IExternal size={14} /></a>}>
+      <div className="mk-drawer-stack">
+        <div className="mk-stats">
+          <div><span>Supplied · Main Spoke</span><strong>{compactRaw(r.spoke.supplied, r.decimals)} {sym}</strong><em>{usdOf(r.spoke.supplied)}</em></div>
+          <div><span>Borrowed · Main Spoke</span><strong>{compactRaw(r.spoke.debt, r.decimals)} {sym}</strong><em>{usdOf(r.spoke.debt)}</em></div>
+          <div><span>Available · Hub</span><strong>{compactRaw(r.hubAsset.liquidity, r.decimals)} {sym}</strong><em>{usdOf(r.hubAsset.liquidity)}</em></div>
+          <div><span>Borrow APR · Hub</span><strong>{pct(drawnApr(r.hubAsset.drawnRateRay))}</strong><em>annual rate at block {blockNo(snap.block)}</em></div>
+        </div>
+        <Kv items={[
+          ['Token', <TokenIdentity key="t" t={{ ...t, decimals: r.decimals }} href={etherscan(r.underlying)} />],
+          ['Main Spoke supplied', <span key="s" className="mk-src"><span>{amt(r.spoke.supplied)}</span><span className="tiny muted mono">getReserveSuppliedAssets({r.reserveId}) = {r.spoke.supplied ?? 'failed'}</span></span>],
+          ['Main Spoke debt', <span key="d" className="mk-src"><span>{amt(r.spoke.debt)}</span><span className="tiny muted mono">getReserveTotalDebt({r.reserveId}) = {r.spoke.debt ?? 'failed'}</span></span>],
+          ['Hub added (all Spokes)', <span key="a" className="mk-src"><span>{amt(r.hubAsset.added)}</span><span className="tiny muted mono">getAddedAssets({r.assetId}) = {r.hubAsset.added ?? 'failed'}</span></span>],
+          ['Hub owed (all Spokes)', <span key="o" className="mk-src"><span>{amt(r.hubAsset.owed)}</span><span className="tiny muted mono">getAssetTotalOwed({r.assetId}) = {r.hubAsset.owed ?? 'failed'}</span></span>],
+          ['Hub available', <span key="l" className="mk-src"><span>{amt(r.hubAsset.liquidity)}</span><span className="tiny muted mono">getAssetLiquidity({r.assetId}) = {r.hubAsset.liquidity ?? 'failed'}</span></span>],
+          ['Hub debt / supplied', <span key="u" className="mk-src"><span>{pct(hubDebtToSupplied(r.hubAsset))}</span><span className="tiny muted">getAssetTotalOwed ÷ getAddedAssets. Aave&apos;s rate model uses drawn ÷ (liquidity + drawn + swept) instead.</span></span>],
+          ['Borrow APR · Hub', <span key="r" className="mk-src"><span>{pct(drawnApr(r.hubAsset.drawnRateRay), 3)} APR, before risk premium</span><span className="tiny muted mono">getAssetDrawnRate({r.assetId}) = {r.hubAsset.drawnRateRay ?? 'failed'} (RAY)</span></span>],
+          ['Oracle price', price == null ? '— (read failed)' : <span key="p" className="mk-src"><span>${price.toLocaleString('en-US', { maximumFractionDigits: 6 })}</span><span className="tiny muted mono">getReservePrice({r.reserveId}) = {r.priceRaw} ({pd} decimals)</span></span>],
+          ['Collateral factor', r.collateralFactorBps == null ? '—' : r.collateralFactorBps === 0 ? 'Borrow only' : `${(r.collateralFactorBps / 100).toFixed(2)}%`],
+          ['Max liquidation bonus', r.maxLiquidationBonusBps == null ? '—' : `${((r.maxLiquidationBonusBps - 10_000) / 100).toFixed(2)}%`],
+          ['Hub', <span key="h" className="mk-src"><a className="link mono" href={etherscan(r.hub)} target="_blank" rel="noreferrer">{shortAddr(r.hub)} ↗</a><span className="tiny muted">asset id {r.assetId}{sharing > 1 ? ` · shared by ${sharing} reserves here` : ''}</span></span>],
+          ['Spoke', <a key="sp" className="link mono" href={etherscan(snap.spoke)} target="_blank" rel="noreferrer">{shortAddr(snap.spoke)} ↗</a>],
+          ['Read at', `block ${blockNo(snap.block)} (${clock(snap.blockTime * 1000)})`],
+        ]} />
+        <p className="tiny muted">
+          Read on-chain at one block. Main Spoke figures cover this Spoke&apos;s users only. Hub figures are shared by every Spoke on the Hub
+          and are counted once per Hub asset in the totals. The borrow APR is the Hub&apos;s drawn rate, an annual rate at this block;
+          each borrower also pays a risk premium on top. USD values use the Aave oracle price at the same block.
+        </p>
+      </div>
+    </Drawer>
+  );
+}
+
 /* ---------- Page ---------- */
 const usd0 = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
-function options(syms: { symbol: string; logo?: string }[]) {
-  const m = new Map<string, { symbol: string; logo?: string; count: number }>();
-  for (const s of syms) { const e = m.get(s.symbol); if (e) e.count++; else m.set(s.symbol, { symbol: s.symbol, logo: s.logo, count: 1 }); }
-  return [...m.values()].sort((a, b) => b.count - a.count || a.symbol.localeCompare(b.symbol));
+function TotalPill({ label, sum, unit, title }: { label: string; sum: { total: number | null; missing: number; count: number } | null; unit: string; title: string }) {
+  const partial = !!sum && sum.missing > 0;
+  return (
+    <span className="mk-pill" title={title}>
+      <span>{label}</span>
+      <strong>{sum && sum.total != null ? usd0(sum.total) : '—'}</strong>
+      {partial && <span className="badge badge-warning mk-partial" title={`${sum!.missing} of ${sum!.count} ${unit} have no USD value (missing price or read), so this total is incomplete`}>
+        Incomplete · {sum!.missing}/{sum!.count}</span>}
+    </span>
+  );
 }
 function setUrl(s: Source, id: string | null) {
   const p = new URLSearchParams();
   if (s === 'aave') p.set('source', 'aave');
-  if (id) p.set('market', id);
+  if (id) p.set(s === 'aave' ? 'reserve' : 'market', id);
   const qs = p.toString();
   window.history.replaceState(null, '', qs ? `/markets?${qs}` : '/markets');
 }
@@ -348,40 +572,49 @@ export default function MarketsPage() {
   const [assetSel, setAssetSel] = useState<Set<string>>(new Set());
   const [showUnlisted, setShowUnlisted] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
-  const morpho = useMorphoArc();
-  const aave = useAaveV4();
+  const [openReserve, setOpenReserve] = useState<number | null>(null);
+  const morpho = useSnapshot<MorphoResponse>('/api/morpho-arc', 'Morpho markets');
+  const aave = useSnapshot<AaveV4Response>('/api/aave-v4', 'Aave V4');
+  const rows = morpho.data?.markets ?? null;
 
-  // ?source=aave and ?market=<id> are read once, so links from other pages land on the right view.
+  // ?source=aave, ?market=<id> and ?reserve=<n> are read once, so links from other pages land on the right view.
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
-    if (p.get('source') === 'aave') setSource('aave');
+    if (p.get('source') === 'aave') { setSource('aave'); const n = p.get('reserve'); if (n && /^\d+$/.test(n)) setOpenReserve(Number(n)); }
     const id = p.get('market');
     if (id) { setSource('morpho'); setOpenId(id.toLowerCase()); }
   }, []);
-  const pickSource = (s: Source) => { setSource(s); setOpenId(null); setUrl(s, null); };
+  const pickSource = (s: Source) => { setSource(s); setOpenId(null); setOpenReserve(null); setUrl(s, null); };
   const openMarket = (m: MorphoMarket) => { setOpenId(m.id.toLowerCase()); setUrl('morpho', m.id); };
   const closeMarket = useCallback(() => { setOpenId(null); setUrl('morpho', null); }, []);
-  const open = useMemo(() => morpho.rows?.find((r) => r.id.toLowerCase() === openId) ?? null, [morpho.rows, openId]);
+  const openAave = (r: AaveV4Reserve) => { setOpenReserve(r.reserveId); setUrl('aave', String(r.reserveId)); };
+  const closeAave = useCallback(() => { setOpenReserve(null); setUrl('aave', null); }, []);
+  const open = useMemo(() => rows?.find((r) => r.id.toLowerCase() === openId) ?? null, [rows, openId]);
+  const reserve = useMemo(() => aave.data?.reserves.find((r) => r.reserveId === openReserve) ?? null, [aave.data, openReserve]);
 
-  const visibleMorpho = useMemo(() => morpho.rows?.filter((r) => showUnlisted || r.listed) ?? [], [morpho.rows, showUnlisted]);
-  const loanOpts = useMemo(() => options(visibleMorpho.map((r) => r.loan)), [visibleMorpho]);
-  const colOpts = useMemo(() => options(visibleMorpho.map((r) => r.collateral)), [visibleMorpho]);
-  const assetOpts = useMemo(() => options((aave.snap?.reserves ?? []).map((r) => ({ symbol: r.symbol }))), [aave.snap]);
-  const unlistedCount = (morpho.rows ?? []).filter((r) => !r.listed).length;
+  const visibleMorpho = useMemo(() => rows?.filter((r) => showUnlisted || r.listed) ?? [], [rows, showUnlisted]);
+  const loanOpts = useMemo(() => tokenOptions(visibleMorpho.map((r) => r.loan)), [visibleMorpho]);
+  const colOpts = useMemo(() => tokenOptions(visibleMorpho.map((r) => r.collateral)), [visibleMorpho]);
+  const assetOpts = useMemo(() => tokenOptions((aave.data?.reserves ?? []).map(aaveToken)), [aave.data]);
+  const unlistedCount = (rows ?? []).filter((r) => !r.listed).length;
 
-  const reserves = aave.snap?.reserves ?? [];
-  const totals = source === 'morpho'
-    ? { loans: visibleMorpho.reduce((s, r) => s + (r.borrowedUsd ?? 0), 0), liq: visibleMorpho.reduce((s, r) => s + (r.liquidityUsd ?? 0), 0), ready: !!morpho.rows }
-    : { loans: reserves.reduce((s, r) => s + (r.borrowUsd ?? 0), 0), liq: reserves.reduce((s, r) => s + Math.max(0, (r.supplyUsd ?? 0) - (r.borrowUsd ?? 0)), 0), ready: !!aave.snap };
+  const morphoTotals = useMemo(() => (rows ? { loans: sumUsd(visibleMorpho.map((r) => r.borrowedUsd)), liq: sumUsd(visibleMorpho.map((r) => r.liquidityUsd)) } : null), [rows, visibleMorpho]);
+  const aaveTot = useMemo(() => (aave.data ? aaveTotals(aave.data) : null), [aave.data]);
+  const morphoBlock = useMemo(() => maxBlock((rows ?? []).flatMap((r) => [r.blocks.state, r.blocks.liquidity, r.blocks.apy])), [rows]);
   const anyFilter = q !== '' || (source === 'morpho' ? loanSel.size + colSel.size > 0 || showUnlisted : assetSel.size > 0);
   const clear = () => { setQ(''); setLoanSel(new Set()); setColSel(new Set()); setAssetSel(new Set()); setShowUnlisted(false); };
 
   return (
     <div className="page-container">
-      <PageHeader title="Markets" sub="Lending markets Hedgora reads: Morpho on Arc Mainnet from the Morpho API, and Aave V4 on Ethereum read on-chain."
+      <PageHeader title="Markets" sub="Lending markets Hedgora reads: Morpho on Arc Mainnet from the Morpho Read API, and Aave V4 on Ethereum read on-chain."
         actions={<div className="mk-pills">
-          <span className="mk-pill"><span>Outstanding loans</span><strong>{totals.ready ? usd0(totals.loans) : '—'}</strong></span>
-          <span className="mk-pill"><span>Total liquidity</span><strong>{totals.ready ? usd0(totals.liq) : '—'}</strong></span>
+          {source === 'morpho' ? <>
+            <TotalPill label="Borrowed" sum={morphoTotals?.loans ?? null} unit="markets" title="Sum of total_borrow_assets × loan price over the markets shown" />
+            <TotalPill label="Liquidity now" sum={morphoTotals?.liq ?? null} unit="markets" title="Sum of market_liquidity × loan price over the markets shown. Reallocatable liquidity is not included" />
+          </> : <>
+            <TotalPill label="Borrowed · Main Spoke" sum={aaveTot?.spokeDebtUsd ?? null} unit="reserves" title="Sum of Main Spoke reserve debt at the oracle price" />
+            <TotalPill label="Available · Hub" sum={aaveTot?.hubLiquidityUsd ?? null} unit="Hub assets" title="Sum of Hub available liquidity, each Hub asset counted once" />
+          </>}
         </div>} />
 
       <section className="mk-card" aria-label="Markets">
@@ -389,10 +622,10 @@ export default function MarketsPage() {
           <div className="mk-toolbar-left">
             <div className="segmented mk-source" role="tablist" aria-label="Source">
               <button role="tab" aria-selected={source === 'morpho'} onClick={() => pickSource('morpho')}>
-                <img src="/eco/morpho.png" alt="" aria-hidden />Morpho · Arc{morpho.rows && <span className="mk-count">{visibleMorpho.length}</span>}
+                <img src="/eco/morpho.png" alt="" aria-hidden />Morpho · Arc{rows && <span className="mk-count">{visibleMorpho.length}</span>}
               </button>
               <button role="tab" aria-selected={source === 'aave'} onClick={() => pickSource('aave')}>
-                <img src="/eco/aave.png" alt="" aria-hidden />Aave V4 · Ethereum{aave.snap && <span className="mk-count">{aave.snap.reserves.length}</span>}
+                <img src="/eco/aave.png" alt="" aria-hidden />Aave V4 · Ethereum{aave.data && <span className="mk-count">{aave.data.reserves.length}</span>}
               </button>
             </div>
             {source === 'morpho' ? <>
@@ -407,30 +640,37 @@ export default function MarketsPage() {
           </div>
           <label className="mk-search">
             <ISearch size={15} aria-hidden />
-            <input aria-label={source === 'morpho' ? 'Filter markets' : 'Filter assets'} placeholder={source === 'morpho' ? 'Filter markets' : 'Filter assets'} value={q} onChange={(e) => setQ(e.target.value)} />
+            <input aria-label={source === 'morpho' ? 'Filter markets' : 'Filter assets'} placeholder={source === 'morpho' ? 'Symbol, market id or address' : 'Symbol or address'} value={q} onChange={(e) => setQ(e.target.value)} />
             {q && <button type="button" aria-label="Clear search" onClick={() => setQ('')}><IClose size={13} /></button>}
           </label>
         </div>
+        {source === 'morpho'
+          ? <FreshnessBar snap={morpho.data} block={morphoBlock} blockLabel="indexed to Arc block" loading={morpho.loading} onRefresh={morpho.refresh} />
+          : <FreshnessBar snap={aave.data} block={aave.data?.block ?? null} blockLabel="Ethereum block" blockTime={aave.data?.blockTime} loading={aave.loading} onRefresh={aave.refresh} />}
         <div className="mk-scroll">
           {source === 'morpho'
-            ? <MorphoTable rows={morpho.rows} err={morpho.err} q={q} loanSel={loanSel} colSel={colSel} showUnlisted={showUnlisted} onOpen={openMarket} onClear={clear} />
-            : <AaveTable snap={aave.snap} err={aave.err} q={q} assetSel={assetSel} onClear={clear} />}
+            ? <MorphoTable rows={rows} err={morpho.err} q={q} loanSel={loanSel} colSel={colSel} showUnlisted={showUnlisted} onOpen={openMarket} onClear={clear} />
+            : <AaveTable snap={aave.data} err={aave.err} q={q} assetSel={assetSel} onOpen={openAave} onClear={clear} />}
         </div>
       </section>
 
       <p className="muted tiny mk-foot">
         {source === 'morpho' ? <>
-          Powered by Morpho. Markets on {ARC.label} from the Morpho Read API, refreshed every minute. APYs are realized 6-hour averages, before Merkl rewards.
+          Powered by Morpho. Markets on {ARC.label} (chain {ARC.chainId}) from the Morpho Read API, identified by chain and market id.
+          Liquidity now is what can be borrowed from a market; reallocatable liquidity could be moved in by the Public Allocator and is shown apart.
+          APYs are realized 6-hour averages, before Merkl rewards. A “—” means the source returned nothing for that figure; totals marked Incomplete leave those markets out.
           Unlisted markets are hidden by default; idle markets with no collateral, oracle or rate model are never shown.
-          The cirBTC / USDC market (86% LLTV) was checked on-chain, and Hedgora&apos;s Morpho adapter (v1, integration testing) reads it on the Positions page.
+          Two markets share the cirBTC / USDC pair: the one marked Adapter is the market Hedgora&apos;s Morpho adapter (v1, integration testing) reads on the Positions page.
         </> : <>
-          Aave V4 Main Spoke on Ethereum, read on-chain{aave.snap && <> at block {Number(aave.snap.block).toLocaleString('en-US')}</>}. Totals are hub-wide across every spoke: supplied = liquidity + owed.
-          Borrow APR is the hub&apos;s drawn rate. Hedgora&apos;s AaveV4Adapter passes fork tests against this Spoke, but Aave V4 has no Spoke on Arc, so Hedgora cannot protect these positions yet.
+          Aave V4 Main Spoke on Ethereum, read on-chain at one block. Supplied and Borrowed are this Spoke&apos;s reserves only; Available, Hub debt / supplied and Borrow APR
+          are the Hub&apos;s, shared by every Spoke, and each Hub asset is counted once in the totals. The borrow APR is the Hub&apos;s drawn rate, an annual rate at the block shown,
+          before each borrower&apos;s risk premium. Hedgora&apos;s AaveV4Adapter passes fork tests against this Spoke, but Aave V4 has no Spoke on Arc, so Hedgora cannot protect these positions yet.
         </>}
         {' '}RWA collateral such as BUIDL is not supported: eligibility, transfer restrictions, NAV and liquidity are unverified.
       </p>
 
       <MarketDrawer m={open} onClose={closeMarket} />
+      <ReserveDrawer r={source === 'aave' ? reserve : null} snap={aave.data} onClose={closeAave} />
     </div>
   );
 }
