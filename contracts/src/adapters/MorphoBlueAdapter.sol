@@ -7,7 +7,14 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ILendingAdapter} from "../interfaces/ILendingAdapter.sol";
 import {IPriceUpdatable} from "../interfaces/IPriceUpdatable.sol";
 import {AggregatorV3Interface} from "../interfaces/AggregatorV3Interface.sol";
-import {IMorphoBlue, IMorphoIrm, IMorphoOracle, MarketParams, MorphoMarket} from "./external/IMorphoBlue.sol";
+import {
+    IMorphoBlue,
+    IMorphoChainlinkOracleV2,
+    IMorphoIrm,
+    IMorphoOracle,
+    MarketParams,
+    MorphoMarket
+} from "./external/IMorphoBlue.sol";
 
 /// @title MorphoBlueAdapter
 /// @notice Connects one Morpho Blue market to Hedgora. A position id is the borrower address.
@@ -16,8 +23,11 @@ import {IMorphoBlue, IMorphoIrm, IMorphoOracle, MarketParams, MorphoMarket} from
 ///                     (same maths as Morpho's MorphoBalancesLib.expectedBorrowAssets)
 ///   collateralValue = collateral * oracle.price() / 1e36       (loan-token units, like Morpho's health check)
 ///   lt              = market LLTV                              -> Hedgora HF = Morpho's own health ratio
-///   priceUpdatedAt  = updatedAt of `priceSource`, the feed under the market's oracle. Morpho oracles expose no
-///                     timestamp, so the admin who registers this adapter must pass that feed.
+///   priceUpdatedAt  = the oldest updatedAt among the feeds that make the oracle's price: BASE_FEED_1/2 and
+///                     QUOTE_FEED_1/2 of a MorphoChainlinkOracleV2, read from the oracle itself at construction.
+///                     Morpho oracles expose no timestamp of their own, so freshness is checked on exactly the feeds
+///                     that produce oracle.price(). An oracle that does not expose its feeds is refused, and so is a
+///                     `priceSource` that is not one of them.
 ///
 /// Repay needs no authorisation from the borrower: Morpho lets anyone repay on behalf of a position.
 /// @dev Not deployed on Arc Testnet: Morpho Blue has no Arc Testnet deployment (see docs/SOURCES.md).
@@ -46,6 +56,16 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
     error UnknownMarket();
     error BadPositionId();
     error NoPriceUpdater();
+    /// @notice The market's oracle does not expose its feeds (not a MorphoChainlinkOracleV2), or uses none.
+    error OracleFeedsUnknown(address oracle);
+    /// @notice The price source passed at registration is not one of the oracle's feeds.
+    error PriceSourceNotInOracle(address priceSource);
+
+    /// @notice The feeds under the market's oracle (BASE_FEED_1, BASE_FEED_2, QUOTE_FEED_1, QUOTE_FEED_2; 0 = unused).
+    address public immutable feed0;
+    address public immutable feed1;
+    address public immutable feed2;
+    address public immutable feed3;
 
     constructor(IMorphoBlue morpho_, bytes32 marketId_, AggregatorV3Interface priceSource_, IPriceUpdatable priceUpdater_) {
         MarketParams memory p = morpho_.idToMarketParams(marketId_);
@@ -59,6 +79,30 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
         oracle = p.oracle;
         irm = p.irm;
         lltv = p.lltv;
+
+        address[4] memory f = _oracleFeeds(p.oracle);
+        if (f[0] == address(0) && f[1] == address(0) && f[2] == address(0) && f[3] == address(0)) {
+            revert OracleFeedsUnknown(p.oracle);
+        }
+        address src = address(priceSource_);
+        if (src == address(0) || (src != f[0] && src != f[1] && src != f[2] && src != f[3])) {
+            revert PriceSourceNotInOracle(src);
+        }
+        (feed0, feed1, feed2, feed3) = (f[0], f[1], f[2], f[3]);
+    }
+
+    /// @notice The non-zero feeds whose answers make the oracle's price; freshness is the oldest of them.
+    function oracleFeeds() external view returns (address[] memory feeds) {
+        address[4] memory f = [feed0, feed1, feed2, feed3];
+        uint256 n;
+        for (uint256 i; i < 4; ++i) {
+            if (f[i] != address(0)) ++n;
+        }
+        feeds = new address[](n);
+        n = 0;
+        for (uint256 i; i < 4; ++i) {
+            if (f[i] != address(0)) feeds[n++] = f[i];
+        }
     }
 
     function marketParams() public view returns (MarketParams memory) {
@@ -73,7 +117,7 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
         address user = _user(positionId);
         (, uint128 borrowShares, uint128 collateral) = morpho.position(marketId, user);
         (uint256 totalBorrowAssets, uint256 totalBorrowShares) = _expectedBorrowTotals();
-        (,,, uint256 updatedAt,) = priceSource.latestRoundData();
+        uint256 updatedAt = _oldestFeedUpdate();
         s = PositionState({
             owner: user,
             debtToken: loanToken,
@@ -110,6 +154,25 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
     }
 
     // ---------------------------------------------------------------- internals
+
+    /// @dev Reads the four feed getters; any revert means the oracle does not expose its feeds.
+    function _oracleFeeds(address oracle_) internal view returns (address[4] memory f) {
+        IMorphoChainlinkOracleV2 o = IMorphoChainlinkOracleV2(oracle_);
+        try o.BASE_FEED_1() returns (address a) { f[0] = a; } catch { revert OracleFeedsUnknown(oracle_); }
+        try o.BASE_FEED_2() returns (address a) { f[1] = a; } catch { revert OracleFeedsUnknown(oracle_); }
+        try o.QUOTE_FEED_1() returns (address a) { f[2] = a; } catch { revert OracleFeedsUnknown(oracle_); }
+        try o.QUOTE_FEED_2() returns (address a) { f[3] = a; } catch { revert OracleFeedsUnknown(oracle_); }
+    }
+
+    function _oldestFeedUpdate() internal view returns (uint256 oldest) {
+        oldest = type(uint256).max;
+        address[4] memory f = [feed0, feed1, feed2, feed3];
+        for (uint256 i; i < 4; ++i) {
+            if (f[i] == address(0)) continue;
+            (,,, uint256 updatedAt,) = AggregatorV3Interface(f[i]).latestRoundData();
+            if (updatedAt < oldest) oldest = updatedAt;
+        }
+    }
 
     /// @dev Morpho's accrueInterest, read-only: totalBorrowAssets grows by borrowRate compounded over the elapsed time.
     function _expectedBorrowTotals() internal view returns (uint256 totalBorrowAssets, uint256 totalBorrowShares) {

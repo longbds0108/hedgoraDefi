@@ -118,11 +118,26 @@ contract FixedRateIrm {
     }
 }
 
-/// @dev Morpho-style oracle: price of 1 collateral unit in loan units, scaled by 1e36.
+/// @dev Morpho-style oracle: price of 1 collateral unit in loan units, scaled by 1e36, with the feed getters of a
+///      MorphoChainlinkOracleV2 (BASE_FEED_1/2, QUOTE_FEED_1/2). The price is set directly; the feeds only matter for
+///      freshness, as on the real oracle where they are read for price() and their updatedAt is not exposed.
 contract SettableMorphoOracle {
     uint256 public price;
+    address public BASE_FEED_1;
+    address public BASE_FEED_2;
+    address public QUOTE_FEED_1;
+    address public QUOTE_FEED_2;
 
     function setPrice(uint256 p) external {
         price = p;
     }
+
+    function setFeeds(address b1, address b2, address q1, address q2) external {
+        (BASE_FEED_1, BASE_FEED_2, QUOTE_FEED_1, QUOTE_FEED_2) = (b1, b2, q1, q2);
+    }
+}
+
+/// @dev A Morpho oracle that exposes only price(), like a custom oracle: the adapter must refuse it.
+contract PriceOnlyMorphoOracle {
+    uint256 public price = 80_000 * 1e34;
 }

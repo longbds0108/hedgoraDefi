@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {console2} from "forge-std/console2.sol";
 import {ForkBase} from "./ForkBase.sol";
 import {ProtectionManager} from "../../src/ProtectionManager.sol";
 import {AggregatorV3Interface} from "../../src/interfaces/AggregatorV3Interface.sol";
@@ -72,6 +73,22 @@ contract AaveV4MainnetForkTest is ForkBase {
         assertEq(lt, a.avgCollateralFactor);
         assertApproxEqRel((cv * lt) / debt, a.healthFactor, 1e12);
         assertLe((cv * lt) / debt, a.healthFactor);
+    }
+
+    /// @dev Hedgora's HF is collateralValue * lt / debt with collateralValue = healthFactor * debt / lt (both rounded
+    ///      down). At one block it therefore equals the Spoke's health factor minus at most ceil(lt / debt) + 1 WAD units,
+    ///      never more: Hedgora never sees a higher HF than Aave (it triggers at the same moment or a hair earlier).
+    function test_HfMatchesTheSpokeAtTheSameBlock_ExactBound() public view {
+        IAaveV4Spoke.UserAccountData memory a = IAaveV4Spoke(SPOKE).getUserAccountData(alice);
+        (,, uint256 debt, uint256 cv, uint256 lt,) = _state();
+        uint256 hedgoraHf = (cv * lt) / debt;
+        uint256 bound = (lt + debt - 1) / debt + 1;
+        assertLe(hedgoraHf, a.healthFactor);
+        assertLe(a.healthFactor - hedgoraHf, bound);
+        console2.log("Aave HF        ", a.healthFactor);
+        console2.log("Hedgora HF     ", hedgoraHf);
+        console2.log("difference (WAD units)", a.healthFactor - hedgoraHf);
+        console2.log("bound ceil(lt/debt)+1 ", bound);
     }
 
     function _state() internal view returns (address, address, uint256, uint256, uint256, uint256) {

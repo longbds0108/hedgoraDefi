@@ -56,3 +56,15 @@ interface IMorphoOracle {
     /// @dev Price of 1 collateral token quoted in loan tokens, scaled by 1e36 (adjusted for both decimals).
     function price() external view returns (uint256);
 }
+
+/// @dev Feed getters of Morpho's MorphoChainlinkOracleV2 (morpho-org/morpho-blue-oracles,
+///      src/morpho-chainlink/MorphoChainlinkOracleV2.sol): the Chainlink-compatible feeds whose answers make price().
+///      An unused slot returns address(0). Checked on Arc Mainnet on 2026-12-09: the cirBTC/USDC market's oracle
+///      0x2AA87fF48933Ce6aBA240BEE916Fc2e6Ec1e51Ab returns BASE_FEED_1 = 0x7777547914e03BCbB04Ae034942765a0dbb26aE3
+///      and address(0) for the other three.
+interface IMorphoChainlinkOracleV2 {
+    function BASE_FEED_1() external view returns (address);
+    function BASE_FEED_2() external view returns (address);
+    function QUOTE_FEED_1() external view returns (address);
+    function QUOTE_FEED_2() external view returns (address);
+}

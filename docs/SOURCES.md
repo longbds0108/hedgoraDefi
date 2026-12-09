@@ -91,6 +91,37 @@ Adapters for two real protocols are written and tested, but not deployed:
 | Aave V4 | Ethereum Main Spoke `0x94e7A5dCbE816e498b89aB752661904E2F56c485` (reserve 3 WBTC, 7 USDC). No Arc deployment found | Aave's official address reference lists the Main Spoke only in truncated form (`0x94e7…c485`); the full address comes from secondary sources and was confirmed on chain (it answers the Spoke interface, and the fork test repays through it) | `AaveV4Adapter`, fork-tested (`test/fork/AaveV4MainnetFork.t.sol`) |
 | Chainlink (Ethereum, used by the Aave fork test) | BTC/USD `0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c`, WBTC/BTC `0xfdFD9C85aD200c506Cf9e21F1FD8dd01932FBB23`, USDC/USD `0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6` | data.chain.link; `latestRoundData()` on a fork | Aave V4's own price sources expose only `latestAnswer()`, so the adapter takes explicit Chainlink feeds for its freshness check |
 
+### Morpho cirBTC/USDC oracle on Arc Mainnet: which feed makes the price
+
+Read with `eth_call` on `https://rpc.mainnet.arc.io` at block 35,437,328 (2026-12-09). Read-only; nothing was sent.
+
+| Call | Result |
+|---|---|
+| Market `0xc2db905f…225815d` oracle (`idToMarketParams`) | `0x2AA87fF48933Ce6aBA240BEE916Fc2e6Ec1e51Ab` |
+| `oracle.BASE_FEED_1()` | `0x7777547914e03BCbB04Ae034942765a0dbb26aE3` (`description()` "BTC / USD", 8 decimals) |
+| `oracle.BASE_FEED_2()`, `QUOTE_FEED_1()`, `QUOTE_FEED_2()` | `0x0000000000000000000000000000000000000000` (unused) |
+| Deployed adapter v1 `0x981EB9ea7662d07dDC190b5709CF23BDA76F2498` `priceSource()` | `0x7777547914e03BCbB04Ae034942765a0dbb26aE3`, the same feed |
+
+So the deployed adapter already checks freshness on the one feed behind this market's price. The source version of
+`MorphoBlueAdapter` now reads the four feed getters from the oracle at construction, uses the oldest `updatedAt` among
+them, and refuses an oracle that does not expose its feeds or a `priceSource` that is not one of them
+(`test/MorphoBlueAdapter.t.sol`, `test/fork/MorphoArcMainnetFork.t.sol`). The mainnet adapter v1 keeps its old code until a
+new mainnet deployment.
+
+### Aave V4 health factor: Hedgora versus the Spoke at one block
+
+`AaveV4Adapter` reports `collateralValue = healthFactor × debt / lt` (rounded down), and Hedgora computes
+`collateralValue × lt / debt` (rounded down). At the same block Hedgora's HF is therefore at most `ceil(lt / debt) + 1` WAD
+units below the Spoke's, never above. Fork run on 2026-12-09 (20,000 USDC borrowed against 1 WBTC on the Main Spoke):
+Spoke HF 2.050761397182244979, Hedgora HF 2.050761397144961930, difference 37,283,049 WAD units (about 3.7e-11), bound
+42,500,001 (`test_HfMatchesTheSpokeAtTheSameBlock_ExactBound`). The difference cannot reach exactly zero through the
+`PositionState` interface, and it is in the safe direction: Hedgora reaches a trigger at the same moment as Aave's HF or
+a hair before.
+
+Limit: the Aave adapter's freshness feeds are passed at registration and cannot be read from the Spoke's oracle (its
+sources expose only `latestAnswer()`). The admin must pass the Chainlink feeds behind the Spoke's sources; this is a trust
+assumption listed in `docs/ADMIN_AND_TRUST.md`.
+
 ## Hedgora's own testnet mocks (not official, not real protocols)
 
 These are deployed by `contracts/script/deploy-testnet.mjs` together with the core contracts. Their addresses are in `contracts/deployments/arc-testnet.json` under `testnetMocks`.

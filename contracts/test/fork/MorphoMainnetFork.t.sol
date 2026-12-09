@@ -42,6 +42,7 @@ contract MorphoMainnetForkTest is ForkBase {
         oracle = new SettableMorphoOracle();
         oracle.setPrice(80_000 * 1e34);
         freshness = new MockPriceFeed(8, 80_000e8);
+        oracle.setFeeds(address(freshness), address(0), address(0), address(0));
         mp = MarketParams(USDC, WBTC, address(oracle), IRM, 0.86e18);
         assertTrue(IMorphoWrite(MORPHO).isLltvEnabled(0.86e18) && IMorphoWrite(MORPHO).isIrmEnabled(IRM));
         IMorphoWrite(MORPHO).createMarket(mp);

@@ -8,7 +8,8 @@ import {IPriceUpdatable} from "../src/interfaces/IPriceUpdatable.sol";
 import {AggregatorV3Interface} from "../src/interfaces/AggregatorV3Interface.sol";
 import {MorphoBlueAdapter} from "../src/adapters/MorphoBlueAdapter.sol";
 import {IMorphoBlue, MarketParams} from "../src/adapters/external/IMorphoBlue.sol";
-import {MorphoBlueMock, FixedRateIrm, SettableMorphoOracle} from "./helpers/MorphoBlueMock.sol";
+import {MorphoBlueMock, FixedRateIrm, SettableMorphoOracle, PriceOnlyMorphoOracle} from "./helpers/MorphoBlueMock.sol";
+import {MockPriceFeed} from "../src/mocks/MockPriceFeed.sol";
 
 contract MorphoBlueAdapterTest is BaseTest {
     uint256 internal constant PRICE_80K = 80_000 * 1e34; // 1 BTC (1e8) = 80,000 USDC (1e6) at 1e36 scale
@@ -24,6 +25,7 @@ contract MorphoBlueAdapterTest is BaseTest {
         morpho = new MorphoBlueMock();
         oracle = new SettableMorphoOracle();
         oracle.setPrice(PRICE_80K);
+        oracle.setFeeds(address(feedUsd), address(0), address(0), address(0));
         irm = new FixedRateIrm(uint256(0.1e18) / 365 days); // 10 % a year
         mid = morpho.createMarket(MarketParams(address(usdc), address(mbtc), address(oracle), address(irm), 0.8e18));
         adapter = new MorphoBlueAdapter(IMorphoBlue(address(morpho)), mid, AggregatorV3Interface(address(feedUsd)), IPriceUpdatable(address(0)));
@@ -120,5 +122,103 @@ contract MorphoBlueAdapterTest is BaseTest {
     function test_PriceUpdateNeedsAnUpdater() public {
         vm.expectRevert(MorphoBlueAdapter.NoPriceUpdater.selector);
         adapter.updatePrice("x");
+    }
+
+    // ---------------------------------------------------------------- freshness on the oracle's own feeds
+
+    /// @dev A market whose oracle uses two feeds: `fresh` (also the registered priceSource) and `other`.
+    function _twoFeedMarket(address fresh, address other, uint256 price)
+        internal
+        returns (bytes32 id, MorphoBlueAdapter a, SettableMorphoOracle o)
+    {
+        o = new SettableMorphoOracle();
+        o.setPrice(price);
+        o.setFeeds(fresh, address(0), other, address(0));
+        id = morpho.createMarket(MarketParams(address(usdc), address(mbtc), address(o), address(irm), 0.8e18));
+        a = new MorphoBlueAdapter(IMorphoBlue(address(morpho)), id, AggregatorV3Interface(fresh), IPriceUpdatable(address(0)));
+        vm.prank(admin);
+        manager.setAdapter(address(a), true);
+        usdc.mint(address(this), 100_000 * USD);
+        morpho.supply(id, 100_000 * USD);
+    }
+
+    function test_Freshness_AStaleFeedUnderTheOracleSkipsEvenIfPriceSourceIsFresh() public {
+        MockPriceFeed quoteFeed = new MockPriceFeed(8, 1e8); // e.g. USDC/USD under the oracle, updated now
+        uint256 quoteUpdatedAt = block.timestamp;
+        vm.warp(block.timestamp + 2 hours); // quoteFeed is now older than maxOracleAge (1 hour)
+        feedUsd.setPrice(80_000e8); // the registered priceSource is fresh
+
+        (bytes32 id, MorphoBlueAdapter a,) = _twoFeedMarket(address(feedUsd), address(quoteFeed), 60_000 * 1e34);
+        // alice: 0.1 BTC at 60,000 = 6,000; borrows 4,000 -> HF 1.2, below the 1.3 trigger
+        mbtc.mint(alice, 0.1e8);
+        vm.startPrank(alice);
+        mbtc.approve(address(morpho), 0.1e8);
+        morpho.supplyCollateral(id, 0.1e8, alice);
+        morpho.borrow(id, 4_000 * USD);
+        vm.stopPrank();
+        _fundReserve(alice, usdc, 1_000 * USD);
+        ProtectionManager.Params memory p = _params(adapterUsd, alice);
+        p.adapter = address(a);
+        p.positionId = a.positionIdOf(alice);
+        uint256 pid = _create(alice, p, 1_000 * USD);
+
+        ILendingAdapter.PositionState memory s = a.positionState(a.positionIdOf(alice));
+        assertEq(s.priceUpdatedAt, quoteUpdatedAt, "the oldest feed under the oracle decides");
+        assertEq(uint8(manager.quote(pid).skip), uint8(ProtectionManager.Skip.StalePrice));
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.StalePrice));
+        manager.executeProtection(pid);
+
+        quoteFeed.setPrice(1e8); // both feeds fresh again
+        assertEq(uint8(manager.quote(pid).skip), uint8(ProtectionManager.Skip.None));
+    }
+
+    function test_Freshness_OldestOfFourFeeds() public {
+        MockPriceFeed f2 = new MockPriceFeed(8, 1e8);
+        vm.warp(block.timestamp + 10);
+        MockPriceFeed f3 = new MockPriceFeed(8, 1e8);
+        MockPriceFeed f4 = new MockPriceFeed(8, 1e8);
+        vm.warp(block.timestamp + 10);
+        feedUsd.setPrice(80_000e8);
+        SettableMorphoOracle o = new SettableMorphoOracle();
+        o.setPrice(PRICE_80K);
+        o.setFeeds(address(feedUsd), address(f2), address(f3), address(f4));
+        bytes32 id = morpho.createMarket(MarketParams(address(usdc), address(mbtc), address(o), address(irm), 0.8e18));
+        MorphoBlueAdapter a =
+            new MorphoBlueAdapter(IMorphoBlue(address(morpho)), id, AggregatorV3Interface(address(f3)), IPriceUpdatable(address(0)));
+        address[] memory feeds = a.oracleFeeds();
+        assertEq(feeds.length, 4);
+        (,,, uint256 t2,) = f2.latestRoundData();
+        assertEq(a.positionState(a.positionIdOf(alice)).priceUpdatedAt, t2);
+    }
+
+    function test_OracleFeeds_ListsOnlyTheFeedsInUse() public view {
+        address[] memory feeds = adapter.oracleFeeds();
+        assertEq(feeds.length, 1);
+        assertEq(feeds[0], address(feedUsd));
+        assertEq(adapter.feed0(), address(feedUsd));
+        assertEq(adapter.feed2(), address(0));
+    }
+
+    function test_Rejects_PriceSourceThatIsNotAnOracleFeed() public {
+        vm.expectRevert(abi.encodeWithSelector(MorphoBlueAdapter.PriceSourceNotInOracle.selector, address(feedEur)));
+        new MorphoBlueAdapter(IMorphoBlue(address(morpho)), mid, AggregatorV3Interface(address(feedEur)), IPriceUpdatable(address(0)));
+        vm.expectRevert(abi.encodeWithSelector(MorphoBlueAdapter.PriceSourceNotInOracle.selector, address(0)));
+        new MorphoBlueAdapter(IMorphoBlue(address(morpho)), mid, AggregatorV3Interface(address(0)), IPriceUpdatable(address(0)));
+    }
+
+    function test_Rejects_OracleThatDoesNotExposeItsFeeds() public {
+        PriceOnlyMorphoOracle o = new PriceOnlyMorphoOracle();
+        bytes32 id = morpho.createMarket(MarketParams(address(usdc), address(mbtc), address(o), address(irm), 0.8e18));
+        vm.expectRevert(abi.encodeWithSelector(MorphoBlueAdapter.OracleFeedsUnknown.selector, address(o)));
+        new MorphoBlueAdapter(IMorphoBlue(address(morpho)), id, AggregatorV3Interface(address(feedUsd)), IPriceUpdatable(address(0)));
+    }
+
+    function test_Rejects_OracleWithNoFeedSet() public {
+        SettableMorphoOracle o = new SettableMorphoOracle();
+        o.setPrice(PRICE_80K);
+        bytes32 id = morpho.createMarket(MarketParams(address(usdc), address(mbtc), address(o), address(irm), 0.8e18));
+        vm.expectRevert(abi.encodeWithSelector(MorphoBlueAdapter.OracleFeedsUnknown.selector, address(o)));
+        new MorphoBlueAdapter(IMorphoBlue(address(morpho)), id, AggregatorV3Interface(address(feedUsd)), IPriceUpdatable(address(0)));
     }
 }

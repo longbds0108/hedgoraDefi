@@ -7,7 +7,7 @@ import {AggregatorV3Interface} from "../../src/interfaces/AggregatorV3Interface.
 import {IPriceUpdatable} from "../../src/interfaces/IPriceUpdatable.sol";
 import {MorphoBlueAdapter} from "../../src/adapters/MorphoBlueAdapter.sol";
 import {MockERC20} from "../../src/mocks/MockERC20.sol";
-import {IMorphoBlue, MarketParams} from "../../src/adapters/external/IMorphoBlue.sol";
+import {IMorphoBlue, IMorphoChainlinkOracleV2, MarketParams} from "../../src/adapters/external/IMorphoBlue.sol";
 
 interface IMorphoWrite {
     function supplyCollateral(MarketParams memory marketParams, uint256 assets, address onBehalf, bytes memory data) external;
@@ -115,5 +115,23 @@ contract MorphoArcMainnetForkTest is ForkBase {
         assertLt(s2.debt, debtBefore, "debt fell on Morpho");
         assertGt((s2.collateralValue * s2.lt) / s2.debt, hfLow, "HF improved");
         assertGt(IERC20(USDC).balanceOf(carol), 0, "executor tip in real USDC");
+    }
+
+    /// @dev The adapter reads the feeds from the live oracle (MorphoChainlinkOracleV2 getters) and checks freshness on
+    ///      exactly those: on this market a single feed, BASE_FEED_1 = the BTC/USD feed (read 2026-12-09).
+    function test_FreshnessIsReadFromTheLiveOraclesFeed() public view {
+        address[] memory feeds = adapter.oracleFeeds();
+        assertEq(feeds.length, 1);
+        assertEq(feeds[0], BTC_USD_FEED);
+        assertEq(IMorphoChainlinkOracleV2(adapter.oracle()).BASE_FEED_1(), BTC_USD_FEED);
+        assertEq(IMorphoChainlinkOracleV2(adapter.oracle()).QUOTE_FEED_1(), address(0));
+        (,,, uint256 updatedAt,) = AggregatorV3Interface(BTC_USD_FEED).latestRoundData();
+        assertEq(adapter.positionState(adapter.positionIdOf(alice)).priceUpdatedAt, updatedAt);
+    }
+
+    function test_RefusesAPriceSourceOutsideTheLiveOracle() public {
+        address other = address(new MockERC20("Not a feed", "X", 8));
+        vm.expectRevert(abi.encodeWithSelector(MorphoBlueAdapter.PriceSourceNotInOracle.selector, other));
+        new MorphoBlueAdapter(IMorphoBlue(MORPHO), MARKET_ID, AggregatorV3Interface(other), IPriceUpdatable(address(0)));
     }
 }

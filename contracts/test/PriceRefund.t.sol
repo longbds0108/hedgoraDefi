@@ -139,6 +139,7 @@ contract PriceRefundTest is BaseTest {
         MorphoBlueMock morpho = new MorphoBlueMock();
         SettableMorphoOracle oracle = new SettableMorphoOracle();
         oracle.setPrice(80_000 * 1e34);
+        oracle.setFeeds(address(storkFeed), address(0), address(0), address(0));
         FixedRateIrm irm = new FixedRateIrm(uint256(0.1e18) / 365 days);
         bytes32 mid = morpho.createMarket(MarketParams(address(usdc), address(mbtc), address(oracle), address(irm), 0.8e18));
         MorphoBlueAdapter morphoAdapter = new MorphoBlueAdapter(
@@ -158,6 +159,7 @@ contract PriceRefundTest is BaseTest {
         MorphoBlueMock morpho = new MorphoBlueMock();
         SettableMorphoOracle oracle = new SettableMorphoOracle();
         oracle.setPrice(80_000 * 1e34);
+        oracle.setFeeds(address(storkFeed), address(0), address(0), address(0));
         FixedRateIrm irm = new FixedRateIrm(uint256(0.1e18) / 365 days);
         bytes32 mid = morpho.createMarket(MarketParams(address(usdc), address(mbtc), address(oracle), address(irm), 0.8e18));
         MorphoBlueAdapter morphoAdapter = new MorphoBlueAdapter(
