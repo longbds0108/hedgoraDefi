@@ -42,6 +42,8 @@ Loan protection on [Arc](https://docs.arc.io). You keep a USDC or EURC reserve a
 
 Execution is permissionless by default: the contract accepts any caller unless the policy opted into `keeperOnly`. On the testnet deployment the Hedgora keeper wallet is allowlisted, so keeper-only policies work. Testnet: the deployer 0x6908…446B remains owner by decision. Mainnet owner is a single key, not a multisig.
 
+From the next contract version (testnet v3), adapter changes and the oracle window wait 24 hours behind a timelock, and an admin pause blocks only new exposure (new policies, resumes, top-ups) and ends by itself after 7 days. It never blocks execution, revokes or withdrawals. Details, residual risk and the multisig handover: [docs/ADMIN_AND_TRUST.md](docs/ADMIN_AND_TRUST.md).
+
 ## What is proven where
 
 | Claim | Where it is proven | Evidence |

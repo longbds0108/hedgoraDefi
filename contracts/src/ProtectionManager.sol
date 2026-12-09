@@ -2,7 +2,6 @@
 pragma solidity ^0.8.28;
 
 import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
-import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {ILendingAdapter} from "./interfaces/ILendingAdapter.sol";
 import {IPriceUpdatable} from "./interfaces/IPriceUpdatable.sol";
@@ -22,6 +21,13 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///    allowlisted adapter, which verifies it, then executes exactly like executeProtection.
 ///  - Admin: allowlist adapters and keepers, set the oracle freshness window (capped), emergency pause.
 ///           Cannot move any reserve: ReserveVault has no admin path to funds.
+///           Adapter changes (enable and disable) and the oracle window go through a 24-hour timelock:
+///           queue, wait ADMIN_DELAY, execute (or cancel). Owners see the queued change on-chain and can
+///           pausePolicy / revokePolicy at once if they disagree. The adapters passed to the constructor are
+///           enabled at deployment, before any policy can exist.
+///           pause() blocks only what adds exposure (createPolicy, resumePolicy, increaseAllocation) and ends
+///           by itself after PAUSE_DURATION. It never blocks executeProtection, revokePolicy,
+///           decreaseAllocation or a withdrawal from the vault.
 ///
 /// Repayment amount (all in the debt token, WAD maths for ratios):
 ///   hf      = collateralValue * lt / debt
@@ -30,12 +36,18 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///   amount  = min(desired, debt, budget)
 ///   tip     = min(amount * tipBps / 10_000, tipMax)
 ///   if amount + tip > budget: amount = budget - tip(budget), tip = tip(amount)   (tip never breaks a cap)
-contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
+contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     uint256 internal constant WAD = 1e18;
     uint256 public constant MAX_TARGET = 10e18;
     uint256 public constant MAX_ORACLE_AGE_CAP = 1 days;
     /// @notice Highest executor tip a policy may set: 0.5 % of the repayment.
     uint16 public constant MAX_TIP_BPS = 50;
+    /// @notice Wait between queueing an adapter or oracle-window change and executing it.
+    uint256 public constant ADMIN_DELAY = 24 hours;
+    /// @notice A queued change not executed within this window after it is ready expires (queue it again).
+    uint256 public constant ADMIN_GRACE = 14 days;
+    /// @notice An admin pause ends by itself after this long.
+    uint256 public constant PAUSE_DURATION = 7 days;
 
     enum Status {
         None,
@@ -97,6 +109,10 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
     RepayExecutor public executor;
     uint256 public maxOracleAge;
     uint256 public nextPolicyId = 1;
+    /// @notice The admin pause is in force while block.timestamp < pausedUntil (0 = not paused).
+    uint64 public pausedUntil;
+    /// @notice Queued admin change => timestamp from which it may execute (0 = not queued).
+    mapping(bytes32 => uint256) public readyAt;
 
     mapping(address => bool) public isKeeper;
     mapping(address => bool) public isAdapter;
@@ -109,6 +125,12 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
     event KeeperSet(address indexed keeper, bool allowed);
     event AdapterSet(address indexed adapter, bool allowed);
     event MaxOracleAgeSet(uint256 maxAge);
+    event Paused(address account, uint64 until);
+    event Unpaused(address account);
+    /// @param action executeSetAdapter or executeSetMaxOracleAge selector; args = abi.encode of its arguments
+    event AdminChangeQueued(bytes32 indexed opId, bytes4 indexed action, bytes args, uint256 readyAt);
+    event AdminChangeExecuted(bytes32 indexed opId);
+    event AdminChangeCancelled(bytes32 indexed opId);
     event PolicyCreated(
         uint256 indexed id, address indexed owner, address indexed adapter, bytes32 positionId, address token
     );
@@ -142,10 +164,25 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
     error ExecutorMismatch();
     error ExecutorNotBound();
     error EmptyPriceUpdate();
+    error EnforcedPause();
+    error ExpectedPause();
+    error AlreadyQueued(bytes32 opId);
+    error NotQueued(bytes32 opId);
+    error TooEarly(bytes32 opId, uint256 readyAt);
+    error ChangeExpired(bytes32 opId);
 
-    constructor(ReserveVault vault_, address admin, uint256 maxOracleAge_) Ownable(admin) {
+    modifier whenNotPaused() {
+        if (paused()) revert EnforcedPause();
+        _;
+    }
+
+    /// @param adapters_ adapters enabled at deployment, without the timelock (no policy can exist yet)
+    constructor(ReserveVault vault_, address admin, uint256 maxOracleAge_, address[] memory adapters_) Ownable(admin) {
         vault = vault_;
         _setMaxOracleAge(maxOracleAge_);
+        for (uint256 i; i < adapters_.length; ++i) {
+            _setAdapter(adapters_[i], true);
+        }
     }
 
     // ======================= admin =======================
@@ -162,13 +199,64 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
         emit KeeperSet(keeper, allowed);
     }
 
-    function setAdapter(address adapter, bool allowed) external onlyOwner {
-        isAdapter[adapter] = allowed;
-        emit AdapterSet(adapter, allowed);
+    /// @notice Queues enabling or disabling an adapter. Executable after ADMIN_DELAY.
+    function queueSetAdapter(address adapter, bool allowed) external onlyOwner returns (bytes32 opId) {
+        if (adapter == address(0)) revert InvalidParams("adapter");
+        opId = setAdapterOpId(adapter, allowed);
+        _queue(opId, this.executeSetAdapter.selector, abi.encode(adapter, allowed));
     }
 
-    function setMaxOracleAge(uint256 maxAge) external onlyOwner {
+    function executeSetAdapter(address adapter, bool allowed) external onlyOwner {
+        _consume(setAdapterOpId(adapter, allowed));
+        _setAdapter(adapter, allowed);
+    }
+
+    /// @notice Queues a new oracle freshness window. Executable after ADMIN_DELAY.
+    function queueSetMaxOracleAge(uint256 maxAge) external onlyOwner returns (bytes32 opId) {
+        _checkOracleAge(maxAge);
+        opId = maxOracleAgeOpId(maxAge);
+        _queue(opId, this.executeSetMaxOracleAge.selector, abi.encode(maxAge));
+    }
+
+    function executeSetMaxOracleAge(uint256 maxAge) external onlyOwner {
+        _consume(maxOracleAgeOpId(maxAge));
         _setMaxOracleAge(maxAge);
+    }
+
+    /// @notice Drops a queued change before it executes.
+    function cancel(bytes32 opId) external onlyOwner {
+        if (readyAt[opId] == 0) revert NotQueued(opId);
+        delete readyAt[opId];
+        emit AdminChangeCancelled(opId);
+    }
+
+    function setAdapterOpId(address adapter, bool allowed) public pure returns (bytes32) {
+        return keccak256(abi.encode(this.executeSetAdapter.selector, adapter, allowed));
+    }
+
+    function maxOracleAgeOpId(uint256 maxAge) public pure returns (bytes32) {
+        return keccak256(abi.encode(this.executeSetMaxOracleAge.selector, maxAge));
+    }
+
+    function _queue(bytes32 opId, bytes4 action, bytes memory args) internal {
+        if (readyAt[opId] != 0) revert AlreadyQueued(opId);
+        uint256 at = block.timestamp + ADMIN_DELAY;
+        readyAt[opId] = at;
+        emit AdminChangeQueued(opId, action, args, at);
+    }
+
+    function _consume(bytes32 opId) internal {
+        uint256 at = readyAt[opId];
+        if (at == 0) revert NotQueued(opId);
+        if (block.timestamp < at) revert TooEarly(opId, at);
+        if (block.timestamp > at + ADMIN_GRACE) revert ChangeExpired(opId);
+        delete readyAt[opId];
+        emit AdminChangeExecuted(opId);
+    }
+
+    function _setAdapter(address adapter, bool allowed) internal {
+        isAdapter[adapter] = allowed;
+        emit AdapterSet(adapter, allowed);
     }
 
     /// @dev Only a registered adapter may send ETH here, and only as a refund of a price update's unused value.
@@ -176,18 +264,32 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
         if (!isAdapter[msg.sender]) revert UnexpectedEther();
     }
 
+    /// @notice Stops new exposure (createPolicy, resumePolicy, increaseAllocation) for PAUSE_DURATION at most.
+    ///         Cannot be extended while in force; protection, revokes, decreases and withdrawals keep working.
     function pause() external onlyOwner {
-        _pause();
+        if (paused()) revert EnforcedPause();
+        pausedUntil = uint64(block.timestamp + PAUSE_DURATION);
+        emit Paused(msg.sender, pausedUntil);
     }
 
     function unpause() external onlyOwner {
-        _unpause();
+        if (!paused()) revert ExpectedPause();
+        pausedUntil = 0;
+        emit Unpaused(msg.sender);
+    }
+
+    function paused() public view returns (bool) {
+        return block.timestamp < pausedUntil;
     }
 
     function _setMaxOracleAge(uint256 maxAge) internal {
-        if (maxAge == 0 || maxAge > MAX_ORACLE_AGE_CAP) revert InvalidParams("oracle age");
+        _checkOracleAge(maxAge);
         maxOracleAge = maxAge;
         emit MaxOracleAgeSet(maxAge);
+    }
+
+    function _checkOracleAge(uint256 maxAge) internal pure {
+        if (maxAge == 0 || maxAge > MAX_ORACLE_AGE_CAP) revert InvalidParams("oracle age");
     }
 
     // ======================= owner =======================
@@ -260,7 +362,7 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
         emit AllocationChanged(id, 0);
     }
 
-    function increaseAllocation(uint256 id, uint256 amount) external nonReentrant {
+    function increaseAllocation(uint256 id, uint256 amount) external whenNotPaused nonReentrant {
         Policy storage pol = _ownedLive(id);
         vault.allocate(pol.owner, pol.token, id, amount);
         emit AllocationChanged(id, vault.allocation(id));
@@ -275,7 +377,7 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
     // ======================= keeper =======================
 
     /// @notice Permissionless unless the policy set keeperOnly. Returns the repayment (the tip is paid on top).
-    function executeProtection(uint256 id) external whenNotPaused nonReentrant returns (uint256 amount) {
+    function executeProtection(uint256 id) external nonReentrant returns (uint256 amount) {
         return _execute(id, _executable(id));
     }
 
@@ -285,7 +387,6 @@ contract ProtectionManager is Ownable2Step, Pausable, ReentrancyGuard {
     function executeProtectionWithPrice(uint256 id, bytes calldata priceUpdate)
         external
         payable
-        whenNotPaused
         nonReentrant
         returns (uint256 amount)
     {

@@ -122,6 +122,22 @@ Limit: the Aave adapter's freshness feeds are passed at registration and cannot 
 sources expose only `latestAnswer()`). The admin must pass the Chainlink feeds behind the Spoke's sources; this is a trust
 assumption listed in `docs/ADMIN_AND_TRUST.md`.
 
+### Safe contracts on Arc
+
+Checked 2026-12-09 with `eth_getCode`: Arc Mainnet at block 35,438,786, Arc Testnet at block 76,404,426, and Ethereum
+mainnet (public RPC). We hashed each contract's code with `cast keccak`. The canonical Safe v1.4.1 deployments are
+present on both Arc chains, with the same code hash as on Ethereum:
+
+| Contract | Address | keccak256(code), equal on all three chains |
+|---|---|---|
+| SafeProxyFactory 1.4.1 | `0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67` | `0x50c3cdc4…0b3317` |
+| Safe 1.4.1 (singleton) | `0x41675C099F32341bf84BFc5382aF534df5C7461a` | `0x1fe2df85…c5e1c4` |
+| SafeL2 1.4.1 (singleton) | `0x29fcB43b46531BcA003ddC8FCB67FFE91900C762` | `0xb1f92697…4f81ff` |
+
+`contracts/script/safe-handover.mjs` accepts a Safe only if its proxy's slot 0 points at one of the two singletons.
+We did not check whether the hosted Safe web app lists Arc. The Transaction Builder batch can also be executed with
+the Safe{Core} SDK or CLI. Handover steps: [ADMIN_AND_TRUST.md](ADMIN_AND_TRUST.md).
+
 ## Hedgora's own testnet mocks (not official, not real protocols)
 
 These are deployed by `contracts/script/deploy-testnet.mjs` together with the core contracts. Their addresses are in `contracts/deployments/arc-testnet.json` under `testnetMocks`.

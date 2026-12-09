@@ -11,6 +11,7 @@ import {MockPriceFeed} from "../src/mocks/MockPriceFeed.sol";
 import {MockLendingMarket} from "../src/mocks/MockLendingMarket.sol";
 import {MockLendingAdapter} from "../src/mocks/MockLendingAdapter.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {AdminOps} from "./helpers/AdminOps.sol";
 
 /// @dev Adapter that reports an executable position and, when asked to repay, tries to re-enter the manager.
 contract ReenteringAdapter is ILendingAdapter {
@@ -299,8 +300,7 @@ contract PermissionlessTest is BaseTest {
 
     function test_Reentrancy_AdapterCallingBackIsRefused() public {
         ReenteringAdapter bad = new ReenteringAdapter(manager, vault, address(usdc), bob);
-        vm.prank(admin);
-        manager.setAdapter(address(bad), true);
+        AdminOps.setAdapter(manager, admin, address(bad), true);
         _fundReserve(bob, usdc, 100 * USD);
         ProtectionManager.Params memory p = _params(adapterUsd, bob);
         p.adapter = address(bad);
@@ -329,11 +329,12 @@ contract PermissionlessTest is BaseTest {
         address[] memory tokens = new address[](1);
         tokens[0] = address(h);
         ReserveVault v = new ReserveVault(tokens);
-        ProtectionManager pm = new ProtectionManager(v, admin, 1 hours);
+        address[] memory adapters = new address[](1);
+        adapters[0] = address(a);
+        ProtectionManager pm = new ProtectionManager(v, admin, 1 hours, adapters);
         RepayExecutor ex = new RepayExecutor(address(pm));
         vm.startPrank(admin);
         pm.bindExecutor(ex);
-        pm.setAdapter(address(a), true);
         vm.stopPrank();
         v.bind(address(pm), address(ex));
 

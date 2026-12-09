@@ -85,12 +85,7 @@ const call = (c, fn, args, label) => sendRaw({ to: c.address, data: encodeFuncti
 const startBlock = Number(await pub.getBlockNumber());
 console.log(`deployer ${deployer.address}  admin ${admin ?? '(deployer: testnet owner by decision)'}  keeper ${keeper ?? '-'}  from block ${startBlock}`);
 
-// ---- core ----
 const vault = await deploy('ReserveVault', [[USDC, EURC]]);
-const manager = await deploy('ProtectionManager', [vault.address, deployer.address, 3600n]);
-const executor = await deploy('RepayExecutor', [manager.address]);
-await call(manager, 'bindExecutor', [executor.address]);
-await call(vault, 'bind', [manager.address, executor.address], 'vault.bind');
 
 // ---- testnet mocks ----
 const mbtc = await deploy('MockERC20', ['Mock cirBTC (testnet)', 'mcirBTC', 8], 'MockCirBTC');
@@ -109,9 +104,14 @@ for (const [key, collateral, collSym, debtSym, debt, feed, label] of [
   const market = await deploy('MockLendingMarket', [collateral, debt, feed.address, LT], `MockMarket ${label}`);
   await call(market, 'setBorrowRate', [BORROW_RATE], `setBorrowRate ${label}`);
   const adapter = await deploy('MockLendingAdapter', [market.address], `Adapter ${label}`);
-  await call(manager, 'setAdapter', [adapter.address, true], `setAdapter ${label}`);
   markets.push({ key, collateral: collSym, collateralAddress: getAddress(collateral), debt: debtSym, market, adapter, feed });
 }
+// ---- core: the adapters are enabled at construction; any later adapter change waits 24 hours ----
+const manager = await deploy('ProtectionManager', [vault.address, deployer.address, 3600n, markets.map((m) => m.adapter.address)]);
+const executor = await deploy('RepayExecutor', [manager.address]);
+await call(manager, 'bindExecutor', [executor.address]);
+await call(vault, 'bind', [manager.address, executor.address], 'vault.bind');
+
 if (keeper) await call(manager, 'setKeeper', [keeper, true], 'setKeeper (keeperOnly policies)');
 const feedsTo = keeper && !process.env.HOLD_FEEDS ? keeper : null;
 if (feedsTo) {

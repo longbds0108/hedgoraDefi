@@ -42,10 +42,6 @@ contract Deploy is Script {
         tokens[0] = usdc;
         tokens[1] = eurc;
         ReserveVault vault = new ReserveVault(tokens);
-        ProtectionManager manager = new ProtectionManager(vault, deployer, 1 hours);
-        RepayExecutor executor = new RepayExecutor(address(manager));
-        manager.bindExecutor(executor);
-        vault.bind(address(manager), address(executor));
 
         // ---- testnet mocks ----
         MockERC20 mbtc = new MockERC20("Mock cirBTC (testnet)", "mcirBTC", 8);
@@ -58,8 +54,8 @@ contract Deploy is Script {
         marketEur.setBorrowRate(uint256(0.1e18) / 365 days);
         MockLendingAdapter adapterUsd = new MockLendingAdapter(marketUsd);
         MockLendingAdapter adapterEur = new MockLendingAdapter(marketEur);
-        manager.setAdapter(address(adapterUsd), true);
-        manager.setAdapter(address(adapterEur), true);
+
+        (ProtectionManager manager, RepayExecutor executor) = _core(vault, deployer, adapterUsd, adapterEur);
         if (keeper != address(0)) {
             manager.setKeeper(keeper, true); // only consulted by keeperOnly policies
             feedUsd.transferOwnership(keeper); // the keeper re-posts mock prices before they go stale
@@ -82,5 +78,19 @@ contract Deploy is Script {
         console2.log("Adapter USDC                  ", address(adapterUsd));
         console2.log("Adapter EURC                  ", address(adapterEur));
         console2.log("Admin (pending: call acceptOwnership)", admin);
+    }
+
+    /// @dev The two adapters are enabled at construction; any later adapter change waits 24 hours.
+    function _core(ReserveVault vault, address deployer, MockLendingAdapter a, MockLendingAdapter b)
+        internal
+        returns (ProtectionManager manager, RepayExecutor executor)
+    {
+        address[] memory adapters = new address[](2);
+        adapters[0] = address(a);
+        adapters[1] = address(b);
+        manager = new ProtectionManager(vault, deployer, 1 hours, adapters);
+        executor = new RepayExecutor(address(manager));
+        manager.bindExecutor(executor);
+        vault.bind(address(manager), address(executor));
     }
 }

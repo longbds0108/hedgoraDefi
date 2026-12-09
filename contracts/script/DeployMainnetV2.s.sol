@@ -50,15 +50,17 @@ contract DeployMainnetV2 is Script {
         address[] memory tokens = new address[](1);
         tokens[0] = USDC;
         ReserveVault vault = new ReserveVault(tokens);
-        ProtectionManager manager = new ProtectionManager(vault, deployer, MAX_ORACLE_AGE);
-        RepayExecutor executor = new RepayExecutor(address(manager));
-        manager.bindExecutor(executor);
-        vault.bind(address(manager), address(executor));
-
         MorphoBlueAdapter adapter = new MorphoBlueAdapter(
             IMorphoBlue(MORPHO), MORPHO_MARKET_CIRBTC_USDC, AggregatorV3Interface(BTC_USD_FEED), IPriceUpdatable(address(0))
         );
-        manager.setAdapter(address(adapter), true);
+        // The adapter is enabled at construction; any later adapter change goes through the 24-hour timelock.
+        // (The contracts already on Arc Mainnet were built from an earlier commit, before the timelock.)
+        address[] memory adapters = new address[](1);
+        adapters[0] = address(adapter);
+        ProtectionManager manager = new ProtectionManager(vault, deployer, MAX_ORACLE_AGE, adapters);
+        RepayExecutor executor = new RepayExecutor(address(manager));
+        manager.bindExecutor(executor);
+        vault.bind(address(manager), address(executor));
         manager.transferOwnership(newOwner); // pending until newOwner calls acceptOwnership()
 
         vm.stopBroadcast();

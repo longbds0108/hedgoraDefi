@@ -10,6 +10,7 @@ import {MorphoBlueAdapter} from "../src/adapters/MorphoBlueAdapter.sol";
 import {IMorphoBlue, MarketParams} from "../src/adapters/external/IMorphoBlue.sol";
 import {MorphoBlueMock, FixedRateIrm, SettableMorphoOracle, PriceOnlyMorphoOracle} from "./helpers/MorphoBlueMock.sol";
 import {MockPriceFeed} from "../src/mocks/MockPriceFeed.sol";
+import {AdminOps} from "./helpers/AdminOps.sol";
 
 contract MorphoBlueAdapterTest is BaseTest {
     uint256 internal constant PRICE_80K = 80_000 * 1e34; // 1 BTC (1e8) = 80,000 USDC (1e6) at 1e36 scale
@@ -29,8 +30,7 @@ contract MorphoBlueAdapterTest is BaseTest {
         irm = new FixedRateIrm(uint256(0.1e18) / 365 days); // 10 % a year
         mid = morpho.createMarket(MarketParams(address(usdc), address(mbtc), address(oracle), address(irm), 0.8e18));
         adapter = new MorphoBlueAdapter(IMorphoBlue(address(morpho)), mid, AggregatorV3Interface(address(feedUsd)), IPriceUpdatable(address(0)));
-        vm.prank(admin);
-        manager.setAdapter(address(adapter), true);
+        AdminOps.setAdapter(manager, admin, address(adapter), true);
         usdc.mint(address(this), 1_000_000 * USD);
         usdc.approve(address(morpho), type(uint256).max);
         morpho.supply(mid, 1_000_000 * USD);
@@ -136,8 +136,7 @@ contract MorphoBlueAdapterTest is BaseTest {
         o.setFeeds(fresh, address(0), other, address(0));
         id = morpho.createMarket(MarketParams(address(usdc), address(mbtc), address(o), address(irm), 0.8e18));
         a = new MorphoBlueAdapter(IMorphoBlue(address(morpho)), id, AggregatorV3Interface(fresh), IPriceUpdatable(address(0)));
-        vm.prank(admin);
-        manager.setAdapter(address(a), true);
+        AdminOps.setAdapter(manager, admin, address(a), true);
         usdc.mint(address(this), 100_000 * USD);
         morpho.supply(id, 100_000 * USD);
     }

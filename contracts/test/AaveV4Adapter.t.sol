@@ -10,6 +10,7 @@ import {AaveV4Adapter} from "../src/adapters/AaveV4Adapter.sol";
 import {IAaveV4Spoke} from "../src/adapters/external/IAaveV4Spoke.sol";
 import {MockPriceFeed} from "../src/mocks/MockPriceFeed.sol";
 import {AaveV4SpokeMock} from "./helpers/AaveV4SpokeMock.sol";
+import {AdminOps} from "./helpers/AdminOps.sol";
 
 contract AaveV4AdapterTest is BaseTest {
     uint256 internal constant USDC_RESERVE = 7;
@@ -29,8 +30,7 @@ contract AaveV4AdapterTest is BaseTest {
         src[0] = AggregatorV3Interface(address(feedUsd)); // collateral feed
         src[1] = AggregatorV3Interface(address(debtFeed));
         adapter = new AaveV4Adapter(IAaveV4Spoke(address(spoke)), USDC_RESERVE, src);
-        vm.prank(admin);
-        manager.setAdapter(address(adapter), true);
+        AdminOps.setAdapter(manager, admin, address(adapter), true);
         // alice: collateral worth 8,000, avg collateral factor 0.8, USDC debt 4,000 -> HF 1.6
         spoke.setAccount(alice, 8_000 * USD, 0.8e18);
         spoke.setDebt(USDC_RESERVE, alice, 4_000 * USD);

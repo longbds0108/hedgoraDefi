@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {BaseTest} from "./Base.t.sol";
 import {ProtectionManager} from "../src/ProtectionManager.sol";
 import {ILendingAdapter} from "../src/interfaces/ILendingAdapter.sol";
+import {AdminOps} from "./helpers/AdminOps.sol";
 
 /// @dev Adapter whose reported state can be edited, to reach skips the real mock cannot produce
 ///      (owner change, debt token change, a price timestamp in the future).
@@ -231,8 +232,7 @@ contract BoundariesTest is BaseTest {
                 priceUpdatedAt: block.timestamp
             })
         );
-        vm.prank(admin);
-        manager.setAdapter(address(a), true);
+        AdminOps.setAdapter(manager, admin, address(a), true);
         ProtectionManager.Params memory p = ProtectionManager.Params({
             adapter: address(a),
             positionId: bytes32(uint256(1)),
@@ -296,8 +296,7 @@ contract BoundariesTest is BaseTest {
 
     function test_Skip_AdapterDisabledAfterCreation() public {
         (EditableAdapter a, uint256 pid) = _editable();
-        vm.prank(admin);
-        manager.setAdapter(address(a), false);
+        AdminOps.setAdapter(manager, admin, address(a), false);
         assertEq(uint8(_skip(pid)), uint8(ProtectionManager.Skip.AdapterDisabled));
     }
 
@@ -306,8 +305,7 @@ contract BoundariesTest is BaseTest {
         (EditableAdapter a, uint256 pid) = _editable();
         vm.prank(bob);
         manager.pausePolicy(pid);
-        vm.prank(admin);
-        manager.setAdapter(address(a), false);
+        AdminOps.setAdapter(manager, admin, address(a), false);
         assertEq(uint8(_skip(pid)), uint8(ProtectionManager.Skip.NotActive));
     }
 }

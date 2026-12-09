@@ -52,12 +52,13 @@ abstract contract BaseTest is Test {
         tokens[0] = address(usdc);
         tokens[1] = address(eurc);
         vault = new ReserveVault(tokens);
-        manager = new ProtectionManager(vault, admin, 1 hours);
+        address[] memory adapters = new address[](2);
+        adapters[0] = address(adapterUsd);
+        adapters[1] = address(adapterEur);
+        manager = new ProtectionManager(vault, admin, 1 hours, adapters);
         executor = new RepayExecutor(address(manager));
         vm.startPrank(admin);
         manager.bindExecutor(executor);
-        manager.setAdapter(address(adapterUsd), true);
-        manager.setAdapter(address(adapterEur), true);
         manager.setKeeper(keeper, true);
         vm.stopPrank();
         vault.bind(address(manager), address(executor));

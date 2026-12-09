@@ -29,7 +29,7 @@ abstract contract ForkBase is Test {
         address[] memory tokens = new address[](1);
         tokens[0] = token;
         vault = new ReserveVault(tokens);
-        manager = new ProtectionManager(vault, admin, maxOracleAge);
+        manager = new ProtectionManager(vault, admin, maxOracleAge, new address[](0));
         executor = new RepayExecutor(address(manager));
         vm.prank(admin);
         manager.bindExecutor(executor);

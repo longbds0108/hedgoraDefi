@@ -10,6 +10,7 @@ import {MockPriceFeed} from "../../src/mocks/MockPriceFeed.sol";
 import {MorphoBlueAdapter} from "../../src/adapters/MorphoBlueAdapter.sol";
 import {IMorphoBlue, MarketParams} from "../../src/adapters/external/IMorphoBlue.sol";
 import {SettableMorphoOracle} from "../helpers/MorphoBlueMock.sol";
+import {AdminOps} from "../helpers/AdminOps.sol";
 
 interface IMorphoWrite {
     function createMarket(MarketParams memory) external;
@@ -48,8 +49,7 @@ contract MorphoMainnetForkTest is ForkBase {
         IMorphoWrite(MORPHO).createMarket(mp);
         bytes32 id = keccak256(abi.encode(mp));
         adapter = new MorphoBlueAdapter(IMorphoBlue(MORPHO), id, AggregatorV3Interface(address(freshness)), IPriceUpdatable(address(0)));
-        vm.prank(admin);
-        manager.setAdapter(address(adapter), true);
+        AdminOps.setAdapter(manager, admin, address(adapter), true);
 
         deal(USDC, address(this), 1_000_000e6);
         IERC20(USDC).approve(MORPHO, type(uint256).max);

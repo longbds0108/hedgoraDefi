@@ -5,7 +5,7 @@ import {BaseTest} from "./Base.t.sol";
 import {ProtectionManager} from "../src/ProtectionManager.sol";
 import {ReserveVault} from "../src/ReserveVault.sol";
 import {RepayExecutor} from "../src/RepayExecutor.sol";
-import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {AdminOps} from "./helpers/AdminOps.sol";
 
 contract ProtectionManagerTest is BaseTest {
     uint256 internal id;
@@ -186,19 +186,19 @@ contract ProtectionManagerTest is BaseTest {
         assertEq(_execute(id), 1_000 * USD);
     }
 
-    function test_GlobalPauseStopsExecution_OwnerCanStillExit() public {
+    function test_GlobalPauseKeepsExecution_OwnerCanStillExit() public {
         vm.prank(admin);
         manager.pause();
         feedUsd.setPrice(60_000e8);
+        // protection is never blocked by the admin pause
         vm.prank(keeper);
-        vm.expectRevert(Pausable.EnforcedPause.selector);
-        manager.executeProtection(id);
+        assertEq(manager.executeProtection(id), 1_000 * USD);
 
         vm.startPrank(alice);
         manager.revokePolicy(id);
-        vault.withdraw(address(usdc), 2_500 * USD);
+        vault.withdraw(address(usdc), 1_500 * USD);
         vm.stopPrank();
-        assertEq(usdc.balanceOf(alice), 4_000 * USD + 2_500 * USD);
+        assertEq(usdc.balanceOf(alice), 4_000 * USD + 1_500 * USD);
     }
 
     function test_RevokeReleasesAllocation() public {
@@ -212,8 +212,7 @@ contract ProtectionManagerTest is BaseTest {
     }
 
     function test_DisabledAdapterNotExecutable() public {
-        vm.prank(admin);
-        manager.setAdapter(address(adapterUsd), false);
+        AdminOps.setAdapter(manager, admin, address(adapterUsd), false);
         feedUsd.setPrice(60_000e8);
         assertEq(uint8(manager.quote(id).skip), uint8(ProtectionManager.Skip.AdapterDisabled));
     }

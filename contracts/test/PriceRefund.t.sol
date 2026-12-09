@@ -13,6 +13,7 @@ import {IMorphoBlue, MarketParams} from "../src/adapters/external/IMorphoBlue.so
 import {StorkStructs} from "../src/oracles/IStork.sol";
 import {StorkHarness} from "./helpers/StorkHarness.sol";
 import {MorphoBlueMock, FixedRateIrm, SettableMorphoOracle} from "./helpers/MorphoBlueMock.sol";
+import {AdminOps} from "./helpers/AdminOps.sol";
 
 /// @dev A caller whose refund handler tries to re-enter executeProtection while the refund is in flight.
 contract ReentrantRefundCaller {
@@ -50,8 +51,7 @@ contract PriceRefundTest is BaseTest {
         stork.updateTemporalNumericValuesV1{value: 1}(_one(80_000e18, block.timestamp));
         storkMarket = new MockLendingMarket(mbtc, usdc, AggregatorV3Interface(address(storkFeed)), 0.8e18);
         storkAdapter = new MockLendingAdapter(storkMarket);
-        vm.prank(admin);
-        manager.setAdapter(address(storkAdapter), true);
+        AdminOps.setAdapter(manager, admin, address(storkAdapter), true);
         usdc.mint(address(this), 100_000 * USD);
         usdc.approve(address(storkMarket), type(uint256).max);
         storkMarket.supply(100_000 * USD);

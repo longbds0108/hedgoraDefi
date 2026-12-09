@@ -397,7 +397,7 @@ async function round(blockNumber) {
     skips, live: watch, executable: ready.map((r) => r.id), feeds, gasUsdc,
     lastSuccessAt: state.lastSuccessAt, ms: Date.now() - t0,
   });
-  if (paused) log('warn', 'manager is paused by admin; nothing can execute');
+  if (paused) log('warn', 'manager is paused by admin: new policies, resumes and top-ups wait; protection still executes');
   if (gasUsdc !== null && gasUsdc < MIN_GAS_USDC) log('warn', 'keeper gas balance is low', { keeper: keeperAddress, usdc: gasUsdc.toFixed(4), min: MIN_GAS_USDC });
   for (const f of feeds) {
     const key = f.feed.toLowerCase();

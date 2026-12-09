@@ -8,6 +8,7 @@ import {IPriceUpdatable} from "../../src/interfaces/IPriceUpdatable.sol";
 import {MorphoBlueAdapter} from "../../src/adapters/MorphoBlueAdapter.sol";
 import {MockERC20} from "../../src/mocks/MockERC20.sol";
 import {IMorphoBlue, IMorphoChainlinkOracleV2, MarketParams} from "../../src/adapters/external/IMorphoBlue.sol";
+import {AdminOps} from "../helpers/AdminOps.sol";
 
 interface IMorphoWrite {
     function supplyCollateral(MarketParams memory marketParams, uint256 assets, address onBehalf, bytes memory data) external;
@@ -44,8 +45,7 @@ contract MorphoArcMainnetForkTest is ForkBase {
         adapter = new MorphoBlueAdapter(
             IMorphoBlue(MORPHO), MARKET_ID, AggregatorV3Interface(BTC_USD_FEED), IPriceUpdatable(address(0))
         );
-        vm.prank(admin);
-        manager.setAdapter(address(adapter), true);
+        AdminOps.setAdapter(manager, admin, address(adapter), true);
 
         deal(CIRBTC, alice, 1e8);
         vm.startPrank(alice);

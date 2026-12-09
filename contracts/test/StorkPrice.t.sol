@@ -9,6 +9,7 @@ import {StorkPriceAdapter} from "../src/oracles/StorkPriceAdapter.sol";
 import {AggregatorV3Interface} from "../src/interfaces/AggregatorV3Interface.sol";
 import {StorkStructs} from "../src/oracles/IStork.sol";
 import {StorkHarness} from "./helpers/StorkHarness.sol";
+import {AdminOps} from "./helpers/AdminOps.sol";
 
 /// @dev Stork-priced market: the price is refreshed with a signed update inside executeProtectionWithPrice.
 contract StorkPriceTest is BaseTest {
@@ -27,8 +28,7 @@ contract StorkPriceTest is BaseTest {
         stork.updateTemporalNumericValuesV1{value: 1}(_one(80_000e18, block.timestamp));
         storkMarket = new MockLendingMarket(mbtc, usdc, AggregatorV3Interface(address(storkFeed)), 0.8e18);
         storkAdapter = new MockLendingAdapter(storkMarket);
-        vm.prank(admin);
-        manager.setAdapter(address(storkAdapter), true);
+        AdminOps.setAdapter(manager, admin, address(storkAdapter), true);
         usdc.mint(address(this), 100_000 * USD);
         usdc.approve(address(storkMarket), type(uint256).max);
         storkMarket.supply(100_000 * USD);
@@ -179,7 +179,7 @@ contract StorkPriceTest is BaseTest {
         assertEq(manager.executeProtection(bobId), 1_000 * USD, "the plain path still works");
     }
 
-    function test_PriceVariantHonoursPauseKeeperOnlyAndStatus() public {
+    function test_PriceVariantHonoursKeeperOnlyAndStatus() public {
         vm.warp(block.timestamp + 2 hours);
         bytes memory u = _bytes(_input(60_000e18, block.timestamp, storkPk));
 
@@ -191,14 +191,6 @@ contract StorkPriceTest is BaseTest {
         vm.expectRevert(ProtectionManager.NotKeeper.selector);
         manager.executeProtectionWithPrice{value: 1}(id, u);
 
-        vm.prank(admin);
-        manager.pause();
-        vm.prank(keeper);
-        vm.expectRevert();
-        manager.executeProtectionWithPrice{value: 1}(id, u);
-        vm.prank(admin);
-        manager.unpause();
-
         vm.prank(alice);
         manager.pausePolicy(id);
         vm.prank(keeper);
@@ -207,6 +199,20 @@ contract StorkPriceTest is BaseTest {
         // nothing reached the oracle in any refused call
         (, int256 answer,,,) = storkFeed.latestRoundData();
         assertEq(answer, 80_000e18);
+    }
+
+    /// The admin pause stops new exposure only: a signed-price execution still protects the position.
+    function test_PriceVariantRunsDuringAdminPause() public {
+        vm.warp(block.timestamp + 2 hours);
+        bytes memory u = _bytes(_input(60_000e18, block.timestamp, storkPk));
+        vm.prank(admin);
+        manager.pause();
+        assertTrue(manager.paused());
+        vm.prank(carol);
+        uint256 amount = manager.executeProtectionWithPrice{value: 1}(id, u);
+        assertGt(amount, 0);
+        (, int256 answer,,,) = storkFeed.latestRoundData();
+        assertEq(answer, 60_000e18);
     }
 
     function test_FirstEverValueAccepted() public {

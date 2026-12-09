@@ -10,8 +10,8 @@ import {MockERC20} from "../src/mocks/MockERC20.sol";
 import {MockLendingMarket} from "../src/mocks/MockLendingMarket.sol";
 import {MockLendingAdapter} from "../src/mocks/MockLendingAdapter.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
-import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {AdminOps} from "./helpers/AdminOps.sol";
 
 /// @dev Adapter that reports debt but never pulls the repayment: the executor must refuse.
 contract NoPullAdapter is ILendingAdapter {
@@ -146,13 +146,13 @@ contract BranchesTest is BaseTest {
         manager.pause();
 
         vm.prank(alice);
-        vm.expectRevert(Pausable.EnforcedPause.selector);
+        vm.expectRevert(ProtectionManager.EnforcedPause.selector);
         manager.resumePolicy(id);
 
         _openPosition(bob, marketUsd, 0.1e8, 1_000 * USD);
         ProtectionManager.Params memory p = _params(adapterUsd, bob);
         vm.prank(bob);
-        vm.expectRevert(Pausable.EnforcedPause.selector);
+        vm.expectRevert(ProtectionManager.EnforcedPause.selector);
         manager.createPolicy(p, 0);
 
         vm.prank(admin);
@@ -234,8 +234,7 @@ contract BranchesTest is BaseTest {
         dai.mint(address(this), 1e24);
         dai.approve(address(m3), 1e24);
         m3.supply(1e24);
-        vm.prank(admin);
-        manager.setAdapter(address(a3), true);
+        AdminOps.setAdapter(manager, admin, address(a3), true);
         _openPosition(bob, m3, 0.1e8, 1_000e18);
         ProtectionManager.Params memory p = _params(a3, bob);
         vm.prank(bob);
@@ -246,7 +245,7 @@ contract BranchesTest is BaseTest {
     // ------------------------------------------------------------------ admin bounds
 
     function test_ExecutorMustBeBound() public {
-        ProtectionManager m2 = new ProtectionManager(vault, admin, 1 hours);
+        ProtectionManager m2 = new ProtectionManager(vault, admin, 1 hours, new address[](0));
         vm.prank(admin);
         m2.setKeeper(keeper, true);
         vm.prank(keeper);
@@ -259,7 +258,7 @@ contract BranchesTest is BaseTest {
         vm.expectRevert(ProtectionManager.ExecutorAlreadyBound.selector);
         manager.bindExecutor(executor);
 
-        ProtectionManager m2 = new ProtectionManager(vault, admin, 1 hours);
+        ProtectionManager m2 = new ProtectionManager(vault, admin, 1 hours, new address[](0));
         RepayExecutor foreign = new RepayExecutor(address(manager));
         vm.prank(admin);
         vm.expectRevert(ProtectionManager.ExecutorMismatch.selector);
@@ -269,11 +268,11 @@ contract BranchesTest is BaseTest {
     function test_OracleAgeBounds() public {
         vm.startPrank(admin);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.InvalidParams.selector, "oracle age"));
-        manager.setMaxOracleAge(0);
+        manager.queueSetMaxOracleAge(0);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.InvalidParams.selector, "oracle age"));
-        manager.setMaxOracleAge(1 days + 1);
-        manager.setMaxOracleAge(2 hours);
+        manager.queueSetMaxOracleAge(1 days + 1);
         vm.stopPrank();
+        AdminOps.setMaxOracleAge(manager, admin, 2 hours);
         assertEq(manager.maxOracleAge(), 2 hours);
     }
 
@@ -283,11 +282,19 @@ contract BranchesTest is BaseTest {
         vm.expectRevert(err);
         manager.setKeeper(bob, true);
         vm.expectRevert(err);
-        manager.setAdapter(bob, true);
+        manager.queueSetAdapter(bob, true);
         vm.expectRevert(err);
-        manager.setMaxOracleAge(2 hours);
+        manager.executeSetAdapter(bob, true);
+        vm.expectRevert(err);
+        manager.queueSetMaxOracleAge(2 hours);
+        vm.expectRevert(err);
+        manager.executeSetMaxOracleAge(2 hours);
+        vm.expectRevert(err);
+        manager.cancel(bytes32(0));
         vm.expectRevert(err);
         manager.pause();
+        vm.expectRevert(err);
+        manager.unpause();
         vm.stopPrank();
     }
 

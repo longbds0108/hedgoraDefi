@@ -73,11 +73,16 @@ const mbtc = await deploy('MockERC20', ['Mock cirBTC', 'mcirBTC', 8]);
 const feed = await deploy('MockPriceFeed', [8, 80_000n * 10n ** 8n]);
 const market = await deploy('MockLendingMarket', [mbtc.address, usdc.address, feed.address, parseUnits('0.8', 18)]);
 const adapter = await deploy('MockLendingAdapter', [market.address]);
+// Stork-priced market for scenario 12, deployed up front: adapters are enabled at construction, and any later
+// adapter change goes through the manager's 24-hour timelock.
+const stork = await deploy('StorkHarness', [storkSigner.address]);
+const feedS = await deploy('StorkPriceAdapter', [stork.address, 'BTCUSD']);
+const marketS = await deploy('MockLendingMarket', [mbtc.address, usdc.address, feedS.address, parseUnits('0.8', 18)]);
+const adapterS = await deploy('MockLendingAdapter', [marketS.address]);
 const vault = await deploy('ReserveVault', [[usdc.address]]);
-const manager = await deploy('ProtectionManager', [vault.address, admin.address, 3600n]);
+const manager = await deploy('ProtectionManager', [vault.address, admin.address, 3600n, [adapter.address, adapterS.address]]);
 const executor = await deploy('RepayExecutor', [manager.address]);
 await tx(admin, manager, 'bindExecutor', [executor.address]);
-await tx(admin, manager, 'setAdapter', [adapter.address, true]);
 await tx(admin, manager, 'setKeeper', [k1.address, true]);
 await tx(admin, manager, 'setKeeper', [k2.address, true]);
 await tx(admin, vault, 'bind', [manager.address, executor.address]);
@@ -298,11 +303,6 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
 // 12. Stork-priced market: the stored price is stale, the keeper fetches a signed update from the (local stand-in for
 //     the) Stork REST API with its key, and executes with executeProtectionWithPrice in one transaction.
 {
-  const stork = await deploy('StorkHarness', [storkSigner.address]);
-  const feedS = await deploy('StorkPriceAdapter', [stork.address, 'BTCUSD']);
-  const marketS = await deploy('MockLendingMarket', [mbtc.address, usdc.address, feedS.address, parseUnits('0.8', 18)]);
-  const adapterS = await deploy('MockLendingAdapter', [marketS.address]);
-  await tx(admin, manager, 'setAdapter', [adapterS.address, true]);
   await tx(admin, usdc, 'mint', [admin.address, 100_000n * USD]);
   await tx(admin, usdc, 'approve', [marketS.address, 100_000n * USD]);
   await tx(admin, marketS, 'supply', [100_000n * USD]);

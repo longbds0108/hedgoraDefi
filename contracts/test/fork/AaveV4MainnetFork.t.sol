@@ -8,6 +8,7 @@ import {ProtectionManager} from "../../src/ProtectionManager.sol";
 import {AggregatorV3Interface} from "../../src/interfaces/AggregatorV3Interface.sol";
 import {AaveV4Adapter} from "../../src/adapters/AaveV4Adapter.sol";
 import {IAaveV4Spoke} from "../../src/adapters/external/IAaveV4Spoke.sol";
+import {AdminOps} from "../helpers/AdminOps.sol";
 
 interface ISpokeWrite {
     function supply(uint256 reserveId, uint256 amount, address onBehalfOf) external returns (uint256, uint256);
@@ -46,8 +47,7 @@ contract AaveV4MainnetForkTest is ForkBase {
         src[1] = AggregatorV3Interface(0xfdFD9C85aD200c506Cf9e21F1FD8dd01932FBB23); // Chainlink WBTC / BTC
         src[2] = AggregatorV3Interface(0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6); // Chainlink USDC / USD
         adapter = new AaveV4Adapter(IAaveV4Spoke(SPOKE), USDC_RESERVE, src);
-        vm.prank(admin);
-        manager.setAdapter(address(adapter), true);
+        AdminOps.setAdapter(manager, admin, address(adapter), true);
 
         deal(WBTC, alice, 1e8);
         vm.startPrank(alice);
