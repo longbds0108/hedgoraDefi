@@ -67,7 +67,7 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
         {empty ? <span className="badge">No position</span> : <RiskBadge hf={p.hf} trigger={policy?.params.trigger} showHf />}
       </div>
       {empty ? (
-        <p className="muted" style={{ margin: 0 }}>No collateral or debt in this market yet. Open a test position to try protection.</p>
+        <p className="muted" style={{ margin: 0 }}>{net.readOnly ? 'No collateral or debt in this market for this wallet.' : 'No collateral or debt in this market yet. Open a test position to try protection.'}</p>
       ) : (
         <Kv items={[
           ['Collateral', `${fmtTok(p.collateral, p.market.collateral.decimals, 4)} ${p.market.collateral.symbol} · ${sign}${fmtTok(p.collateralValue, dDec, 2)}`],
@@ -82,7 +82,7 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
       )}
       {stale && !empty && <p className="tiny t-warning" style={{ margin: 0 }}>The price is older than the {ago(data!.maxOracleAge)} limit, so the keeper cannot act until the feed is updated.</p>}
       <div className="row-wrap">
-        <button className="btn btn-secondary" onClick={onManage}>{empty ? 'Open test position' : 'Manage position'}</button>
+        <button className="btn btn-secondary" onClick={onManage}>{empty ? (net.readOnly ? 'View market' : 'Open test position') : (net.readOnly ? 'View position' : 'Manage position')}</button>
         {!policy && p.debt > 0n && !net.readOnly && <Link className="btn btn-primary" href={`/protection?create=${p.market.key}`}><IShield size={16} />Protect</Link>}
         <a className="link tiny" style={{ marginLeft: 'auto' }} href={explorerAddress(net, p.market.market)} target="_blank" rel="noreferrer">Market ↗</a>
       </div>
@@ -149,14 +149,14 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
   };
 
   return (
-    <Drawer open onClose={onClose} title={`${col.symbol} / ${debt} position`} sub={`${p.market.label} · ${net.label}`}
+    <Drawer open onClose={onClose} title={`${col.symbol} / ${debt} position`} sub={p.market.label.includes(net.label) ? p.market.label : `${p.market.label} · ${net.label}`}
       footer={<button className="btn btn-primary btn-block" onClick={submit} disabled={busy || readOnly || !value || !!error}
         title={readOnly ? READ_ONLY_REASON : undefined}>{busy ? 'Waiting for the current transaction…' : OPS.find((o) => o[0] === op)![1]}</button>}>
       <div className="stack">
         <div className="segmented" role="group" aria-label="Position action">
           {ops.map(([k, l]) => <button key={k} aria-pressed={op === k} onClick={() => { setOp(k); setAmt(''); }}>{l}</button>)}
         </div>
-        {!col.mintable && p.collateralWallet === 0n && p.collateral === 0n && (
+        {!net.readOnly && !col.mintable && p.collateralWallet === 0n && p.collateral === 0n && (
           <Notice tone="neutral" title="Get testnet cirBTC from Circle">
             This market takes Circle&apos;s official testnet cirBTC (<a className="link" href={explorerAddress(net, col.address)} target="_blank" rel="noreferrer">{col.address.slice(0, 6)}…{col.address.slice(-4)} ↗</a>).
             Request it from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> (choose Arc Testnet), or use the mcirBTC fallback market, where you can mint test collateral.

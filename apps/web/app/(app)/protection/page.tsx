@@ -44,6 +44,7 @@ export default function ProtectionPage() {
 }
 
 function PoliciesLive({ create, setCreate }: { create: string | null; setCreate: (k: string | null) => void }) {
+  const { net } = useApp();
   const { data } = usePortfolio();
   const [edit, setEdit] = useState<PolicyLive | null>(null);
   const live = data!.policies.filter((p) => p.status === 'active' || p.status === 'paused');
@@ -61,7 +62,7 @@ function PoliciesLive({ create, setCreate }: { create: string | null; setCreate:
               : 'A policy protects a loan. Open a position with debt first, and deposit a reserve in the same stablecoin.'}
             action={unprotected.length
               ? <button className="btn btn-primary" onClick={() => setCreate(unprotected[0].market.key)}><IPlus size={16} />Create policy</button>
-              : <><Link className="btn btn-secondary" href="/positions">Open a test position</Link><Link className="btn btn-secondary" href="/reserve">Deposit reserve</Link></>} />
+              : <>{!net.readOnly && <Link className="btn btn-secondary" href="/positions">Open a test position</Link>}<Link className="btn btn-secondary" href="/reserve">Deposit reserve</Link></>} />
         </div>
       ) : (
         <div className="grid-2">{live.map((p) => <PolicyCard key={p.id.toString()} pol={p} onEdit={() => setEdit(p)} />)}</div>
