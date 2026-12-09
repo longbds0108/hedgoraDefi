@@ -21,7 +21,7 @@ export function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
     <span className="brand-mark">
       <img className="brand-mark-img" src="/brand/hedgora-mark.png" alt="" aria-hidden width={16} height={16} />
-      {!compact && <span className="brand-text">ARC <span className="slash">//</span> HEDGORA</span>}
+      {!compact && <span className="brand-text">HEDGORA</span>}
     </span>
   );
 }
