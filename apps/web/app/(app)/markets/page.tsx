@@ -9,9 +9,10 @@ import type { AaveV4Reserve, AaveV4Snapshot } from '@/lib/aave-v4';
 import { NETWORKS, explorerAddress } from '@/lib/chain';
 import { shortAddr } from '@/lib/app-state';
 import {
-  MORPHO_API, MORPHO_ARC_QUERY, compact, compactUsd, morphoAppUrl, normalizeMorpho, pct, sortBy,
+  APY_WINDOWS, MORPHO_READ_API, compact, compactUsd, liquidationIncentive, marketSelector, morphoAppUrl, oracleHumanPrice, pct, sortBy,
   type MorphoMarket, type SortDir,
 } from '@/lib/markets';
+import type { MorphoSnapshot } from '@/lib/morpho-read';
 
 type Source = 'morpho' | 'aave';
 const ARC = NETWORKS.mainnet;
@@ -25,9 +26,9 @@ function useMorphoArc() {
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     const ctrl = new AbortController();
-    fetch(MORPHO_API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: MORPHO_ARC_QUERY }), signal: ctrl.signal })
-      .then((r) => r.json())
-      .then((j) => { if (j.errors) throw new Error(j.errors[0].message); setRows(normalizeMorpho(j.data.markets.items)); })
+    fetch('/api/morpho-arc', { signal: ctrl.signal })
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || 'read failed'); return j as MorphoSnapshot; })
+      .then((j) => setRows(j.markets))
       .catch((e) => { if (e.name !== 'AbortError') setErr(e.message || 'Could not read Morpho markets.'); });
     return () => ctrl.abort();
   }, []);
@@ -144,8 +145,8 @@ function MorphoTable({ rows, err, q, loanSel, colSel, showUnlisted, onOpen, onCl
         <th>Hedgora</th>
         <SortTh k="borrowed" sort={sort} onSort={onSort}>Outstanding loans</SortTh>
         <SortTh k="liquidity" sort={sort} onSort={onSort}>Total liquidity</SortTh>
-        <SortTh k="borrowApy" sort={sort} onSort={onSort}>Borrow APY</SortTh>
-        <SortTh k="supplyApy" sort={sort} onSort={onSort}>Lend APY</SortTh>
+        <SortTh k="borrowApy" sort={sort} onSort={onSort} title="Realized average over the last 6 hours">Borrow APY (6h)</SortTh>
+        <SortTh k="supplyApy" sort={sort} onSort={onSort} title="Realized average over the last 6 hours, before rewards">Lend APY (6h)</SortTh>
       </tr></thead>
       <tbody>
         {err ? <TableState cols={cols}><span className="mk-error">Could not load Morpho markets: {err}</span></TableState>
@@ -215,9 +216,63 @@ function AaveTable({ snap, err, q, assetSel, onClear }: { snap: AaveV4Snapshot |
 }
 
 /* ---------- Market drawer ---------- */
+type ApyPoint = { t: number; supply: number | null; borrow: number | null };
+/** Per-market reads made when the drawer opens: 30-day APY history and the oracle price. Straight from the Read API. */
+function useMarketExtras(m: MorphoMarket | null) {
+  const [history, setHistory] = useState<ApyPoint[] | null>(null);
+  const [oracle, setOracle] = useState<{ price: number; at: number } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const id = m?.id;
+  useEffect(() => {
+    setHistory(null); setOracle(null); setErr(null);
+    if (!m || !id) return;
+    const ctrl = new AbortController();
+    const get = (path: string) => fetch(`${MORPHO_READ_API}${path}`, { signal: ctrl.signal }).then((r) => { if (!r.ok) throw new Error(`Morpho API ${r.status}`); return r.json(); });
+    get(`/v0/blue/markets/${marketSelector(id)}/apy/history?lookback=thirty_days`)
+      .then((j) => setHistory((j.data as any[]).map((p) => ({ t: Number(p.timestamp), supply: p.supply_apy ?? null, borrow: p.borrow_apy ?? null })).sort((a, b) => a.t - b.t)))
+      .catch((e) => { if (e.name !== 'AbortError') setErr(e.message); });
+    if (m.oracle) get(`/v0/oracles/${ARC.chainId}:${m.oracle}/state`)
+      .then((j) => { if (j.data?.price) setOracle({ price: oracleHumanPrice(j.data.price, m.loan.decimals, m.collateral.decimals), at: Number(j.data.last_updated_at) }); })
+      .catch(() => {});
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  return { history, oracle, err };
+}
+
+function ApyChart({ points }: { points: ApyPoint[] }) {
+  const W = 320, H = 110, P = 4;
+  const vals = points.flatMap((p) => [p.supply, p.borrow]).filter((v): v is number => v != null);
+  if (points.length < 2 || vals.length === 0) return <p className="tiny muted">Not enough history yet.</p>;
+  const max = Math.max(...vals) * 1.1 || 0.01;
+  const t0 = points[0].t, t1 = points[points.length - 1].t;
+  const x = (t: number) => P + ((t - t0) / (t1 - t0 || 1)) * (W - 2 * P);
+  const y = (v: number) => H - P - (v / max) * (H - 2 * P);
+  const line = (k: 'supply' | 'borrow') => points.filter((p) => p[k] != null).map((p) => `${x(p.t).toFixed(1)},${y(p[k]!).toFixed(1)}`).join(' ');
+  const last = points[points.length - 1];
+  const day = (t: number) => new Date(t * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return (
+    <figure className="mk-chart">
+      <figcaption className="between">
+        <span>APY, last 30 days</span>
+        <span className="mk-legend"><i data-k="borrow" />Borrow {pct(last.borrow)}<i data-k="supply" />Lend {pct(last.supply)}</span>
+      </figcaption>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
+        aria-label={`Daily borrow and lend APY from ${day(t0)} to ${day(t1)}. Peak ${pct(Math.max(...vals))}.`}>
+        <line x1={P} x2={W - P} y1={y(0)} y2={y(0)} className="mk-axis" />
+        <polyline points={line('borrow')} className="mk-line" data-k="borrow" />
+        <polyline points={line('supply')} className="mk-line" data-k="supply" />
+      </svg>
+      <div className="between tiny muted mono"><span>{day(t0)}</span><span>max {pct(max / 1.1)}</span><span>{day(t1)}</span></div>
+    </figure>
+  );
+}
+
 function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => void }) {
   const adapter = m ? hasAdapter(m.id) : false;
+  const { history, oracle, err } = useMarketExtras(m);
   const addr = (a: string | null | undefined) => (a ? <a className="link" href={explorerAddress(ARC, a)} target="_blank" rel="noreferrer">{shortAddr(a)} ↗</a> : '—');
+  const windows = APY_WINDOWS.filter((w) => w !== '1y');
   return (
     <Drawer open={!!m} onClose={onClose}
       title={m ? <span className="mk-drawer-title"><span className="pair-icons"><TokenIcon symbol={m.collateral.symbol} logo={m.collateral.logo} color="#64748b" /><TokenIcon symbol={m.loan.symbol} logo={m.loan.logo} color="#64748b" /></span>{m.collateral.symbol} / {m.loan.symbol}</span> : ''}
@@ -226,12 +281,12 @@ function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => v
         {adapter && <Link className="btn btn-primary" href="/positions">View position</Link>}
         <a className="btn btn-secondary" href={morphoAppUrl(m.id)} target="_blank" rel="noreferrer">Open on Morpho <IExternal size={14} /></a>
       </>}>
-      {m ? <>
+      {m ? <div className="mk-drawer-stack">
         <div className="mk-stats">
           <div><span>Outstanding loans</span><strong>{compact(m.borrowed)} {m.loan.symbol}</strong><em>{compactUsd(m.borrowedUsd)}</em></div>
-          <div><span>Total liquidity</span><strong>{compact(m.liquidity)} {m.loan.symbol}</strong><em>{compactUsd(m.liquidityUsd)}</em></div>
-          <div><span>Borrow APY</span><strong>{pct(m.borrowApy)}</strong></div>
-          <div><span>Lend APY</span><strong>{pct(m.supplyApy)}</strong></div>
+          <div><span>Total liquidity</span><strong>{compact(m.liquidity)} {m.loan.symbol}</strong><em>{m.reallocatable ? `+${compact(m.reallocatable)} reallocatable` : compactUsd(m.liquidityUsd)}</em></div>
+          <div><span>Borrow APY (6h)</span><strong>{pct(m.borrowApy)}</strong></div>
+          <div><span>Lend APY (6h)</span><strong>{pct(m.supplyApy)}</strong></div>
         </div>
         <div className="mk-protect" data-on={adapter}>
           <strong>{adapter ? 'Read by the Hedgora adapter' : 'No Hedgora adapter'}</strong>
@@ -239,10 +294,20 @@ function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => v
             ? `Hedgora's Morpho adapter (v1, integration testing) reads positions in this market on ${ARC.label}. Positions shows your health factor here.`
             : 'Hedgora does not read or protect positions in this market.'}</span>
         </div>
+        {err ? <p className="tiny mk-error">Could not load APY history: {err}</p> : history ? <ApyChart points={history} /> : <div className="skeleton-loader" style={{ height: 140 }} aria-hidden />}
+        <div className="mk-avg" role="table" aria-label="Average APY by window">
+          <div role="row"><span role="columnheader" />{windows.map((w) => <span role="columnheader" key={w}>{w}</span>)}</div>
+          <div role="row"><span role="rowheader">Borrow</span>{windows.map((w) => <span role="cell" key={w}>{pct(m.borrowApys[w])}</span>)}</div>
+          <div role="row"><span role="rowheader">Lend</span>{windows.map((w) => <span role="cell" key={w}>{pct(m.supplyApys[w])}</span>)}</div>
+        </div>
         <Kv items={[
-          ['Supplied', `${compact(m.supplied)} ${m.loan.symbol}`],
-          ['Utilization', pct(m.utilization)],
+          ['Oracle price', oracle ? `${oracle.price.toLocaleString('en-US', { maximumFractionDigits: oracle.price < 10 ? 6 : 2 })} ${m.loan.symbol} per ${m.collateral.symbol}` : '—'],
           ['Liquidation LTV', pct(m.lltv)],
+          ['Liquidation bonus', pct(liquidationIncentive(m.lltv) - 1)],
+          ['Utilization', pct(m.utilization)],
+          ['Supplied', `${compact(m.supplied)} ${m.loan.symbol}`],
+          ['Reallocatable liquidity', m.reallocatable == null ? '—' : `${compact(m.reallocatable)} ${m.loan.symbol}`],
+          ['Protocol fee', pct(m.fee)],
           ['Listed on Morpho', m.listed ? 'Yes' : 'No'],
           ['Loan token', addr(m.loan.address)],
           ['Collateral token', addr(m.collateral.address)],
@@ -250,8 +315,12 @@ function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => v
           ['Interest rate model', addr(m.irm)],
           ['Market id', <span key="id" title={m.id}>{shortAddr(m.id)}</span>],
         ]} />
-        <p className="tiny muted">Figures from the Morpho API, indexed off-chain. Rates are the current APY.</p>
-      </> : null}
+        <p className="tiny muted">
+          Morpho Read API{m.lastBlock && <>, indexed to block {Number(m.lastBlock).toLocaleString('en-US')}</>}. APYs are realized averages and exclude Merkl rewards.
+          Liquidation bonus = min(15%, 1 / (0.3 × LLTV + 0.7) − 1). Reallocatable liquidity can move in through the Public Allocator but is not guaranteed.
+          USD values use the API&apos;s token prices.
+        </p>
+      </div> : null}
     </Drawer>
   );
 }
@@ -351,7 +420,8 @@ export default function MarketsPage() {
 
       <p className="muted tiny mk-foot">
         {source === 'morpho' ? <>
-          Morpho markets on {ARC.label}, indexed by the Morpho API. Unlisted markets are hidden by default; idle markets with no collateral or oracle are never shown.
+          Powered by Morpho. Markets on {ARC.label} from the Morpho Read API, refreshed every minute. APYs are realized 6-hour averages, before Merkl rewards.
+          Unlisted markets are hidden by default; idle markets with no collateral, oracle or rate model are never shown.
           The cirBTC / USDC market (86% LLTV) was checked on-chain, and Hedgora&apos;s Morpho adapter (v1, integration testing) reads it on the Positions page.
         </> : <>
           Aave V4 Main Spoke on Ethereum, read on-chain{aave.snap && <> at block {Number(aave.snap.block).toLocaleString('en-US')}</>}. Totals are hub-wide across every spoke: supplied = liquidity + owed.

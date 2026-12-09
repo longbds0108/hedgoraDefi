@@ -1,37 +1,76 @@
 /**
- * Row helpers for /markets. Run with the other web tests: npm test
+ * Row helpers for /markets (Morpho Read API). Run with the other web tests: npm test
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compact, compactUsd, normalizeMorpho, pct, sortBy } from '../lib/markets.ts';
+import {
+  buildMorphoRow, compact, compactUsd, isBorrowable, liquidationIncentive, oracleHumanPrice, pct, sortBy, ZERO,
+  type ApiMarket,
+} from '../lib/markets.ts';
 
-const item = (over: Record<string, unknown> = {}) => ({
-  marketId: '0xabc', listed: true, lltv: '860000000000000000', irmAddress: '0x1', oracle: { address: '0x2' },
-  loanAsset: { symbol: 'USDC', decimals: 6, logoURI: 'u.svg', address: '0x3' },
-  collateralAsset: { symbol: 'cirBTC', decimals: 8, logoURI: null, address: '0x4' },
-  state: { supplyAssets: '193796053270000', borrowAssets: 67465085440000, liquidityAssets: '126330967830000', supplyAssetsUsd: 193796053.27, borrowAssetsUsd: 67465085.44, liquidityAssetsUsd: 126330968.8, supplyApy: 0.004, borrowApy: 0.0114, utilization: 0.348 },
-  ...over,
+const USDC = '0x3600000000000000000000000000000000000000';
+const CIRBTC = '0x171A4217b86A807A64eB94757Db6849fb4bDbAA0';
+const market = (over: Partial<ApiMarket> = {}): ApiMarket => ({
+  market_id: '0xc2db', loan_token: USDC, collateral_token: CIRBTC,
+  oracle_address: '0x2AA87fF48933Ce6aBA240BEE916Fc2e6Ec1e51Ab', irm_address: '0xF02615d094Fc02fC031C35fe705e175aA4653f20',
+  lltv_wad: '860000000000000000', ...over,
+});
+const tokens = new Map([
+  [USDC.toLowerCase(), { symbol: 'USDC', decimals: 6, logo_uri: 'usdc.svg', price: 1 }],
+  [CIRBTC.toLowerCase(), { symbol: 'cirBTC', decimals: 8, logo_uri: null, price: 47_000 }],
+]);
+
+test('buildMorphoRow converts base units with the loan decimals, and LLTV and fee from WAD', () => {
+  // Values captured from the live API for the cirBTC / USDC market.
+  const r = buildMorphoRow(market(), true, {
+    state: { total_supply_assets: '193825260343446', total_borrow_assets: '67475264839512', fee_wad: '100000000000000000', last_indexed_block: '35418845' },
+    apy: { supply_apy_averages: { '6h': 0.0042, '24h': 0.0046 }, borrow_apy_averages: { '6h': 0.0118, '7d': 0.0184 } },
+    liq: { market_liquidity: '126349995503934', reallocatable_liquidity: '39939699472396' },
+  }, tokens);
+  assert.equal(r.lltv, 0.86);
+  assert.equal(r.fee, 0.1);
+  assert.equal(r.supplied, 193_825_260.343446);
+  assert.equal(r.borrowed, 67_475_264.839512);
+  assert.equal(r.liquidity, 126_349_995.503934);
+  assert.equal(r.reallocatable, 39_939_699.472396);
+  assert.equal(r.borrowedUsd, 67_475_264.839512);
+  assert.equal(r.borrowApy, 0.0118);
+  assert.equal(r.supplyApy, 0.0042);
+  assert.equal(r.borrowApys['7d'], 0.0184);
+  assert.ok(Math.abs((r.utilization ?? 0) - 0.34813) < 1e-4);
+  assert.equal(r.collateral.symbol, 'cirBTC');
+  assert.equal(r.collateral.logo, undefined);
+  assert.equal(r.lastBlock, '35418845');
 });
 
-test('normalizeMorpho converts token units with the loan decimals and LLTV from WAD', () => {
-  const [m] = normalizeMorpho([item()]);
-  assert.equal(m.lltv, 0.86);
-  assert.equal(m.borrowed, 67_465_085.44);
-  assert.equal(m.supplied, 193_796_053.27);
-  assert.equal(m.loan.logo, 'u.svg');
-  assert.equal(m.collateral.logo, undefined);
+test('buildMorphoRow survives missing parts: no state, no APY, no price', () => {
+  const r = buildMorphoRow(market({ loan_token: '0x1111111111111111111111111111111111111111' }), false, { state: null, apy: null, liq: null }, tokens);
+  assert.equal(r.borrowed, 0);
+  assert.equal(r.utilization, null);
+  assert.equal(r.borrowApy, null);
+  assert.equal(r.borrowedUsd, null);
+  assert.equal(r.reallocatable, null);
+  assert.equal(r.loan.symbol, '0x1111…');
 });
 
-test('normalizeMorpho drops idle markets: no collateral, no oracle, no state or unknown loan', () => {
-  const rows = normalizeMorpho([
-    item({ collateralAsset: null }),
-    item({ oracle: null }),
-    item({ state: null }),
-    item({ loanAsset: { symbol: 'UNKNOWN', decimals: 18 } }),
-    item({ listed: false }),
-  ]);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].listed, false);
+test('isBorrowable drops idle markets: no collateral, oracle, IRM or loan token', () => {
+  assert.equal(isBorrowable(market()), true);
+  assert.equal(isBorrowable(market({ collateral_token: ZERO })), false);
+  assert.equal(isBorrowable(market({ oracle_address: ZERO })), false);
+  assert.equal(isBorrowable(market({ irm_address: ZERO })), false);
+  assert.equal(isBorrowable(market({ loan_token: ZERO })), false);
+});
+
+test('oracle price is scaled by 1e36 and the decimals gap', () => {
+  // Live oracle for cirBTC (8 decimals) / USDC (6 decimals): 4.7596371e38 means 47,596.371 USDC per cirBTC.
+  assert.equal(oracleHumanPrice('475963710000000000000000000000000000000', 6, 8), 47_596.371);
+  // Docs example: 1e39 for cbBTC (8) / USDC (6) is 100,000 USDC per cbBTC.
+  assert.equal(oracleHumanPrice(10n ** 39n, 6, 8), 100_000);
+});
+
+test('liquidation incentive follows the Morpho formula with the 1.15 cap', () => {
+  assert.ok(Math.abs(liquidationIncentive(0.86) - 1.0438) < 1e-4);
+  assert.equal(liquidationIncentive(0.385), 1.15);
 });
 
 test('compact formats like the Morpho app', () => {
