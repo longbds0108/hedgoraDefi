@@ -43,6 +43,7 @@ export const ITrash = mk(<><path d="M4 7h16M10 11v6M14 11v6" /><path d="M5.5 7l1
 export const IArrowRight = mk(<path d="M5 12h14M13 6l6 6-6 6" />);
 export const IArrowDown = mk(<path d="M12 5v14M6 13l6 6 6-6" />);
 export const IArrowUp = mk(<path d="M12 19V5M6 11l6-6 6 6" />);
+export const IFilter = mk(<path d="M4 7h16M7 12h10M10 17h4" />);
 export const ISearch = mk(<><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></>);
 export const ICards = mk(<><rect x="3.5" y="4" width="17" height="7" rx="1.5" /><rect x="3.5" y="13" width="17" height="7" rx="1.5" /></>);
 export const IRows = mk(<path d="M4 6h16M4 12h16M4 18h16" />);

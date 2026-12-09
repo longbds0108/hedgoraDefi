@@ -26,11 +26,11 @@ test('liquidity is supply minus borrow and never negative', () => {
   assert.equal(morphoLiquidity(10n, 20n), 0n);
 });
 
-test('Market link opens the Morpho section of /markets for Arc Mainnet, and the explorer for mock markets', async () => {
+test('Market link opens the market drawer on /markets for Arc Mainnet, and the explorer for mock markets', async () => {
   const { NETWORKS, marketLink } = await import('../lib/chain.ts');
   const morpho = NETWORKS.mainnet.markets[0];
   assert.equal(morpho.marketId, '0xc2db905f174e5defcce01d321b09f15f78856a36a21b90cc7e1abbc29225815d');
-  assert.equal(marketLink(NETWORKS.mainnet, morpho), '/markets#morpho-arc-title');
+  assert.equal(marketLink(NETWORKS.mainnet, morpho), `/markets?market=${morpho.marketId}`);
   const mock = { ...morpho, mock: true, marketId: undefined };
   assert.equal(marketLink(NETWORKS.mainnet, mock), `${NETWORKS.mainnet.explorer}/address/${morpho.market}`);
 });

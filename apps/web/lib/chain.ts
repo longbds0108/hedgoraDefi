@@ -171,11 +171,11 @@ export const NETWORKS: Record<NetworkId, ArcNetwork> = {
 export const networkByChainId = (id: number | null) => NETWORK_IDS.map((n) => NETWORKS[n]).find((n) => n.chainId === id) ?? null;
 export const explorerAddress = (net: ArcNetwork, a: string) => `${net.explorer}/address/${a}`;
 export const explorerTx = (net: ArcNetwork, h: string) => `${net.explorer}/tx/${h}`;
-/** Where a market's "Market" link goes. Morpho markets go to the Morpho section of /markets, where the market is listed
- *  with its rates and LLTV. Mock markets go to the explorer. The explorer address of a Morpho market is the Morpho Blue
+/** Where a market's "Market" link goes. Morpho markets open their detail drawer on /markets (rates, LLTV, oracle).
+ *  Mock markets go to the explorer. The explorer address of a Morpho market is the Morpho Blue
  *  contract, shared by every market, so it does not show this one. */
 export const marketLink = (net: ArcNetwork, m: MarketRef) =>
-  m.marketId && !m.mock ? '/markets#morpho-arc-title' : explorerAddress(net, m.market);
+  m.marketId && !m.mock ? `/markets?market=${m.marketId}` : explorerAddress(net, m.market);
 /** Hedgora deployment state per network. Empty until a verified deployment exists — never invent addresses. */
 export const notDeployedReason = (net: ArcNetwork) =>
   `Hedgora contracts are not deployed on ${net.label} yet, so no transaction can be sent.`;
