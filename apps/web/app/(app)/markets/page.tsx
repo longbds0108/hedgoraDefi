@@ -18,11 +18,15 @@ const COMPAT: Record<Compat, { label: string; cls: string }> = {
   unsupported: { label: 'Unsupported', cls: '' },
 };
 
-interface MorphoRow { pair: string; lltv: number | null; supplyApy: number | null; borrowApy: number | null; supplyUsd: number | null; borrowUsd: number | null; utilization: number | null }
+type MorphoAsset = { symbol: string; color: string; logo?: string };
+interface MorphoRow { collateral: MorphoAsset; loan: MorphoAsset; lltv: number | null; supplyApy: number | null; borrowApy: number | null; supplyUsd: number | null; borrowUsd: number | null; utilization: number | null }
 
-const MORPHO_ARC_QUERY = '{ markets(first: 50, where: { chainId_in: [5042] }) { items { lltv loanAsset { symbol } collateralAsset { symbol } state { supplyAssetsUsd borrowAssetsUsd supplyApy borrowApy utilization } } } }';
+const MORPHO_ARC_QUERY = '{ markets(first: 50, where: { chainId_in: [5042] }) { items { lltv loanAsset { symbol logoURI } collateralAsset { symbol logoURI } state { supplyAssetsUsd borrowAssetsUsd supplyApy borrowApy utilization } } } }';
 const pct = (x: number | null) => (x == null ? '—' : `${(x * 100).toFixed(2)}%`);
 const usd = (x: number | null) => (x == null ? '—' : `$${x.toLocaleString('en-US', { maximumFractionDigits: 0 })}`);
+
+/** Token from the Morpho API; the logo is Morpho's CDN URL when the API has one. */
+const morphoAsset = (a: { symbol?: string; logoURI?: string | null } | null | undefined): MorphoAsset => ({ symbol: a?.symbol ?? 'Unknown', color: '#64748b', logo: a?.logoURI || undefined });
 
 /** Morpho markets on Arc Mainnet from the public Morpho API. Read-only, third-party indexed, not verified on-chain. */
 function MorphoArcSection() {
@@ -35,7 +39,7 @@ function MorphoArcSection() {
       .then((j) => {
         if (j.errors) throw new Error(j.errors[0].message);
         setRows(j.data.markets.items.map((m: any) => ({
-          pair: `${m.collateralAsset?.symbol ?? 'Unknown'} / ${m.loanAsset?.symbol ?? 'Unknown'}`,
+          collateral: morphoAsset(m.collateralAsset), loan: morphoAsset(m.loanAsset),
           lltv: m.lltv != null ? Number(m.lltv) / 1e18 : null,
           supplyApy: m.state?.supplyApy ?? null, borrowApy: m.state?.borrowApy ?? null,
           supplyUsd: m.state?.supplyAssetsUsd ?? null, borrowUsd: m.state?.borrowAssetsUsd ?? null,
@@ -61,7 +65,7 @@ function MorphoArcSection() {
               <thead><tr><th>Market</th><th className="r">Supply APY</th><th className="r">Borrow APY</th><th className="r">Supplied</th><th className="r">Borrowed</th><th className="r">Utilization</th><th className="r">LLTV</th></tr></thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={i}>
-                  <td>{r.pair}</td><td className="r mono">{pct(r.supplyApy)}</td><td className="r mono">{pct(r.borrowApy)}</td>
+                  <td><Pair c={r.collateral} d={r.loan} /></td><td className="r mono">{pct(r.supplyApy)}</td><td className="r mono">{pct(r.borrowApy)}</td>
                   <td className="r mono">{usd(r.supplyUsd)}</td><td className="r mono">{usd(r.borrowUsd)}</td>
                   <td className="r mono">{pct(r.utilization)}</td><td className="r mono">{pct(r.lltv)}</td>
                 </tr>
