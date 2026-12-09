@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { shortAddr, useApp } from '@/lib/app-state';
-import { STATUS_MAINNET, STATUS_TESTNET, explorerAddress } from '@/lib/chain';
+import { explorerAddress } from '@/lib/chain';
 import { fmtAmt } from '@/lib/risk';
 import { BrandMark, NetworkStatus, NetworkSwitch, ThemeToggle } from './landing-parts';
 import { Drawer, Notice } from './ui';
@@ -139,7 +139,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="topbar-actions">
             <span className="desktop-only"><NetworkSwitch /></span>
             <span className="desktop-only"><SourcePill /></span>
-            <span className="desktop-only technical-label" data-testid="network-status">{net.readOnly ? STATUS_MAINNET : STATUS_TESTNET}</span>
             <ThemeToggle />
             <WalletMenu />
           </div>
@@ -147,7 +146,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {net.readOnly && (
           <div className="page-container" style={{ paddingBottom: 0 }} data-testid="readonly-banner">
             <Notice tone="warning" title="Arc Mainnet is read-only in Hedgora">
-              {STATUS_MAINNET}. Every write action is disabled on this network. Switch to Arc Testnet to try the protection flow.
+              Every write action is disabled on this network. Switch to Arc Testnet to try the protection flow.
             </Notice>
           </div>
         )}
