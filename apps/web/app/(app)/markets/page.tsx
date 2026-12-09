@@ -2,15 +2,14 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '@/components/app-shell';
-import { Drawer, Kv, Notice, Pair } from '@/components/ui';
+import { Drawer, Kv, Notice, Pair, TokenIcon } from '@/components/ui';
+import type { AaveV4Reserve, AaveV4Snapshot } from '@/lib/aave-v4';
 import { ICards, IRows, ISearch } from '@/components/icons';
 
 type Compat = 'planned' | 'unsupported';
 interface Market { id: string; protocol: string; collateral: { symbol: string; color: string }; borrow: { symbol: string; color: string }; network: string; lt: string; compat: Compat; oracle: string; note: string }
 
 const MARKETS: Market[] = [
-  { id: 'aave-v4', protocol: 'Aave V4', collateral: { symbol: 'TBD', color: '#64748b' }, borrow: { symbol: 'USDC', color: '#2775ca' }, network: 'Arc Mainnet', lt: '—', compat: 'planned', oracle: 'Protocol oracle, to verify', note: 'Hub/Spoke position model, debt shares, oracle and repay semantics must be verified first. V3 ABIs will not be used to imitate V4.' },
-  { id: 'morpho', protocol: 'Morpho', collateral: { symbol: 'TBD', color: '#64748b' }, borrow: { symbol: 'USDC', color: '#2775ca' }, network: 'Arc Mainnet', lt: '—', compat: 'planned', oracle: 'Market-specific', note: 'Separate risk model and adapter tests required.' },
   { id: 'rwa', protocol: 'RWA collateral', collateral: { symbol: 'BUIDL', color: '#0f172a' }, borrow: { symbol: 'USDC', color: '#2775ca' }, network: 'Unverified', lt: '—', compat: 'unsupported', oracle: 'NAV-based, unverified', note: 'Not assumed to be eligible collateral. Needs eligibility, transfer restrictions, NAV and liquidity review.' },
 ];
 const COMPAT: Record<Compat, { label: string; cls: string }> = {
@@ -54,7 +53,7 @@ function MorphoArcSection() {
     <section className="stack" style={{ marginTop: 24 }} aria-labelledby="morpho-arc-title">
       <div className="between">
         <h2 id="morpho-arc-title" style={{ fontSize: 18 }}>Morpho · Arc Mainnet</h2>
-        <span className="tiny muted">Read-only · Morpho API · not verified on-chain · not protected by Hedgora</span>
+        <span className="tiny muted">Read-only · Morpho API · not protected by Hedgora</span>
       </div>
       {err ? <p className="muted small">Could not load Morpho markets: {err}</p>
         : !rows ? <p className="muted small">Loading Morpho markets…</p>
@@ -73,6 +72,61 @@ function MorphoArcSection() {
             </table>
           </div>
         )}
+      <p className="muted tiny">
+        The cirBTC / USDC market (86% LLTV) was checked on-chain: parameters, live oracle and its BTC/USD feed.
+        Hedgora&apos;s Morpho adapter passes fork tests against it, but it is not deployed on Arc Mainnet.
+      </p>
+    </section>
+  );
+}
+
+/** Aave V4 Main Spoke on Ethereum mainnet, read on-chain by /api/aave-v4. Read-only: Hedgora does not run on Ethereum. */
+function AaveV4MainnetSection() {
+  const [snap, setSnap] = useState<AaveV4Snapshot | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch('/api/aave-v4', { signal: ctrl.signal })
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || 'read failed'); return j as AaveV4Snapshot; })
+      .then(setSnap)
+      .catch((e) => { if (e.name !== 'AbortError') setErr(e.message || 'Could not read Aave V4.'); });
+    return () => ctrl.abort();
+  }, []);
+  const sorted = useMemo(() => snap && [...snap.reserves].sort((a, b) => (b.supplyUsd ?? 0) - (a.supplyUsd ?? 0)), [snap]);
+  const cf = (r: AaveV4Reserve) => (r.collateralFactor == null ? '—' : r.collateralFactor === 0 ? 'Borrow only' : `${r.collateralFactor.toFixed(2)}%`);
+
+  return (
+    <section className="stack" style={{ marginTop: 24 }} aria-labelledby="aave-v4-title">
+      <div className="between">
+        <h2 id="aave-v4-title" style={{ fontSize: 18 }}>Aave V4 · Ethereum Mainnet</h2>
+        <span className="tiny muted">Read-only · on-chain · Main Spoke · not protected by Hedgora</span>
+      </div>
+      {err ? <p className="muted small">Could not read Aave V4 on Ethereum: {err}</p>
+        : !sorted ? <p className="muted small">Reading Aave V4 reserves on Ethereum…</p>
+        : (
+          <div className="data-table-wrapper">
+            <table className="data-table">
+              <thead><tr><th>Asset</th><th className="r">Borrow APR</th><th className="r">Supplied</th><th className="r">Borrowed</th><th className="r">Utilization</th><th className="r">Collateral</th><th className="r">Liq. bonus</th></tr></thead>
+              <tbody>{sorted.map((r) => (
+                <tr key={r.id}>
+                  <td><span className="pair"><span className="pair-icons"><TokenIcon symbol={r.symbol} color="#64748b" /></span><span style={{ fontWeight: 500 }}>{r.symbol}</span></span></td>
+                  <td className="r mono">{pct(r.borrowApr)}</td>
+                  <td className="r mono">{usd(r.supplyUsd)}</td>
+                  <td className="r mono">{usd(r.borrowUsd)}</td>
+                  <td className="r mono">{r.utilization == null ? '—' : `${r.utilization.toFixed(2)}%`}</td>
+                  <td className="r">{cf(r)}</td>
+                  <td className="r mono">{r.liquidationBonus == null ? '—' : `${(r.liquidationBonus - 100).toFixed(2)}%`}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      <p className="muted tiny">
+        Market totals on the Ethereum hub, across every spoke: supplied = liquidity + owed, utilization = owed ÷ supplied.
+        Borrow APR is the hub&apos;s drawn rate. Supply APY is not shown.
+        Hedgora: the AaveV4Adapter is written and passes its fork tests against this Spoke, but Aave V4 has no Spoke on Arc, so Hedgora cannot protect these positions yet.
+        {snap && <> Block {Number(snap.block).toLocaleString('en-US')}.</>}
+      </p>
     </section>
   );
 }
@@ -89,7 +143,7 @@ export default function MarketsPage() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Markets" sub="Lending markets and their compatibility with Hedgora. Morpho's Arc Mainnet markets are listed below, read from the Morpho API." />
+      <PageHeader title="Markets" sub="Lending markets and their compatibility with Hedgora. Below: Aave V4 reserves on Ethereum Mainnet, read on-chain, and Morpho's Arc Mainnet markets, read from the Morpho API." />
       <div className="card stack">
         <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
           <div className="row-wrap">
@@ -134,6 +188,7 @@ export default function MarketsPage() {
           </div>
         )}
       </div>
+      <AaveV4MainnetSection />
       <MorphoArcSection />
       <Drawer open={!!sel} onClose={() => setSel(null)} title={sel ? `${sel.collateral.symbol} / ${sel.borrow.symbol}` : ''} sub={sel?.protocol}
         footer={<button className="btn btn-primary" disabled aria-describedby="mk-why">View market</button>}>
