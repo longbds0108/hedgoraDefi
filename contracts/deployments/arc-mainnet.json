@@ -1,0 +1,92 @@
+{
+  "network": "arc-mainnet",
+  "chainId": 5042,
+  "deployer": "0x4682F12D04C44cD8FBb83C21142e1255626E58D1",
+  "owner": "0x4682F12D04C44cD8FBb83C21142e1255626E58D1",
+  "note": "Owner is the deployer key (no multisig, no admin handover). Not audited. Contracts are immutable.",
+  "contracts": {
+    "ReserveVault": "0x91cc26085cb1a0a9a0B0dc8694426dB582Da7bBa",
+    "ProtectionManager": "0x2E44FC2C0ef6817c24Df7bB62d6CfbcD3f80c40f",
+    "RepayExecutor": "0x0b9d49b04AF6aEeb375053A214883467c78E32d4",
+    "MorphoBlueAdapter": "0x981EB9ea7662d07dDC190b5709CF23BDA76F2498"
+  },
+  "config": {
+    "vaultTokens": [
+      "0x3600000000000000000000000000000000000000"
+    ],
+    "maxOracleAge": 3600,
+    "morphoMarket": {
+      "id": "0xc2db905f174e5defcce01d321b09f15f78856a36a21b90cc7e1abbc29225815d",
+      "loan": "USDC",
+      "collateral": "cirBTC",
+      "lltv": "0.86"
+    },
+    "priceSource": "0x7777547914e03BCbB04Ae034942765a0dbb26aE3",
+    "morpho": "0x34CD04070dD72b14E241112F6d83812Df5Af7fCD"
+  },
+  "transactions": [
+    {
+      "type": "CREATE",
+      "contract": "ReserveVault",
+      "address": "0x91cc26085cb1a0a9a0b0dc8694426db582da7bba",
+      "function": null,
+      "hash": "0x72024feda5647ac4ffdc2706134279dc0da0aaf54a35c5e4a7ea5896fb49b7af",
+      "block": 35394445,
+      "status": "success"
+    },
+    {
+      "type": "CREATE",
+      "contract": "ProtectionManager",
+      "address": "0x2e44fc2c0ef6817c24df7bb62d6cfbcd3f80c40f",
+      "function": null,
+      "hash": "0xe445ed80503b3989b049daa21c8541ff339c56ebaf7e07047b88d308bc657c48",
+      "block": 35394445,
+      "status": "success"
+    },
+    {
+      "type": "CREATE",
+      "contract": "RepayExecutor",
+      "address": "0x0b9d49b04af6aeeb375053a214883467c78e32d4",
+      "function": null,
+      "hash": "0xfd5736e3efa5ba3038c8b5e16dc054c8a266b9d484daa73be9d4d0629cd87050",
+      "block": 35394445,
+      "status": "success"
+    },
+    {
+      "type": "CALL",
+      "contract": "ProtectionManager",
+      "address": "0x2e44fc2c0ef6817c24df7bb62d6cfbcd3f80c40f",
+      "function": "bindExecutor(address)",
+      "hash": "0x7ee0cce134fb49c88cc46b1594ae66c69c1e0c27a21d8b949096317d89569a8b",
+      "block": 35394445,
+      "status": "success"
+    },
+    {
+      "type": "CALL",
+      "contract": "ReserveVault",
+      "address": "0x91cc26085cb1a0a9a0b0dc8694426db582da7bba",
+      "function": "bind(address,address)",
+      "hash": "0x7219f604b09d3029fd6501422d9129befc6b2459fd6ddb846413cd6748bfd8ba",
+      "block": 35394445,
+      "status": "success"
+    },
+    {
+      "type": "CREATE",
+      "contract": "MorphoBlueAdapter",
+      "address": "0x981eb9ea7662d07ddc190b5709cf23bda76f2498",
+      "function": null,
+      "hash": "0xc56ae187c063a14639d7df5148b8c0dedd4e84bf3cc66be032906e8f54afbefe",
+      "block": 35394445,
+      "status": "success"
+    },
+    {
+      "type": "CALL",
+      "contract": "ProtectionManager",
+      "address": "0x2e44fc2c0ef6817c24df7bb62d6cfbcd3f80c40f",
+      "function": "setAdapter(address,bool)",
+      "hash": "0x54ffa19906cccb1a6a635d1c068bdd470f8be7e6fd3716f9c2d35b0146a6ded4",
+      "block": 35394445,
+      "status": "success"
+    }
+  ]
+}
