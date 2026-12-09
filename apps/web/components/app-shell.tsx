@@ -72,7 +72,7 @@ function WalletMenu() {
         <button className="btn btn-danger-outline btn-sm" onClick={switchNetwork} style={{ marginRight: 8 }}>Wrong network · Switch</button>
       )}
       <button className="wallet-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span className="avatar" aria-hidden /><span className="wallet-address">{shortAddr(address)}</span><IChevronDown size={14} />
+        <img className="avatar" src="/brand/hedgora-mark.png" alt="" aria-hidden width={18} height={18} /><span className="wallet-address">{shortAddr(address)}</span><IChevronDown size={14} />
       </button>
       {open && (
         <div className="menu" role="menu">

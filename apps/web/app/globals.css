@@ -489,7 +489,8 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 
 .wallet-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 12px 6px 8px; border-radius: var(--r-xs); border: 1px solid var(--border-strong); font: 400 12px var(--font-data); }
 .wallet-btn:hover { border-color: var(--accent); }
-.avatar { width: 18px; height: 18px; border-radius: 1px; background: linear-gradient(135deg, var(--accent), var(--deep)); }
+.avatar { width: 18px; height: 18px; flex-shrink: 0; object-fit: contain; }
+.brand-mark-img { width: 16px; height: 16px; flex-shrink: 0; object-fit: contain; }
 .menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; min-width: 300px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm); box-shadow: var(--shadow); padding: 8px; animation: fade-in 160ms; }
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 8px 10px; border-radius: var(--r-xs); font-size: 13.5px; color: var(--secondary); text-align: left; }
 .menu-item:hover { background: var(--primary-soft); color: var(--foreground); }

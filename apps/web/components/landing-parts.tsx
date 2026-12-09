@@ -20,7 +20,7 @@ export function ThemeToggle() {
 export function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
     <span className="brand-mark">
-      <span className="brand-glyph" aria-hidden />
+      <img className="brand-mark-img" src="/brand/hedgora-mark.png" alt="" aria-hidden width={16} height={16} />
       {!compact && <span className="brand-text">ARC <span className="slash">//</span> HEDGORA</span>}
     </span>
   );

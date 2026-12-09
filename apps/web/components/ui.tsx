@@ -9,7 +9,7 @@ import type { IntegrationStatus } from '@/lib/chain';
 
 const GLYPH: Record<string, string> = { cirBTC: '₿', WETH: 'Ξ', USDC: '$', EURC: '€', TBD: '?', BUIDL: 'B' };
 /** Token artwork from CoinGecko, self-hosted under /public/tokens. */
-export const TOKEN_IMG: Record<string, string> = { cirBTC: '/tokens/btc.png', BTC: '/tokens/btc.png', WETH: '/tokens/eth.png', ETH: '/tokens/eth.png', USDC: '/tokens/usdc.png', EURC: '/tokens/eurc.png', WBTC: '/tokens/wbtc.png', USDT: '/tokens/usdt.png', LINK: '/tokens/link.png', AAVE: '/tokens/aave-token.png', wstETH: '/tokens/wsteth.png', cbBTC: '/tokens/cbbtc.webp', weETH: '/tokens/weeth.png', GHO: '/tokens/gho.png' };
+export const TOKEN_IMG: Record<string, string> = { cirBTC: '/tokens/btc.png', mcirBTC: '/tokens/btc.png', BTC: '/tokens/btc.png', WETH: '/tokens/eth.png', ETH: '/tokens/eth.png', USDC: '/tokens/usdc.png', EURC: '/tokens/eurc.png', WBTC: '/tokens/wbtc.png', USDT: '/tokens/usdt.png', LINK: '/tokens/link.png', AAVE: '/tokens/aave-token.png', wstETH: '/tokens/wsteth.png', cbBTC: '/tokens/cbbtc.webp', weETH: '/tokens/weeth.png', GHO: '/tokens/gho.png' };
 export function TokenIcon({ symbol, color, size, logo }: { symbol: string; color?: string; size?: number; logo?: string }) {
   const src = TOKEN_IMG[symbol] ?? logo;
   const st = size ? { width: size, height: size } : undefined;
