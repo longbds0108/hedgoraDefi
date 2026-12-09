@@ -15,8 +15,8 @@ contract AdminTimelockTest is BaseTest {
 
     event AdapterSet(address indexed adapter, bool allowed);
     event MaxOracleAgeSet(uint256 maxAge);
-    event Paused(address account, uint64 until);
-    event Unpaused(address account);
+    event Paused(address indexed account, uint64 until);
+    event Unpaused(address indexed account);
     event AdminChangeQueued(bytes32 indexed opId, bytes4 indexed action, bytes args, uint256 readyAt);
     event AdminChangeExecuted(bytes32 indexed opId);
     event AdminChangeCancelled(bytes32 indexed opId);

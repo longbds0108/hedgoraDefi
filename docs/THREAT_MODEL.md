@@ -1,0 +1,61 @@
+# Threat model
+
+Scope: `ProtectionManager`, `ReserveVault`, `RepayExecutor` and the lending adapters, as built from this repository
+(contract v3). It also covers the keeper and the web app as far as they can affect funds. Admin powers are detailed in
+[ADMIN_AND_TRUST.md](ADMIN_AND_TRUST.md); static analysis and coverage are in
+[STATIC_ANALYSIS.md](STATIC_ANALYSIS.md). The contracts are unaudited.
+
+## Assets
+
+1. **Reserves** in `ReserveVault`: each owner's free balance and per-policy allocations (USDC, EURC).
+2. **Loan positions** on the lending market: Hedgora never holds the collateral, but a wrong repayment or a missed one
+   changes the owner's liquidation risk.
+3. **Policy terms**: trigger, target, caps, cooldown, expiry, tip, keeperOnly.
+
+## Actors
+
+| Actor | Trusted for | Not trusted for |
+|---|---|---|
+| Policy owner | their own policies and reserve | anything of other owners |
+| Executor (anyone) | nothing; it only chooses when to call | amount, recipient, limits |
+| Hedgora keeper | liveness only (one of many possible executors) | anything else |
+| Admin (ProtectionManager owner) | adapter allowlist and oracle window (24 h timelock), keeper allowlist, a pause of new exposure (7 days at most) | reserves: the vault has no admin path |
+| Adapter (allowlisted) | reporting the position and repaying it | the rest of the reserve (bounded by the policy's caps) |
+| Oracle / price feed | the price inside the freshness window | prices older than `maxOracleAge` |
+| Mock feed owner (testnet only) | moving the mock price for tests | not a production role |
+
+## Threats and mitigations
+
+| # | Threat | Mitigation | Evidence |
+|---|---|---|---|
+| T1 | Executor picks a harmful amount or recipient | The amount is computed on chain from the position and the caps. Funds go only to the bound `RepayExecutor` and then the market. The tip is capped and goes to `msg.sender`. | `test/Permissionless.t.sol`, `test/Boundaries.t.sol` |
+| T2 | Repayment claimed but not applied (lying adapter or market) | `RepayExecutor` requires the tokens taken to equal `amount`, and the debt to fall by `amount` less at most 2 units. The manager then requires the HF to rise. The tip is paid only after both checks pass. | `testFuzz_NoTipWithoutAVerifiedRepayment` in `TipEconomics.t.sol` (4 lying modes), `test_Executor_Refuses*` in `Branches.t.sol` |
+| T3 | Reentrancy through adapter, token or refund | `nonReentrant` on all manager entry points, the vault and the executor. Effects happen before interactions in `_execute`. The vault accepts calls from the manager only. | `test_Reentrancy_AdapterCallingBackIsRefused`, `test_Reentrancy_TokenCallingBackIsRefused` in `Permissionless.t.sol` |
+| T4 | Front-running an owner's policy edit | `executeProtection(id, expectedVersion)` reverts `VersionChanged` if the policy was updated after the caller's quote. The keeper reads quote and version in one block. | `test/ExpectedVersion.t.sol`, keeper e2e 17/17b |
+| T5 | Two executors race in one block | Cooldown and the daily limit are rechecked on chain; the second call reverts and nothing moves. | `test_TwoExecutorsSameBlock_SecondRevertsOnCooldown` (also with a Stork update), keeper e2e 5 |
+| T6 | Stale or manipulated price | Execution skips if the price is older than `maxOracleAge` (at most 1 day, changed only through the timelock). Morpho: freshness is the oldest of the oracle's own feeds. Signed Stork updates are verified by the Stork contract. | `test/MorphoBlueAdapter.t.sol`, `test/StorkPrice.t.sol`, `test/fork/*` |
+| T7 | Admin drains or freezes funds | The vault has no admin. Adapter and oracle-window changes wait 24 h. A pause blocks only new exposure and ends after 7 days. Withdraw, revoke, decrease and execute are never paused. | `test/AdminTimelock.t.sol` (`testFuzz_FreeBalanceAlwaysWithdrawable`) |
+| T8 | Admin enables a malicious adapter | 24 h notice (`AdminChangeQueued`). A policy uses only the adapter its owner chose. Damage is bounded by that policy's allocation, per-execution cap, daily cap and cooldown. | `ADMIN_AND_TRUST.md` "Residual risk" |
+| T9 | Tip too small to attract executors | A policy that offers a tip pays at least `MIN_TIP` = 0.01, about 1.38× the measured execution gas. `amount + tip ≤ budget` always holds. | `test/TipEconomics.t.sol`, `apps/web/tests/tip.test.ts` |
+| T10 | Deposit credited for more than arrived (fee-on-transfer token) | The vault credits only what actually arrived (fee-on-transfer safe). | `test_FeeOnTransferCreditsOnlyWhatArrived` in `ReserveVault.t.sol` |
+| T11 | Keeper key compromise | The keeper holds gas money only. It cannot choose amounts or recipients, and does not own the testnet feeds from v3 on (separate feed-owner wallet). | `keeper/keeper.mjs`, deployment plan in `HANDOFF.md` |
+| T12 | Keeper down | Execution is permissionless. The tip pays any third party. A policy can opt into keeperOnly, at the cost of this fallback. | `bench/independent-executor.mjs`, `Permissionless.t.sol` |
+| T13 | Web app shows wrong state or signs something unexpected | Every write is simulated first and re-checks chain and account before signing. Data is re-read at the receipt block. No demo data. | `apps/web` tests, Playwright checks in `HANDOFF.md` |
+
+## Residual risks
+
+- **Unaudited code.**
+- **A malicious or broken adapter** can take up to one policy's caps per cooldown (T8). There is no per-policy kill
+  switch; owners exit with `pausePolicy` / `revokePolicy`.
+- **Single-key admin on testnet** (by decision). A mainnet deployment should hand ownership to a Safe
+  (`contracts/script/safe-handover.mjs`).
+- **Testnet mocks.** Markets and feeds on Arc Testnet are Hedgora's own mocks. They show the flow, not real market risk.
+- **Aave V4 freshness feeds** are chosen at registration, not read from the Spoke. This is a trust assumption on the
+  registrar ([SOURCES.md](SOURCES.md)).
+- **Oracle liveness.** If every price goes stale, nothing executes (by design). The position then has only the
+  lending market's own protection.
+
+## Out of scope
+
+Lending-market risk (bad debt, governance, the market's own oracle), stablecoin depeg and issuer risk, and the
+security of user wallets.

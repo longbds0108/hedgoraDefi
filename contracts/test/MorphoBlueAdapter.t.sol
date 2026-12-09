@@ -8,7 +8,16 @@ import {IPriceUpdatable} from "../src/interfaces/IPriceUpdatable.sol";
 import {AggregatorV3Interface} from "../src/interfaces/AggregatorV3Interface.sol";
 import {MorphoBlueAdapter} from "../src/adapters/MorphoBlueAdapter.sol";
 import {IMorphoBlue, MarketParams} from "../src/adapters/external/IMorphoBlue.sol";
-import {MorphoBlueMock, FixedRateIrm, SettableMorphoOracle, PriceOnlyMorphoOracle} from "./helpers/MorphoBlueMock.sol";
+import {
+    MorphoBlueMock,
+    FixedRateIrm,
+    SettableMorphoOracle,
+    PriceOnlyMorphoOracle,
+    PartialFeedsMorphoOracle,
+    RefundingUpdater,
+    NoReceiveCaller,
+    MorphoBlueAdapterLike
+} from "./helpers/MorphoBlueMock.sol";
 import {MockPriceFeed} from "../src/mocks/MockPriceFeed.sol";
 import {AdminOps} from "./helpers/AdminOps.sol";
 
@@ -222,5 +231,41 @@ contract MorphoBlueAdapterTest is BaseTest {
         bytes32 id = morpho.createMarket(MarketParams(address(usdc), address(mbtc), address(o), address(irm), 0.8e18));
         vm.expectRevert(abi.encodeWithSelector(MorphoBlueAdapter.OracleFeedsUnknown.selector, address(o)));
         new MorphoBlueAdapter(IMorphoBlue(address(morpho)), id, AggregatorV3Interface(address(feedUsd)), IPriceUpdatable(address(0)));
+    }
+
+    /// An oracle that answers some feed getters but not all is refused, whichever getter is missing.
+    function test_Rejects_OracleMissingAnyOneGetter() public {
+        for (uint8 k = 1; k < 4; ++k) {
+            PartialFeedsMorphoOracle o = new PartialFeedsMorphoOracle(k, address(feedUsd));
+            bytes32 id = morpho.createMarket(MarketParams(address(usdc), address(mbtc), address(o), address(irm), 0.8e18));
+            vm.expectRevert(abi.encodeWithSelector(MorphoBlueAdapter.OracleFeedsUnknown.selector, address(o)));
+            new MorphoBlueAdapter(IMorphoBlue(address(morpho)), id, AggregatorV3Interface(address(feedUsd)), IPriceUpdatable(address(0)));
+        }
+        // all four getters: accepted
+        PartialFeedsMorphoOracle ok4 = new PartialFeedsMorphoOracle(4, address(feedUsd));
+        bytes32 id4 = morpho.createMarket(MarketParams(address(usdc), address(mbtc), address(ok4), address(irm), 0.8e18));
+        new MorphoBlueAdapter(IMorphoBlue(address(morpho)), id4, AggregatorV3Interface(address(feedUsd)), IPriceUpdatable(address(0)));
+    }
+
+    function test_PositionIdAboveAnAddressIsRefused() public {
+        vm.expectRevert(MorphoBlueAdapter.BadPositionId.selector);
+        adapter.positionState(bytes32(uint256(1) << 160));
+    }
+
+    /// The unused update fee goes back to the caller; a caller that cannot take it back makes the update revert.
+    function test_UpdateFeeRefund() public {
+        RefundingUpdater up = new RefundingUpdater();
+        MorphoBlueAdapter a =
+            new MorphoBlueAdapter(IMorphoBlue(address(morpho)), mid, AggregatorV3Interface(address(feedUsd)), IPriceUpdatable(address(up)));
+        address payer = makeAddr("payer");
+        vm.deal(payer, 1 ether);
+        vm.prank(payer);
+        a.updatePrice{value: 0.1 ether}("u");
+        assertEq(payer.balance, 1 ether, "whole fee refunded");
+
+        NoReceiveCaller c = new NoReceiveCaller();
+        vm.deal(address(this), 1 ether);
+        vm.expectRevert(MorphoBlueAdapter.RefundFailed.selector);
+        c.call{value: 0.1 ether}(MorphoBlueAdapterLike(address(a)));
     }
 }

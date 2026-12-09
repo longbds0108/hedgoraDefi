@@ -24,9 +24,11 @@ FIX 1 → 2 → 4 → 5 → 6 → 7 → UX-1 (phần contract, nằm trong bản
 | FIX 4: timelock 24 h cho adapter + maxOracleAge, pause chỉ chặn exposure mới và tự hết sau 7 ngày, `docs/ADMIN_AND_TRUST.md`, `contracts/script/safe-handover.mjs` | xong, đã push | `588ed8c` |
 | FIX 5: `MIN_TIP` 0.01 làm sàn tip, form web mặc định 0.1 % / cap 1.00 | xong, đã push (proof receipt còn nợ, làm ở FIX 3) | `5eeccf4` |
 | FIX 6: `executeProtection(id, expectedVersion)`, keeper + bench nhận v2/v3 | xong, đã push (nút UI chuyển ở FIX 8) | `c392eaf` |
-| FIX 7: Slither, coverage, CI fork-test, THREAT_MODEL | **chưa làm, làm tiếp từ đây** | |
-| UX-1: createPolicyWithDeposit, topUpPolicy, depositAndAllocate, previewPolicy | chưa làm | |
+| FIX 7: Slither, coverage, CI fork-test, THREAT_MODEL | xong, commit local (chưa push) | xem `git log` |
+| UX-1: createPolicyWithDeposit, topUpPolicy, depositAndAllocate, previewPolicy | **chưa làm, làm tiếp từ đây** (`test/helpers/FeeToken.sol` đã có sẵn cho test fee-on-transfer) | |
 | FIX 8, FIX 3, UX-2..7 | chưa làm | |
+
+Kết quả QA lúc FIX 7: forge 187 pass / 0 fail / 4 skip, coverage PM 100 % line / 98.53 % branch, RepayExecutor và ReserveVault 100 / 100, Slither 0.11.6 không còn Medium trở lên (`docs/STATIC_ANALYSIS.md`), keeper e2e 25/25.
 
 Kết quả QA lúc `c392eaf`: forge 178 pass / 0 fail / 4 skip (skip = fork test), fork 12/12 (`FORK_TESTS=true`), keeper e2e đạt hết (gồm kịch bản 17/17b của FIX 6), bench test đạt, web 53/53, typecheck sạch.
 

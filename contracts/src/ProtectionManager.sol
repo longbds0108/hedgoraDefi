@@ -135,8 +135,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     event KeeperSet(address indexed keeper, bool allowed);
     event AdapterSet(address indexed adapter, bool allowed);
     event MaxOracleAgeSet(uint256 maxAge);
-    event Paused(address account, uint64 until);
-    event Unpaused(address account);
+    event Paused(address indexed account, uint64 until);
+    event Unpaused(address indexed account);
     /// @param action executeSetAdapter or executeSetMaxOracleAge selector; args = abi.encode of its arguments
     event AdminChangeQueued(bytes32 indexed opId, bytes4 indexed action, bytes args, uint256 readyAt);
     event AdminChangeExecuted(bytes32 indexed opId);
@@ -258,6 +258,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
 
     function _consume(bytes32 opId) internal {
         uint256 at = readyAt[opId];
+        // slither-disable-next-line incorrect-equality (0 is the "not queued" sentinel; set only by _queue)
         if (at == 0) revert NotQueued(opId);
         if (block.timestamp < at) revert TooEarly(opId, at);
         if (block.timestamp > at + ADMIN_GRACE) revert ChangeExpired(opId);
@@ -472,6 +473,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
 
     function remainingDaily(uint256 id) public view returns (uint256) {
         Policy storage pol = _policies[id];
+        // slither-disable-next-line incorrect-equality (UTC day index: equality is the intended same-day test)
         uint256 spent = pol.spentDay == uint64(block.timestamp / 1 days) ? pol.spentToday : 0;
         return pol.params.dailyLimit > spent ? pol.params.dailyLimit - spent : 0;
     }
@@ -513,7 +515,9 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
             tip = _tipOf(p, amount);
         }
         q.amount = amount;
+        // slither-disable-next-line incorrect-equality (amount is computed here, not caller-supplied)
         q.tip = amount == 0 ? 0 : tip;
+        // slither-disable-next-line incorrect-equality (amount is computed here, not caller-supplied)
         if (amount == 0) q.skip = Skip.NothingToRepay;
     }
 
@@ -531,6 +535,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     }
 
     function _hf(ILendingAdapter.PositionState memory s) internal pure returns (uint256) {
+        // slither-disable-next-line incorrect-equality (no debt means no health factor to compute)
         if (s.debt == 0) return type(uint256).max;
         return (s.collateralValue * s.lt) / s.debt;
     }

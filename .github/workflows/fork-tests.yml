@@ -1,0 +1,48 @@
+name: Fork tests
+
+# Manual only: forks Arc Mainnet and Ethereum mainnet through the RPC URLs stored as repository secrets.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fork:
+    name: Fork tests (Arc Mainnet, Ethereum mainnet, Arc Testnet)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check the RPC secrets before anything else
+        env:
+          ARC_MAINNET_RPC_URL: ${{ secrets.ARC_MAINNET_RPC_URL }}
+          ETH_RPC_URL: ${{ secrets.ETH_RPC_URL }}
+        run: |
+          missing=""
+          [ -z "$ARC_MAINNET_RPC_URL" ] && missing="$missing ARC_MAINNET_RPC_URL"
+          [ -z "$ETH_RPC_URL" ] && missing="$missing ETH_RPC_URL"
+          if [ -n "$missing" ]; then
+            echo "::error title=Missing repository secret::Fork tests need these secrets:$missing. Add them in Settings > Secrets and variables > Actions, then run this workflow again. Nothing was tested."
+            exit 1
+          fi
+          echo "Both RPC secrets are set."
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: contracts/package-lock.json
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - name: Install contract libraries
+        working-directory: contracts
+        run: npm ci
+      - name: Fork tests
+        working-directory: contracts
+        env:
+          FORK_TESTS: "true"
+          ARC_MAINNET_RPC_URL: ${{ secrets.ARC_MAINNET_RPC_URL }}
+          MAINNET_RPC_URL: ${{ secrets.ETH_RPC_URL }}
+          ARC_TESTNET_RPC_URL: https://rpc.testnet.arc.io
+        run: forge test --match-path "test/fork/*" -vv

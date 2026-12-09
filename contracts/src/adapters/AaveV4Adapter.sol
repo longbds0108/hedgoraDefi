@@ -62,7 +62,7 @@ contract AaveV4Adapter is ILendingAdapter {
         address user = _user(positionId);
         uint256 debt = spoke.getUserTotalDebt(reserveId, user);
         IAaveV4Spoke.UserAccountData memory a = spoke.getUserAccountData(user);
-        uint256 cv;
+        uint256 cv = 0; // no debt or no collateral factor: no collateral value to report
         if (debt != 0 && a.avgCollateralFactor != 0 && a.healthFactor != type(uint256).max) {
             cv = Math.mulDiv(a.healthFactor, debt, a.avgCollateralFactor);
         }
@@ -81,6 +81,7 @@ contract AaveV4Adapter is ILendingAdapter {
         IERC20 token = IERC20(debtToken);
         token.safeTransferFrom(msg.sender, address(this), amount);
         token.forceApprove(address(spoke), amount);
+        // slither-disable-next-line unused-return (RepayExecutor verifies the debt drop independently)
         spoke.repay(reserveId, amount, user);
         token.forceApprove(address(spoke), 0);
         // The Spoke may take less than `amount` if it exceeded the debt; return the rest to the caller, whose own
@@ -92,6 +93,7 @@ contract AaveV4Adapter is ILendingAdapter {
     function _oldestPrice() internal view returns (uint256 oldest) {
         oldest = type(uint256).max;
         for (uint256 i; i < _sources.length; ++i) {
+            // slither-disable-next-line unused-return (only updatedAt is used: these feeds are read for freshness)
             (,,, uint256 updatedAt,) = _sources[i].latestRoundData();
             if (updatedAt < oldest) oldest = updatedAt;
         }

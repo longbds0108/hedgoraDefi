@@ -94,7 +94,7 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
     /// @notice The non-zero feeds whose answers make the oracle's price; freshness is the oldest of them.
     function oracleFeeds() external view returns (address[] memory feeds) {
         address[4] memory f = [feed0, feed1, feed2, feed3];
-        uint256 n;
+        uint256 n = 0;
         for (uint256 i; i < 4; ++i) {
             if (f[i] != address(0)) ++n;
         }
@@ -115,6 +115,7 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
 
     function positionState(bytes32 positionId) external view returns (PositionState memory s) {
         address user = _user(positionId);
+        // slither-disable-next-line unused-return (supply shares are not part of a borrower position)
         (, uint128 borrowShares, uint128 collateral) = morpho.position(marketId, user);
         (uint256 totalBorrowAssets, uint256 totalBorrowShares) = _expectedBorrowTotals();
         uint256 updatedAt = _oldestFeedUpdate();
@@ -133,6 +134,7 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
         IERC20 token = IERC20(loanToken);
         token.safeTransferFrom(msg.sender, address(this), amount);
         token.forceApprove(address(morpho), amount);
+        // slither-disable-next-line unused-return (RepayExecutor verifies the debt drop independently)
         morpho.repay(marketParams(), amount, 0, user, "");
         token.forceApprove(address(morpho), 0);
     }
@@ -169,6 +171,7 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
         address[4] memory f = [feed0, feed1, feed2, feed3];
         for (uint256 i; i < 4; ++i) {
             if (f[i] == address(0)) continue;
+            // slither-disable-next-line unused-return (only updatedAt is used: the oracle prices, these feeds give freshness)
             (,,, uint256 updatedAt,) = AggregatorV3Interface(f[i]).latestRoundData();
             if (updatedAt < oldest) oldest = updatedAt;
         }

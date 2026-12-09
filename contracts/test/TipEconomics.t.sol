@@ -10,7 +10,8 @@ import {ILendingAdapter} from "../src/interfaces/ILendingAdapter.sol";
 
 /// Adapter that takes the repayment but misreports what happened, to show the tip is never paid for an unverified
 /// repayment. mode 0: debt unchanged; mode 1: debt falls by half the amount; mode 2: debt falls by the full amount but
-/// the collateral value collapses, so the health factor does not improve.
+/// the collateral value collapses, so the health factor does not improve; mode 3: debt falls by the full amount but
+/// half the tokens are pushed back into the executor during the call (Slither reentrancy-balance scenario).
 contract LyingAdapter is ILendingAdapter {
     PositionState internal s;
     uint8 public mode;
@@ -30,6 +31,10 @@ contract LyingAdapter is ILendingAdapter {
         if (mode == 2) {
             s.debt -= amount;
             s.collateralValue = s.collateralValue / 4;
+        }
+        if (mode == 3) {
+            s.debt -= amount;
+            IERC20(s.debtToken).transfer(msg.sender, amount / 2);
         }
     }
 }
@@ -187,7 +192,7 @@ contract TipEconomicsTest is BaseTest {
     /// The tip is paid only after RepayExecutor and the HF check accept the repayment. A misreporting adapter makes
     /// the whole call revert: the caller gets nothing and the allocation is untouched.
     function testFuzz_NoTipWithoutAVerifiedRepayment(uint8 mode, uint16 bps, uint256 tipMax, uint256 maxPer) public {
-        mode = uint8(bound(mode, 0, 2));
+        mode = uint8(bound(mode, 0, 3));
         bps = uint16(bound(bps, 1, 50));
         tipMax = bound(tipMax, manager.MIN_TIP(), 50 * USD);
         maxPer = bound(maxPer, 1 * USD, 100 * USD);
@@ -228,6 +233,8 @@ contract TipEconomicsTest is BaseTest {
         uint32 ver = manager.policy(pid).version;
         if (mode == 2) {
             vm.expectPartialRevert(ProtectionManager.HfNotImproved.selector);
+        } else if (mode == 3) {
+            vm.expectRevert(RepayExecutor.FundsLeftOver.selector);
         } else {
             vm.expectPartialRevert(RepayExecutor.RepayNotApplied.selector);
         }

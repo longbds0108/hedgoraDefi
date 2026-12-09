@@ -53,12 +53,12 @@ From the next contract version (testnet v3), adapter changes and the oracle wind
 | Automatic repayment by the keeper on v2 | **Not run** (needs the mock feed owner key to move the price). v1 history only: tx `0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1` | [JUDGE.md](JUDGE.md) |
 | Executor gas cost | Arc Testnet, two real receipts | 290,752 gas × 25 gwei = 0.0072688 USDC (tx `0x56d817e4…2a364`); the v1 keeper execution used 269,785 gas ([JUDGE.md](JUDGE.md)) |
 | Circle CCTP V2 top-up to a reserve | Base Sepolia and Arc Testnet, on chain | burn `0x636c674ca54575db281b7ed9641d62888405a73d6828eb583bfb2882858f4547`, mint `0xd4c9cee867d0cc763a3100fb4ef5aef5caad8b002bf5ff87d31c6e53c44dbde9`. The transfer ran through the script; the browser flow on `/topup` was not run with a wallet |
-| Limits: caps, daily limit, cooldown, expiry, stale price, tip maths | local Foundry | 116 tests passed, 0 failed, 4 skipped (fork tests); with `FORK_TESTS=true` the fork tests run. Last run with `--fuzz-runs 1000` on 2026-12-09 |
-| Stork signature check and adapter | local harness, and read-only fork of Arc Testnet | `test/StorkPrice.t.sol` (14) and `test/fork/ArcStorkFork.t.sol` (3) |
-| Morpho Blue adapter | fork of Arc Mainnet (live Morpho market; USDC is simulated because Arc's USDC precompile cannot run in forge) | `test/fork/MorphoArcMainnetFork.t.sol` (3, opt-in with `FORK_TESTS=true`) |
-| Aave V4 adapter | fork of Ethereum mainnet | `test/fork/AaveV4MainnetFork.t.sol` (2, opt-in) |
-| Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal | local anvil | `keeper/test/e2e.mjs`, 23 checks |
-| App maths match the contract; tip default and gas warning | local Node tests | `apps/web/tests/risk.test.ts` and `tip.test.ts`, 15 tests |
+| Limits: caps, daily limit, cooldown, expiry, stale price, tip maths | local Foundry | 187 tests passed, 0 failed, 4 skipped (fork tests) on the v3 source; with `FORK_TESTS=true` the fork tests run. Run on 2026-12-09 |
+| Stork signature check and adapter | local harness, and read-only fork of Arc Testnet | `test/StorkPrice.t.sol` (16) and `test/fork/ArcStorkFork.t.sol` (3) |
+| Morpho Blue adapter | fork of Arc Mainnet (live Morpho market; USDC is simulated because Arc's USDC precompile cannot run in forge) | `test/fork/MorphoArcMainnetFork.t.sol` (5, opt-in with `FORK_TESTS=true`) |
+| Aave V4 adapter | fork of Ethereum mainnet | `test/fork/AaveV4MainnetFork.t.sol` (3, opt-in) |
+| Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal, expected policy version | local anvil | `keeper/test/e2e.mjs`, 25 checks |
+| App maths match the contract; tip default and gas warning | local Node tests | `apps/web/tests/*.test.ts`, 53 tests |
 | Execution latency p50 and p95 | **not measured yet** | the price-drop benchmark (`bench/`) has not been run on Arc Testnet |
 | Audit | **not done** | none |
 
@@ -88,8 +88,9 @@ With no configuration the app uses the Arc Testnet deployment bundled in `apps/w
 cd contracts
 npm ci               # OpenZeppelin and forge-std via npm
 forge build
-forge test           # 109 passed, 3 skipped (fork tests need FORK_TESTS=true)
-FORK_TESTS=true forge test --match-path 'test/fork/*'   # 6 fork tests (network needed)
+forge test           # 187 passed, 4 skipped (fork tests need FORK_TESTS=true)
+FORK_TESTS=true forge test --match-path 'test/fork/*'   # 12 fork tests (network needed)
+forge coverage --report summary --no-match-coverage '(test|script|mocks)'
 ```
 
 | Contract (v2) | Arc Testnet |
@@ -97,6 +98,17 @@ FORK_TESTS=true forge test --match-path 'test/fork/*'   # 6 fork tests (network 
 | ProtectionManager | `0x856577feD956Add245664498053CAE2E607CAB7D` |
 | ReserveVault | `0x4b3260A73561f4c3DeC8aCF415E87fC3c49b999C` |
 | RepayExecutor | `0x18E337AeA088dc39984596b8fAE5F0AD1c1242B8` |
+
+Coverage of the v3 source (`forge coverage`, 2026-12-09, fork tests excluded):
+
+| Contract | Lines | Branches |
+|---|---|---|
+| ProtectionManager | 100.00 % | 98.53 % |
+| RepayExecutor | 100.00 % | 100.00 % |
+| ReserveVault | 100.00 % | 100.00 % |
+| MorphoBlueAdapter | 100.00 % | 90.48 % |
+
+Static analysis (Slither, every Medium-or-higher finding explained) and the full coverage table are in [docs/STATIC_ANALYSIS.md](docs/STATIC_ANALYSIS.md). Assets, actors, threats and the test behind each mitigation are in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 The v1 contracts (`contracts/deployments/arc-testnet-v1.json`) are deprecated: their owner key was exposed, so the system was redeployed with a fresh deployer. Adapters, markets, feeds and every transaction are in `contracts/deployments/arc-testnet.json` and [docs/TESTNET_EVIDENCE.md](docs/TESTNET_EVIDENCE.md).
 
@@ -106,7 +118,7 @@ The v1 contracts (`contracts/deployments/arc-testnet-v1.json`) are deprecated: t
 cd keeper
 npm ci
 npm run dry          # read-only report
-npm test             # 23 checks on a local anvil chain (needs Foundry)
+npm test             # 25 checks on a local anvil chain (needs Foundry)
 npm run bench:test   # summary generator checks on a fixture
 ```
 
@@ -120,7 +132,7 @@ The keeper subscribes to new Arc blocks over WebSocket and falls back to polling
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `main` and on pull requests: Foundry build and tests (1000 fuzz runs), the keeper anvil e2e, the bench summary test, the web typecheck, unit tests and production build. The CI badge is added only after the first green run on GitHub.
+`.github/workflows/ci.yml` runs on every push to `main` and on pull requests: Foundry build and tests (1000 fuzz runs), the keeper anvil e2e, the bench summary test, the web typecheck, unit tests and production build, and Slither on `contracts/src` (fails on any Medium or higher). `.github/workflows/fork-tests.yml` runs the fork tests on demand (`workflow_dispatch`); it needs the repository secrets `ARC_MAINNET_RPC_URL` and `ETH_RPC_URL` and stops with an explicit error if either is missing. The CI badge is added only after the first green run on GitHub.
 
 ## Known limits
 

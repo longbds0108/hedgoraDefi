@@ -12,6 +12,7 @@ import {MockLendingAdapter} from "../src/mocks/MockLendingAdapter.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {AdminOps} from "./helpers/AdminOps.sol";
+import {Vm} from "forge-std/Vm.sol";
 
 /// @dev Adapter that reports debt but never pulls the repayment: the executor must refuse.
 contract NoPullAdapter is ILendingAdapter {
@@ -382,5 +383,62 @@ contract BranchesTest is BaseTest {
         vm.prank(address(manager));
         vm.expectRevert(abi.encodeWithSelector(RepayExecutor.RepayNotApplied.selector, 1_000, 903, 100));
         executor.repay(bad, bytes32(0), address(usdc), 100);
+    }
+
+    // ------------------------------------------------------------------ views and edge branches (coverage, FIX 7)
+
+    function test_QuoteOfUnknownPolicyIsNotActive() public view {
+        ProtectionManager.Quote memory q = manager.quote(999);
+        assertEq(uint8(q.skip), uint8(ProtectionManager.Skip.NotActive));
+        assertEq(q.hf + q.debt + q.desired + q.amount + q.tip, 0);
+    }
+
+    function test_PoliciesOfListsOwnersPolicies() public {
+        uint256[] memory ids = manager.policiesOf(alice);
+        assertEq(ids.length, 1);
+        assertEq(ids[0], id);
+        assertEq(manager.policiesOf(bob).length, 0);
+    }
+
+    function test_Create_RejectsZeroMaxPerExecution() public {
+        _openPosition(bob, marketUsd, 0.1e8, 1_000 * USD);
+        ProtectionManager.Params memory p = _params(adapterUsd, bob);
+        p.maxPerExecution = 0;
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.InvalidParams.selector, "maxPerExecution"));
+        manager.createPolicy(p, 0);
+    }
+
+    /// Collateral worth almost nothing: the target needs the whole debt repaid. With a budget that covers it the
+    /// debt reaches zero, and the HF after is reported as the maximum (no debt), which counts as an improvement.
+    function test_RepayingTheWholeDebtGivesInfiniteHf() public {
+        _openPosition(bob, marketUsd, 0.1e8, 1_000 * USD);
+        _fundReserve(bob, usdc, 1_000 * USD);
+        ProtectionManager.Params memory p = _params(adapterUsd, bob);
+        p.maxPerExecution = 1_000 * USD;
+        p.dailyLimit = 1_000 * USD;
+        uint256 pid = _create(bob, p, 1_000 * USD);
+        feedUsd.setPrice(1); // 1e-8 USD per cirBTC: collateral value rounds to 0
+        ProtectionManager.Quote memory q = manager.quote(pid);
+        assertEq(q.desired, 1_000 * USD);
+        assertEq(q.amount, 1_000 * USD);
+        vm.recordLogs();
+        assertEq(_execute(pid), 1_000 * USD);
+        assertEq(marketUsd.debtOf(bob), 0);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 sig = keccak256("ProtectionExecuted(uint256,address,address,uint256,uint256,uint256,uint256,uint256,uint256)");
+        bool seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != sig) continue;
+            (, , uint256 hfAfter,,,) = abi.decode(logs[i].data, (uint256, uint256, uint256, uint256, uint256, uint256));
+            assertEq(hfAfter, type(uint256).max);
+            seen = true;
+        }
+        assertTrue(seen);
+    }
+
+    function test_ExecutorRejectsZeroManager() public {
+        vm.expectRevert(RepayExecutor.ZeroManager.selector);
+        new RepayExecutor(address(0));
     }
 }

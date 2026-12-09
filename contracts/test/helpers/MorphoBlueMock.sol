@@ -141,3 +141,56 @@ contract SettableMorphoOracle {
 contract PriceOnlyMorphoOracle {
     uint256 public price = 80_000 * 1e34;
 }
+
+/// Oracle that answers the feed getters only up to index `failFrom` (0 BASE_FEED_1 .. 3 QUOTE_FEED_2), then reverts:
+/// an oracle that exposes some of its feeds but not all.
+contract PartialFeedsMorphoOracle {
+    uint256 public price = 80_000 * 1e34;
+    uint8 internal immutable failFrom;
+    address internal immutable feed;
+
+    constructor(uint8 failFrom_, address feed_) {
+        failFrom = failFrom_;
+        feed = feed_;
+    }
+
+    function _get(uint8 i) internal view returns (address) {
+        require(i < failFrom, "no getter");
+        return i == 0 ? feed : address(0);
+    }
+
+    function BASE_FEED_1() external view returns (address) {
+        return _get(0);
+    }
+
+    function BASE_FEED_2() external view returns (address) {
+        return _get(1);
+    }
+
+    function QUOTE_FEED_1() external view returns (address) {
+        return _get(2);
+    }
+
+    function QUOTE_FEED_2() external view returns (address) {
+        return _get(3);
+    }
+}
+
+/// Price updater that keeps nothing: it sends the whole fee back to its caller (the adapter).
+contract RefundingUpdater {
+    function updatePrice(bytes calldata) external payable {
+        (bool ok,) = msg.sender.call{value: msg.value}("");
+        require(ok, "refund");
+    }
+}
+
+/// A caller that cannot receive ETH.
+contract NoReceiveCaller {
+    function call(MorphoBlueAdapterLike a) external payable {
+        a.updatePrice{value: msg.value}("u");
+    }
+}
+
+interface MorphoBlueAdapterLike {
+    function updatePrice(bytes calldata data) external payable;
+}

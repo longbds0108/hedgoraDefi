@@ -20,8 +20,10 @@ contract RepayExecutor is ReentrancyGuard {
     error NotManager();
     error RepayNotApplied(uint256 debtBefore, uint256 debtAfter, uint256 amount);
     error FundsLeftOver();
+    error ZeroManager();
 
     constructor(address manager_) {
+        if (manager_ == address(0)) revert ZeroManager();
         manager = manager_;
     }
 
@@ -42,6 +44,7 @@ contract RepayExecutor is ReentrancyGuard {
 
         // The adapter must have taken exactly `amount`, and the market debt must have dropped by `amount`
         // (less at most ROUNDING_ALLOWANCE base units of market rounding).
+        // slither-disable-next-line reentrancy-balance (adapter allowance is exactly amount; tokens pushed back make this revert; test: TipEconomics mode 3)
         if (balBefore - t.balanceOf(address(this)) != amount) revert FundsLeftOver();
         debtAfter = adapter.positionState(positionId).debt;
         if (debtAfter > debtBefore || debtBefore - debtAfter + ROUNDING_ALLOWANCE < amount) {

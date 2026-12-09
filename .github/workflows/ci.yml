@@ -39,12 +39,45 @@ jobs:
       - name: Install keeper dependencies
         working-directory: keeper
         run: npm ci
-      - name: Keeper e2e on anvil (23 checks)
+      - name: Keeper e2e on anvil
         working-directory: keeper
         run: npm test
       - name: Bench summary generator test
         working-directory: keeper
         run: npm run bench:test
+
+  slither:
+    name: Slither static analysis (contracts/src, mocks excluded)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: contracts/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - name: Install contract libraries
+        working-directory: contracts
+        run: npm ci
+      - name: Install Slither in its own virtualenv (version recorded in docs/STATIC_ANALYSIS.md)
+        run: |
+          python -m venv "$RUNNER_TEMP/slither"
+          "$RUNNER_TEMP/slither/bin/pip" install --quiet slither-analyzer==0.11.6
+          "$RUNNER_TEMP/slither/bin/slither" --version
+      - name: Slither (fails on any Medium or High finding not triaged in the source)
+        working-directory: contracts
+        run: |
+          "$RUNNER_TEMP/slither/bin/slither" . \
+            --filter-paths "test/|script/|lib/|src/mocks/|node_modules/" \
+            --exclude-dependencies \
+            --fail-medium
 
   web:
     name: Web typecheck, tests and build

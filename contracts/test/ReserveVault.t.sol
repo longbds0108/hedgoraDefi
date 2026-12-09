@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {BaseTest} from "./Base.t.sol";
 import {ReserveVault} from "../src/ReserveVault.sol";
 import {MockERC20} from "../src/mocks/MockERC20.sol";
+import {FeeToken} from "./helpers/FeeToken.sol";
 
 contract ReserveVaultTest is BaseTest {
     function test_DepositAndWithdrawPerToken() public {
@@ -51,6 +52,22 @@ contract ReserveVaultTest is BaseTest {
         vm.expectRevert(ReserveVault.NotManager.selector);
         vault.spend(alice, address(usdc), 1, 1);
         vm.stopPrank();
+    }
+
+    function test_FeeOnTransferCreditsOnlyWhatArrived() public {
+        FeeToken fee = new FeeToken();
+        address[] memory tokens = new address[](1);
+        tokens[0] = address(fee);
+        ReserveVault v = new ReserveVault(tokens);
+        fee.mint(alice, 100 * USD);
+        vm.startPrank(alice);
+        fee.approve(address(v), 100 * USD);
+        vm.expectEmit(address(v));
+        emit ReserveVault.Deposited(alice, address(fee), 99 * USD);
+        v.deposit(address(fee), 100 * USD);
+        vm.stopPrank();
+        assertEq(v.freeBalance(alice, address(fee)), 99 * USD, "credited what arrived, not what was sent");
+        assertEq(fee.balanceOf(address(v)), 99 * USD);
     }
 
     function testFuzz_DepositWithdrawRoundTrip(uint256 amount, uint256 out) public {
