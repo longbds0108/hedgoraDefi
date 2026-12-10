@@ -102,9 +102,13 @@ export function TxPanel() {
         {run.steps.map((s, i) => (
           <li key={i} data-state={s.state}>
             <span className="tx-dot" aria-hidden>{s.state === 'done' ? <ICheck size={12} /> : s.state === 'failed' ? <IAlert size={12} /> : i + 1}</span>
-            <span className="tx-label">{s.label}<span className="tiny muted"> · {STEP_TEXT[s.state]}</span>
-              {s.hash && <> · <a className="link tiny" href={explorerTx(net, s.hash)} target="_blank" rel="noreferrer">tx ↗</a></>}
-              {!s.hash && s.state === 'failed' && s.to && <> · <a className="link tiny" href={explorerAddress(net, s.to)} target="_blank" rel="noreferrer">contract ↗</a></>}
+            <span className="tx-label">
+              <span className="tx-title">{s.label}</span>
+              <span className="tx-meta">
+                <span className="tx-state">{STEP_TEXT[s.state]}</span>
+                {s.hash && <a className="link" href={explorerTx(net, s.hash)} target="_blank" rel="noreferrer">View tx ↗</a>}
+                {!s.hash && s.state === 'failed' && s.to && <a className="link" href={explorerAddress(net, s.to)} target="_blank" rel="noreferrer">Contract ↗</a>}
+              </span>
               {s.error && <span className="tx-error">{s.error}</span>}
             </span>
           </li>

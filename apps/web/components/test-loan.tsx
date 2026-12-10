@@ -79,7 +79,7 @@ export function TestLoan({ onReady }: { onReady?: (marketKey: string) => void })
       { label: `Deposit ${col.symbol} as collateral`, call: { address: m, abi: mockMarketAbi, functionName: 'depositCollateral', args: [plan.collateral] } },
       { label: `Borrow ${fmtMoney(plan.borrow, pos.market.debt, dDec, 2)}`, call: { address: m, abi: mockMarketAbi, functionName: 'borrow', args: [plan.borrow] } },
     ];
-    const ok = await sendBatch('Open a test loan', steps.map((s, i) => ({ ...s, label: `Step ${i + 1} of ${steps.length}: ${s.label}` })));
+    const ok = await sendBatch('Open a test loan', steps);
     if (ok) onReady?.(pos.market.key);
   };
 

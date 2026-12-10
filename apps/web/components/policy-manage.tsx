@@ -272,13 +272,13 @@ export function TopUpModal({ pol, onClose }: { pol: PolicyLive; onClose: () => v
     else if (mode === 'permit') {
       let sig: PermitSig | null = null;
       ok = await send('Top up', [
-        { label: `Step 1 of 2: allow Hedgora to take ${fmtTok(v, d, 2)} ${stable} (a signature, no fee)`, sign: async (w) => { sig = await signPermit(readClient(net), w, net.chainId, { token, owner: address as Address, spender: vault, value: v, now: Math.floor(Date.now() / 1000) }); } },
-        { label: `Step 2 of 2: ${label}`, call: () => ({ address: pm, abi: protectionManagerAbi, functionName: 'topUpPolicyWithPermit', args: [pol.id, v, sig!.deadline, sig!.v, sig!.r, sig!.s] }) },
+        { label: `Allow Hedgora to take ${fmtTok(v, d, 2)} ${stable} (a signature, no fee)`, sign: async (w) => { sig = await signPermit(readClient(net), w, net.chainId, { token, owner: address as Address, spender: vault, value: v, now: Math.floor(Date.now() / 1000) }); } },
+        { label, call: () => ({ address: pm, abi: protectionManagerAbi, functionName: 'topUpPolicyWithPermit', args: [pol.id, v, sig!.deadline, sig!.v, sig!.r, sig!.s] }) },
       ]);
     } else {
       ok = await send('Top up', [
-        { label: `Step 1 of 2: approve ${fmtTok(v, d, 2)} ${stable}`, call: { address: token, abi: erc20Abi, functionName: 'approve', args: [vault, v] } },
-        { label: `Step 2 of 2: ${label}`, call: { address: pm, abi: protectionManagerAbi, functionName: 'topUpPolicy', args: [pol.id, v] } },
+        { label: `Approve ${fmtTok(v, d, 2)} ${stable}`, call: { address: token, abi: erc20Abi, functionName: 'approve', args: [vault, v] } },
+        { label, call: { address: pm, abi: protectionManagerAbi, functionName: 'topUpPolicy', args: [pol.id, v] } },
       ]);
     }
     if (ok) onClose();
