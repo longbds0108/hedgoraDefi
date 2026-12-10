@@ -8,7 +8,7 @@
 # Output (machine-readable lines):
 #   forge pass=<n> fail=<n> skip=<n> total=<n> suites=<n> invariants=<n> fuzz_runs=<n|default> forge_raw=<p>/<f>/<s> forge_version=<v> date=<UTC>
 #   web pass=<n> fail=<n>                      (with "all")
-#   keeper unit_pass=<n> unit_fail=<n> e2e_pass=<n> e2e_fail=<n>   (with "all"; e2e needs anvil)
+#   keeper unit_pass=<n> unit_fail=<n> e2e_pass=<n> e2e_fail=<n> feed_e2e_pass=<n> feed_e2e_fail=<n>   (with "all"; e2e needs anvil)
 # Exit code: non-zero if any test failed or a summary line was not found.
 #
 # Every invariant_* function counts as one test. Recent Foundry (1.8.x) runs the invariants of a contract as one
@@ -61,9 +61,12 @@ if [[ "${1:-}" == "all" ]]; then
   (cd ../keeper && npm test >"$klog" 2>&1) || status=1
   kpass=$(grep -E '^ℹ pass [0-9]+' "$klog" | awk '{print $3}')
   kfail=$(grep -E '^ℹ fail [0-9]+' "$klog" | awk '{print $3}')
-  epass=$(grep -cE '^PASS ' "$klog" || true)
-  efail=$(grep -cE '^FAIL ' "$klog" || true)
-  echo "keeper unit_pass=${kpass:-?} unit_fail=${kfail:-?} e2e_pass=$epass e2e_fail=$efail"
+  # keeper e2e lines are "PASS  <check>"; feed refresher e2e lines are "PASS  refresher <check>"
+  fpass=$(grep -cE '^PASS  refresher ' "$klog" || true)
+  ffail=$(grep -cE '^FAIL  refresher ' "$klog" || true)
+  epass=$(( $(grep -cE '^PASS ' "$klog" || true) - fpass ))
+  efail=$(( $(grep -cE '^FAIL ' "$klog" || true) - ffail ))
+  echo "keeper unit_pass=${kpass:-?} unit_fail=${kfail:-?} e2e_pass=$epass e2e_fail=$efail feed_e2e_pass=$fpass feed_e2e_fail=$ffail"
   [[ -n "$wpass" && -n "$kpass" ]] || status=2
 fi
 exit $status

@@ -3,9 +3,10 @@ FROM node:24-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-# Every local module keeper.mjs and feed-refresher.mjs import (test/dockerfile.test.mjs checks this list).
-COPY keeper.mjs stork.mjs price-source.mjs rpc-urls.mjs feed-refresher.mjs ./
+# Every local module start.mjs, keeper.mjs and feed-refresher.mjs import (test/dockerfile.test.mjs checks this list).
+COPY start.mjs keeper.mjs stork.mjs price-source.mjs rpc-urls.mjs feed-refresher.mjs ./
 USER node
 # Configuration comes from environment variables set on the host (see .env.example). No secrets in the image.
-# The feed refresher is a separate worker: same image, start command `node feed-refresher.mjs` (README).
-CMD ["node", "keeper.mjs"]
+# start.mjs runs keeper.mjs by default; HEDGORA_ROLE=feed-refresher runs the feed refresher instead (a second service
+# from the same image, README "Feed refresher on Railway").
+CMD ["node", "start.mjs"]

@@ -2,29 +2,41 @@
 /**
  * Testnet feed refresher: keeps Hedgora's two mock price feeds on Arc Testnet on the live BTC price.
  *
- * No oracle publishes a live, public, keyless BTC/USD or EUR/USD price on Arc Testnet (docs/SOURCES.md, "Oracles"), so
- * the mock feeds (MockPriceFeed, Chainlink-style latestRoundData) are updated from public spot prices:
+ * No oracle publishes a live, public, keyless BTC/USD or EUR/USD price on Arc Testnet (docs/SOURCES.md, "Price feed on
+ * Arc Testnet"), so the mock feeds (MockPriceFeed, Chainlink-style latestRoundData) are updated from public spot prices:
  *   cirBTC/USD feed  <- Coinbase BTC-USD
  *   cirBTC/EUR feed  <- Coinbase BTC-USD / EUR-USD
- * Signed by the feed owner (FEED_OWNER_PRIVATE_KEY in keeper/.env), never by the keeper. A feed is updated only when
- * the live price moved more than FEED_MIN_MOVE_BPS (default 10 = 0.1 %) from the feed, or the feed is older than
- * FEED_MAX_AGE_SEC (default 600 = 10 minutes). A single update never moves the price more than 50 %.
+ * Signed by the feed owner (FEED_OWNER_PRIVATE_KEY), never by the keeper. A feed is updated only when the live price
+ * moved more than FEED_MIN_MOVE_BPS (default 10 = 0.1 %) from the feed, or the feed is older than FEED_MAX_AGE_SEC
+ * (default 600 = 10 minutes).
  *
- * Off switch (for proof runs, which move the price on purpose): while the file FEED_REFRESHER_PAUSE_FILE exists
- * (default keeper/.feed-refresher-paused) nothing is sent; reads and logs continue.
+ * Guards (nothing is sent, a log line says why, the next pass tries again):
+ * - the price source failed;
+ * - a reading moved more than 20 % from the last accepted reading of the past 10 minutes (abnormal source reply);
+ * - one update would move the feed more than 50 % (proof runs restore the base price, so this only catches bad data);
+ * - the feed owner cannot pay for one transaction (error); under 1 USDC it still sends and warns "feed owner low on gas".
+ * A transaction is signed once with gas = estimate + 20 %; on an RPC error the same signed bytes are sent once more
+ * (through the next KEEPER_RPC_URLS entry when there is one), so a retry can never become a second transaction.
+ *
+ * Off switch (proof runs move the price on purpose): FEED_REFRESHER_PAUSED=true (for a hosted service), or the file
+ * FEED_REFRESHER_PAUSE_FILE (default keeper/.feed-refresher-paused) on a local machine. While paused nothing is sent;
+ * reads and logs continue.
  *   node feed-refresher.mjs off | on | status     create / remove the pause file, or print it and the feed state
- *   node feed-refresher.mjs once                  one pass, then exit (respects the pause file)
+ *   node feed-refresher.mjs once                  one pass, then exit
  *   node feed-refresher.mjs                       loop every FEED_INTERVAL_MS (default 30 s)
+ * In the keeper image: HEDGORA_ROLE=feed-refresher (start.mjs).
  *
- * Env: ARC_RPC_URL, FEED_OWNER_PRIVATE_KEY, FEED_USD / FEED_EUR (default: contracts/deployments/arc-testnet.json),
- * PRICE_SOURCE_BASE_URL (Coinbase API base, for tests). Testnet only: refuses any other chain.
+ * Env: FEED_OWNER_PRIVATE_KEY, ARC_RPC_URL, KEEPER_RPC_URLS (optional list, as in the keeper), MOCK_PRICE_SOURCE
+ * (coinbase, the default and only source), FEED_USD / FEED_EUR (default: contracts/deployments/arc-testnet.json, else
+ * the Arc Testnet addresses below), PRICE_SOURCE_BASE_URL (Coinbase API base, for tests). Testnet only.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPublicClient, createWalletClient, defineChain, http, parseAbi } from 'viem';
+import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, fallback, http, keccak256, parseAbi } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { assertNoJump, fetchCoinbasePrice } from './price-source.mjs';
+import { parseRpcUrls, rpcHosts } from './rpc-urls.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const env = (k, d) => (process.env[k] ?? '').trim() || d;
@@ -34,12 +46,23 @@ const MIN_MOVE_BPS = BigInt(env('FEED_MIN_MOVE_BPS', '10'));
 const MAX_AGE_SEC = Number(env('FEED_MAX_AGE_SEC', '600'));
 const INTERVAL_MS = Number(env('FEED_INTERVAL_MS', '30000'));
 const PAUSE_FILE = env('FEED_REFRESHER_PAUSE_FILE', join(here, '.feed-refresher-paused'));
+const PAUSED_ENV = /^(1|true|yes|on)$/i.test(env('FEED_REFRESHER_PAUSED', ''));
+const PRICE_SOURCE = env('MOCK_PRICE_SOURCE', 'coinbase');
 const COINBASE_URL = env('PRICE_SOURCE_BASE_URL', 'https://api.coinbase.com');
+
+/** A reading further than this from the last accepted one (within ABNORMAL_WINDOW_SEC) is not used. */
+export const ABNORMAL_BPS = 2000n;
+export const ABNORMAL_WINDOW_SEC = 600;
+/** Under this balance (1 USDC, Arc's 18-decimal native unit) the refresher warns on every send. */
+export const LOW_GAS_WEI = 10n ** 18n;
+/** The two mock feeds on Arc Testnet (contracts/deployments/arc-testnet.json, testnetMocks), for images without it. */
+export const TESTNET_FEEDS = { usd: '0x5B234eFa8e6A9A2De78C123B4db39c147711263C', eur: '0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5' };
+
 const manifestPath = join(here, '..', 'contracts', 'deployments', 'arc-testnet.json');
 const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : null;
 const FEEDS = [
-  { label: 'cirBTC/USD', address: env('FEED_USD', manifest?.testnetMocks?.MockFeedCirBtcUsd), source: 'coinbase:BTC-USD' },
-  { label: 'cirBTC/EUR', address: env('FEED_EUR', manifest?.testnetMocks?.MockFeedCirBtcEur), source: 'coinbase:BTC-USD/EUR-USD' },
+  { label: 'cirBTC/USD', address: env('FEED_USD', manifest?.testnetMocks?.MockFeedCirBtcUsd ?? TESTNET_FEEDS.usd), source: 'coinbase:BTC-USD' },
+  { label: 'cirBTC/EUR', address: env('FEED_EUR', manifest?.testnetMocks?.MockFeedCirBtcEur ?? TESTNET_FEEDS.eur), source: 'coinbase:BTC-USD/EUR-USD' },
 ];
 const feedAbi = parseAbi([
   'function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)',
@@ -49,16 +72,18 @@ const feedAbi = parseAbi([
 
 const log = (level, msg, extra = {}) =>
   console.log(JSON.stringify({ t: new Date().toISOString(), level, msg, ...extra }, (_, v) => (typeof v === 'bigint' ? v.toString() : v)));
-const paused = () => existsSync(PAUSE_FILE);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const paused = () => PAUSED_ENV || existsSync(PAUSE_FILE);
+const errText = (e) => String(e?.shortMessage ?? e?.message ?? e).split('\n')[0].slice(0, 200);
 
 /** Live price for each feed, 8 decimals. The EUR feed is BTC-USD divided by EUR-USD. */
-export async function livePrices(fetchImpl = fetch) {
-  const opts = { baseUrl: COINBASE_URL, fetchImpl };
+export async function livePrices(fetchImpl = fetch, baseUrl = COINBASE_URL) {
+  const opts = { baseUrl, fetchImpl };
   const [btcUsd, eurUsd] = await Promise.all([fetchCoinbasePrice('BTC-USD', opts), fetchCoinbasePrice('EUR-USD', opts)]);
   return { 'cirBTC/USD': btcUsd, 'cirBTC/EUR': (btcUsd * 10n ** 8n) / eurUsd };
 }
 
-/** Whether a feed at `current`, updated `ageSec` ago, should move to `next`. */
+/** Whether a feed at `current`, updated `ageSec` ago, should move to `next`: 'age', 'move' or null. */
 export function due(current, next, ageSec, minMoveBps = MIN_MOVE_BPS, maxAgeSec = MAX_AGE_SEC) {
   if (ageSec >= maxAgeSec) return 'age';
   const diff = next > current ? next - current : current - next;
@@ -66,14 +91,56 @@ export function due(current, next, ageSec, minMoveBps = MIN_MOVE_BPS, maxAgeSec 
   return null;
 }
 
-async function main() {
-  const cmd = process.argv[2] ?? 'loop';
-  if (cmd === 'off') { writeFileSync(PAUSE_FILE, `paused ${new Date().toISOString()}\n`); log('info', 'feed refresher paused: no price is sent until `on`', { pauseFile: PAUSE_FILE }); return; }
-  if (cmd === 'on') { rmSync(PAUSE_FILE, { force: true }); log('info', 'feed refresher resumed', { pauseFile: PAUSE_FILE }); return; }
-  if (!['loop', 'once', 'status'].includes(cmd)) { console.error('usage: feed-refresher.mjs [loop|once|status|off|on]'); process.exit(2); }
+/**
+ * Whether a reading looks abnormal: more than `maxBps` away from the last accepted reading `prev` ({ price, at }) taken
+ * within `windowSec`. With no recent accepted reading there is nothing to compare with, so the reading is accepted
+ * (the 50 % guard against the feed still applies), and a lasting new level is accepted once the window has passed.
+ */
+export function abnormal(prev, next, nowSec, maxBps = ABNORMAL_BPS, windowSec = ABNORMAL_WINDOW_SEC) {
+  if (!prev || prev.price <= 0n || nowSec - prev.at > windowSec) return false;
+  const diff = next > prev.price ? next - prev.price : prev.price - next;
+  return diff * 10_000n > prev.price * maxBps;
+}
 
-  const chain = defineChain({ id: TESTNET_ID, name: 'Arc Testnet', nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
-  const pub = createPublicClient({ chain, transport: http(RPC, { retryCount: 3 }) });
+/**
+ * What to do with one feed in one pass, before any gas is spent:
+ *   'abnormal'  the reading is not used (and not recorded as accepted)
+ *   'skip'      not due
+ *   'paused'    due, but the off switch is on
+ *   'jump'      due, but the update would move the feed more than 50 %
+ *   'send'      due: estimate gas, check the balance (gasCheck), send
+ * `accept` says whether the reading becomes the new reference for the abnormal check.
+ */
+export function decide({ current, next, ageSec, nowSec, prev, isPaused, minMoveBps = MIN_MOVE_BPS, maxAgeSec = MAX_AGE_SEC }) {
+  if (abnormal(prev, next, nowSec)) return { action: 'abnormal', accept: false };
+  const why = due(current, next, ageSec, minMoveBps, maxAgeSec);
+  if (!why) return { action: 'skip', accept: true };
+  if (isPaused) return { action: 'paused', why, accept: true };
+  try { assertNoJump(current, next); } catch { return { action: 'jump', why, accept: true }; }
+  return { action: 'send', why, accept: true };
+}
+
+/** 'empty' when the balance cannot pay `txCost` (gas limit × max fee), 'low' under `low` (1 USDC), else 'ok'. */
+export function gasCheck(balance, txCost, low = LOW_GAS_WEI) {
+  if (balance < txCost) return 'empty';
+  if (balance < low) return 'low';
+  return 'ok';
+}
+
+const SAME_BYTES = /already known|known transaction|already imported/i;
+
+export async function main(argv = process.argv.slice(2)) {
+  const cmd = argv[0] ?? 'loop';
+  if (cmd === 'off') { writeFileSync(PAUSE_FILE, `paused ${new Date().toISOString()}\n`); log('info', 'feed refresher paused: no price is sent until `on`', { pauseFile: PAUSE_FILE }); return; }
+  if (cmd === 'on') { rmSync(PAUSE_FILE, { force: true }); log('info', 'feed refresher resumed', { pauseFile: PAUSE_FILE, stillPausedByEnv: PAUSED_ENV }); return; }
+  if (!['loop', 'once', 'status'].includes(cmd)) { console.error('usage: feed-refresher.mjs [loop|once|status|off|on]'); process.exit(2); }
+  if (PRICE_SOURCE !== 'coinbase') { log('error', 'MOCK_PRICE_SOURCE must be coinbase (the only source with both BTC-USD and EUR-USD)', { got: PRICE_SOURCE }); process.exit(2); }
+
+  let urls;
+  try { urls = parseRpcUrls(env('KEEPER_RPC_URLS', ''), RPC).urls; } catch (e) { log('error', e.message); process.exit(2); }
+  const chain = defineChain({ id: TESTNET_ID, name: 'Arc Testnet', nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 }, rpcUrls: { default: { http: urls } } });
+  const readTransport = urls.length > 1 ? fallback(urls.map((u) => http(u, { retryCount: 1, timeout: 20_000 })), { rank: false }) : http(urls[0], { retryCount: 3, timeout: 20_000 });
+  const pub = createPublicClient({ chain, transport: readTransport });
   if ((await pub.getChainId()) !== TESTNET_ID) { log('error', 'not Arc Testnet; refusing to run'); process.exit(2); }
   for (const f of FEEDS) if (!/^0x[0-9a-fA-F]{40}$/.test(f.address ?? '')) { log('error', 'feed address missing', { feed: f.label }); process.exit(2); }
 
@@ -88,43 +155,76 @@ async function main() {
   }
 
   const rawKey = env('FEED_OWNER_PRIVATE_KEY', '');
-  if (!/^(0x)?[0-9a-fA-F]{64}$/.test(rawKey)) { log('error', 'FEED_OWNER_PRIVATE_KEY missing (keeper/.env)'); process.exit(2); }
+  if (!/^(0x)?[0-9a-fA-F]{64}$/.test(rawKey)) { log('error', 'FEED_OWNER_PRIVATE_KEY is missing or malformed'); process.exit(2); }
   const account = privateKeyToAccount(rawKey.startsWith('0x') ? rawKey : `0x${rawKey}`);
-  const wal = createWalletClient({ account, chain, transport: http(RPC, { retryCount: 0 }) });
+  const wallet = createWalletClient({ account, chain, transport: readTransport });
+  // one raw sender per URL, no transport retries: every re-send of the signed bytes is decided here
+  const rawSenders = urls.map((u) => createWalletClient({ account, chain, transport: http(u, { retryCount: 0, timeout: 20_000 }) }));
   for (const f of FEEDS) {
     const owner = await pub.readContract({ address: f.address, abi: feedAbi, functionName: 'owner' });
     if (owner.toLowerCase() !== account.address.toLowerCase()) { log('error', 'this key does not own the feed; refusing to run', { feed: f.label, owner }); process.exit(2); }
   }
-  log('info', 'feed refresher started', { feedOwner: account.address, feeds: FEEDS, minMoveBps: MIN_MOVE_BPS, maxAgeSec: MAX_AGE_SEC, intervalMs: INTERVAL_MS, pauseFile: PAUSE_FILE, paused: paused() });
+  log('info', 'feed refresher started', {
+    feedOwner: account.address, feeds: FEEDS.map((f) => ({ feed: f.label, address: f.address, source: f.source })),
+    priceSource: `${PRICE_SOURCE} (${COINBASE_URL})`, minMove: `${Number(MIN_MOVE_BPS) / 100} %`, maxAge: `${MAX_AGE_SEC / 60} min`,
+    intervalMs: INTERVAL_MS, abnormalReading: `> ${Number(ABNORMAL_BPS) / 100} % from the last accepted reading within ${ABNORMAL_WINDOW_SEC / 60} min`,
+    rpc: rpcHosts(urls), paused: paused(), pausedBy: PAUSED_ENV ? 'FEED_REFRESHER_PAUSED' : existsSync(PAUSE_FILE) ? PAUSE_FILE : null,
+  });
 
+  /** Sign once; send; on an RPC error send the same bytes once more (next URL if any). Returns the hash or throws. */
+  const send = async (f, next) => {
+    const prepared = await wallet.prepareTransactionRequest({ account, chain, to: f.address, data: encodeFunctionData({ abi: feedAbi, functionName: 'setPrice', args: [next] }) });
+    prepared.gas = (prepared.gas * 12n) / 10n;
+    const fee = prepared.maxFeePerGas ?? prepared.gasPrice ?? 0n;
+    const balance = await pub.getBalance({ address: account.address });
+    const g = gasCheck(balance, prepared.gas * fee);
+    if (g === 'empty') { log('error', 'feed owner cannot pay for one transaction; nothing sent', { feed: f.label, feedOwner: account.address, balanceWei: balance, neededWei: prepared.gas * fee }); return null; }
+    if (g === 'low') log('warn', 'feed owner low on gas', { feedOwner: account.address, balanceWei: balance, lowWei: LOW_GAS_WEI });
+    const raw = await wallet.signTransaction(prepared);
+    const hash = keccak256(raw);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const idx = Math.min(attempt, rawSenders.length - 1); // the retry goes through the second URL when there is one
+      try { await rawSenders[idx].request({ method: 'eth_sendRawTransaction', params: [raw] }); return { hash, nonce: prepared.nonce, ...(attempt ? { resent: true } : {}) }; }
+      catch (e) {
+        const m = [e, e?.cause, e?.details].map(errText).join(' ');
+        if (SAME_BYTES.test(m)) return { hash, nonce: prepared.nonce, resent: true };
+        if (attempt === 0) { log('warn', 'send failed; sending the same signed transaction once more', { feed: f.label, tx: hash, nonce: prepared.nonce, error: errText(e) }); if (rawSenders.length === 1) await sleep(1500); continue; }
+        throw e;
+      }
+    }
+    return null;
+  };
+
+  const accepted = {}; // feed label -> { price, at } of the last reading that passed the abnormal check
   const pass = async () => {
     const now = Number((await pub.getBlock({ cacheTime: 0 })).timestamp);
     let live;
-    try { live = await livePrices(); } catch (e) { log('warn', 'price source failed; nothing sent', { error: e.message }); return; }
+    try { live = await livePrices(); } catch (e) { log('warn', 'price source failed; nothing sent', { error: errText(e) }); return; }
     for (const f of FEEDS) {
       try {
         const rd = await pub.readContract({ address: f.address, abi: feedAbi, functionName: 'latestRoundData' });
         const current = rd[1];
         const ageSec = now - Number(rd[3]);
         const next = live[f.label];
-        const why = due(current, next, ageSec);
-        if (!why) continue;
-        if (paused()) { log('info', 'due but paused; nothing sent', { feed: f.label, current, live: next, ageSec, why }); continue; }
-        assertNoJump(current, next);
-        const gas = (await pub.estimateContractGas({ account, address: f.address, abi: feedAbi, functionName: 'setPrice', args: [next] })) * 12n / 10n;
-        const hash = await wal.writeContract({ address: f.address, abi: feedAbi, functionName: 'setPrice', args: [next], gas });
-        const r = await pub.waitForTransactionReceipt({ hash, timeout: 60_000 });
-        log(r.status === 'success' ? 'info' : 'error', 'feed updated', { feed: f.label, from: current, to: next, why, ageSec, source: f.source, tx: hash, block: r.blockNumber, status: r.status });
-      } catch (e) { log('warn', 'feed update failed', { feed: f.label, error: e.shortMessage ?? e.message }); }
+        const d = decide({ current, next, ageSec, nowSec: now, prev: accepted[f.label], isPaused: paused() });
+        if (d.accept) accepted[f.label] = { price: next, at: now };
+        if (d.action === 'skip') continue;
+        if (d.action === 'abnormal') { log('warn', 'price reading looks abnormal; nothing sent', { feed: f.label, reading: next, lastAccepted: accepted[f.label].price, lastAcceptedAgeSec: now - accepted[f.label].at }); continue; }
+        if (d.action === 'paused') { log('info', 'due but paused; nothing sent', { feed: f.label, current, live: next, ageSec, why: d.why }); continue; }
+        if (d.action === 'jump') { log('warn', 'update would move the feed more than 50 %; nothing sent', { feed: f.label, current, live: next }); continue; }
+        const sent = await send(f, next);
+        if (!sent) continue;
+        const r = await pub.waitForTransactionReceipt({ hash: sent.hash, timeout: 60_000 });
+        log(r.status === 'success' ? 'info' : 'error', 'feed updated', { feed: f.label, from: current, to: next, why: d.why, ageSec, source: f.source, tx: sent.hash, nonce: sent.nonce, block: r.blockNumber, status: r.status });
+      } catch (e) { log('warn', 'feed update failed', { feed: f.label, error: errText(e) }); }
     }
   };
 
   if (cmd === 'once') { await pass(); return; }
-  let stop = false;
-  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { stop = true; log('info', 'feed refresher stopping', { signal: s }); process.exit(0); });
-  while (!stop) {
-    await pass().catch((e) => log('warn', 'pass failed', { error: e.message }));
-    await new Promise((r) => setTimeout(r, INTERVAL_MS));
+  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { log('info', 'feed refresher stopping', { signal: s }); process.exit(0); });
+  for (;;) {
+    await pass().catch((e) => log('warn', 'pass failed', { error: errText(e) }));
+    await sleep(INTERVAL_MS);
   }
 }
 
