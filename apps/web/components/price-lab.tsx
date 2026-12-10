@@ -5,6 +5,7 @@ import { mockFeedAbi } from '@/lib/abi';
 import { useApp, shortAddr } from '@/lib/app-state';
 import { STABLE_SIGN, explorerAddress } from '@/lib/chain';
 import { SKIP_TEXT, type PositionLive } from '@/lib/hedgora';
+import { FEED_NOTE } from '@/lib/integration-status';
 import { usePortfolio } from '@/lib/portfolio';
 import { fmtAmt, fmtHf } from '@/lib/risk';
 import { ago, fmtTok, parseAmount, priceWad } from './hedgora-ui';
@@ -25,7 +26,7 @@ export function PriceLab() {
   return (
     <section id="price-lab" className="card stack" aria-label="Testnet price lab">
       <div className="card-header" style={{ marginBottom: 0 }}>
-        <div><div className="card-title">Testnet price lab</div><div className="card-sub">Move the mock cirBTC price and watch the keeper respond. One shared feed per market: a change moves every position on it. Mock feeds only, never a real oracle.</div></div>
+        <div><div className="card-title">Testnet price lab</div><div className="card-sub">Move the mock cirBTC price and watch the keeper respond. One shared feed per market: a change moves every position on it. Mock feeds only, never a real oracle. {FEED_NOTE}</div></div>
       </div>
       <div className="grid-2">{feeds.map((p) => <FeedControl key={p.market.feed} p={p} />)}</div>
       <p className="tiny muted" style={{ margin: 0 }}>

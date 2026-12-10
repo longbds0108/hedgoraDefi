@@ -53,19 +53,30 @@ Multicall3 is used for batched reads. CCTP V2 is used by the app's Top up page a
 
 The transfer itself is recorded in docs/TESTNET_EVIDENCE.md.
 
-## Oracles: none usable on Arc Testnet (yet)
+## Price feed on Arc Testnet
 
-Arc's oracle page (docs.arc.io/arc/tools/oracles) names Chainlink, Chronicle, Pyth, RedStone and Stork. It gives no testnet feed address. Each provider was checked:
+Question (re-checked 2026-12-10): is there a live BTC/USD and EUR/USD feed on Arc Testnet that anyone can read without a key, so the test markets could use it instead of a mock? **No.** Arc's oracle page (docs.arc.io/arc/tools/oracles) names Chainlink, Chronicle, Pyth, RedStone and Stork and gives no testnet feed address. Each provider:
 
-| Provider | What was found | Source | Usable for a BTC/USD or BTC/EUR feed on testnet? |
+| Provider | What was found (2026-12-10) | Source | Live keyless BTC/USD or EUR/USD on testnet? |
 |---|---|---|---|
-| Stork | Contract `0xacC0a0cF13571d30B4b8637996F5D6D774d4fd62` on both Arc networks. On testnet, `version()` = 1.0.6. `getTemporalNumericValueUnsafeV1(keccak256("BTCUSD"))` returned 63,598.47, last updated 14,403,310 s (166.7 days) earlier. EURUSD reverts. | docs.stork.network/resources/contract-addresses/evm#arc, plus an on-chain read | No. The value is 166.7 days old, and Stork is a pull oracle: fresh prices need a Stork API key to push. |
-| Pyth | Arc Testnet lists only Pyth Pro `0xACeA761c27A909d4D3895128EBe6370FDE2dF481`, which "stores no price". Pyth Core has no testnet entry. | docs.pyth.network/price-feeds/core/contract-addresses/evm | No stored-price contract on testnet. |
-| Chainlink | The changelog says Data Feeds are available on Arc Mainnet. No testnet mention, and the address page returned 404. | dev.chain.link/changelog/data-feeds-expands-to-arc-mainnet | No testnet address found. |
-| RedStone | The push-feeds list has 780 rows. The 25 rows read include no Arc entry. The rest were not read. | app.redstone.finance/push-feeds | Not confirmed. |
-| Chronicle | The dashboard returned HTTP 429. Arc's page gives no address. | chroniclelabs.org/dashboard/oracles | Unknown. Not used. |
+| Chainlink | The feed directory for Arc lists 36 feeds, all on Arc Mainnet, including BTC/USD `0xa109B535C70C8Be9995be64Bb6751AcDB27e03De` and EUR/USD `0xDd5B15443cd733D3966a50a3E48cB7DF9Fb5DE0D`. Neither address has code on Arc Testnet (`eth_getCode` = `0x`). No testnet directory exists for Arc. | reference-data-directory.vercel.app/feeds-arc-mainnet.json; dev.chain.link/changelog/data-feeds-expands-to-arc-mainnet; on-chain read | No: mainnet only. |
+| Pyth | Arc Testnet lists only Pyth Pro `0xACeA761c27A909d4D3895128EBe6370FDE2dF481`, which stores no price and needs an access token for updates; the Pyth Core column is empty for Arc Testnet. The Arc mainnet Core contract `0x8250f4aF4B972684F7b336503E2D6dFeDeB1487a` has no code on testnet. | docs.pyth.network/price-feeds/core/contract-addresses/evm; on-chain read | No: no stored price on testnet; Pro needs a token. |
+| Stork | Contract `0xacC0a0cF13571d30B4b8637996F5D6D774d4fd62` on both Arc networks (`version()` 1.0.6 on testnet). `getTemporalNumericValueUnsafeV1(keccak256("BTCUSD"))` returns 63,598.47, last updated 171.3 days before 2026-12-10; EURUSD reverts. Stork is a pull oracle: a fresh value needs a signed update from Stork's API, which requires a key. | docs.stork.network/resources/contract-addresses/evm#arc; on-chain read | No: stale, and updates need an API key. |
+| RedStone | No Arc Testnet feed found in RedStone's push-feed list or docs. | app.redstone.finance/push-feeds | No feed found. |
+| Chronicle | Earlier check: the dashboard returned HTTP 429, and Arc's page gives no address. | chroniclelabs.org/dashboard/oracles | Unknown; not used. |
 
-Result: Hedgora uses mock price feeds on testnet (below), labelled as mocks in the app, the manifest and the README. The adapter interface (`ILendingAdapter.positionState` returns `priceUpdatedAt`) lets a real feed replace a mock without changing ProtectionManager.
+Result: no adapter for a real feed was deployed or queued through the timelock. Hedgora keeps its mock feeds on testnet (below), labelled as mocks in the app, the manifest and the README. The adapter interface (`ILendingAdapter.positionState` returns `priceUpdatedAt`) lets a real feed replace a mock without changing ProtectionManager; on Arc Mainnet the Chainlink BTC/USD feed above is the candidate.
+
+### Feed refresher: the mock feeds follow the live BTC price
+
+`keeper/feed-refresher.mjs`, signed by the feed-owner wallet `0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4` (the owner of both mock feeds), keeps them on a live price:
+
+| Feed | Address | Source |
+|---|---|---|
+| cirBTC/USD (8 dp) | `0x5B234eFa8e6A9A2De78C123B4db39c147711263C` | Coinbase `BTC-USD` spot, `https://api.coinbase.com/v2/prices/BTC-USD/spot` |
+| cirBTC/EUR (8 dp) | `0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5` | Coinbase `BTC-USD` divided by `EUR-USD` |
+
+It posts a new price when the live one has moved more than 0.1 % or the feed is 10 minutes old, refuses a jump above 50 % in one update, and stops while the pause file exists (`node keeper/feed-refresher.mjs off`, then `on`). Proof runs and benchmarks pause it and move the price on purpose, then post the base price back. Run from the project owner's machine on 2026-12-10; its transactions are in `bench/results/2026-12-10/feed-refresher.log` and listed in [TESTNET_EVIDENCE.md](TESTNET_EVIDENCE.md). It is not a hosted service yet; [keeper/README.md](../keeper/README.md#feed-refresher-live-btc-price-on-the-testnet-feeds) describes running it as a second worker.
 
 ### Stork details (for `StorkPriceAdapter`, built but not deployed)
 
@@ -147,6 +158,6 @@ These are deployed by `contracts/script/deploy-testnet.mjs` together with the co
 | Mock | Why |
 |---|---|
 | MockCirBTC (`mcirBTC`, 8 dp) | Fallback collateral that anyone can mint, for wallets without Circle cirBTC. The main markets use official cirBTC. |
-| MockPriceFeed cirBTC/USD and cirBTC/EUR (8 dp, Chainlink-style `latestRoundData`) | No fresh oracle on testnet (see above). The owner is the keeper wallet, which re-posts the current price before it goes stale. The keeper never changes the price. |
-| MockLendingMarket ×4: cirBTC/USDC, cirBTC/EURC (Circle cirBTC collateral), mcirBTC/USDC, mcirBTC/EURC (fallback) | No lending protocol on testnet. No interest and no liquidations. |
+| MockPriceFeed cirBTC/USD and cirBTC/EUR (8 dp, Chainlink-style `latestRoundData`) | No live keyless feed on testnet (see above). Since v3 the owner is a separate feed-owner wallet, not the keeper; the feed refresher keeps both feeds on Coinbase's live BTC price. |
+| MockLendingMarket ×4: cirBTC/USDC, cirBTC/EURC (Circle cirBTC collateral), mcirBTC/USDC, mcirBTC/EURC (fallback) | No lending protocol on testnet. Simple interest at an owner-set rate (at most 100 % a year). Liquidation under HF 1.00, up to half of the debt per call (close factor 0.5), 5 % bonus. |
 | MockLendingAdapter ×4 | Connects ProtectionManager to the test markets through `ILendingAdapter`. |

@@ -16,7 +16,7 @@ import { usePortfolio } from '@/lib/portfolio';
 import { fmtAmt, fmtHf } from '@/lib/risk';
 import { DEFAULT_TIP_BPS, defaultTipMax, measuredCostShort, tipGasWarning, tipMaxError } from '@/lib/tip';
 import {
-  FUNDS_ALMOST_EMPTY, MIN_MAX_PER_EXECUTION_DISPLAY, assetName, distanceToLiquidationPct, fmtMoney, fundsAlmostEmpty, liquidationPrice, maxFunds, previewLocal, priceAt, repaymentsCovered, maxPerExecutionError, minMaxPerExecution } from '@/lib/presets';
+  FUNDS_ALMOST_EMPTY, MIN_MAX_PER_EXECUTION_DISPLAY, assetName, distanceToLiquidationPct, fmtMoney, fundsAlmostEmpty, liquidationPrice, maxFunds, previewLocal, priceAt, repaymentsCovered, maxPerExecutionError, minMaxPerExecution, minRepayBudget } from '@/lib/presets';
 
 const MAX_TARGET = 10n * WAD;
 const MAX_TIP_BPS = 50; // ProtectionManager.MAX_TIP_BPS
@@ -62,10 +62,10 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
           ? <>A repayment of <strong>{cash(q.amount)}</strong> can be sent now{pos ? <> (health factor → <HfValue hf={hfAfter(pos, -q.amount)} />)</> : null}.</>
           : SKIP_TEXT[q.skip]}</span>
       </div>
-      {fundsAlmostEmpty(pol.allocation, d) && (
+      {fundsAlmostEmpty(pol.allocation, d, pol.params) && (
         <Notice tone="warning" role="status" title={FUNDS_ALMOST_EMPTY}>
           <div className="row-wrap" style={{ justifyContent: 'space-between', gap: 10 }}>
-            <span>{cash(pol.allocation)} left, under {MIN_MAX_PER_EXECUTION_DISPLAY}: the next repayment would be small or impossible.</span>
+            <span>{cash(pol.allocation)} left: once the fee is taken out, a repayment would be under {MIN_MAX_PER_EXECUTION_DISPLAY}, which the contract refuses unless it clears the whole loan. Top up to keep the protection working.</span>
             <button className="btn btn-primary btn-sm" disabled={busy || data!.paused || readOnly} title={readOnly ? READ_ONLY_REASON : data!.paused ? PAUSED_REASON : undefined} onClick={() => setModal('topup')}>Top up</button>
           </div>
         </Notice>
@@ -135,9 +135,9 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
   const sign = STABLE_SIGN[stable];
   const free = data!.reserves[stable].free;
   const now = data!.blockTime;
-  const floor = minMaxPerExecution(d);
+  const floor = minRepayBudget(d);
   const halfDebt = pos.debt / 2n > 0n ? pos.debt / 2n : pos.debt;
-  // Default limit: half the debt, never under the 2.00 floor (lib/presets.ts).
+  // Default limit: half the debt, never under a 2.00 repayment plus the default tip (minRepayBudget, lib/presets.ts).
   const half = halfDebt < floor ? floor : halfDebt;
   const [f, setF] = useState(() => existing ? {
     // Exact values, never rounded for display: an edit must not silently change a limit.
@@ -165,7 +165,7 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
   if (trigger === null || trigger <= WAD) e.trigger = 'Must be above 1.00';
   if (target === null || (trigger !== null && target <= trigger)) e.target = 'Must be above the trigger';
   else if (target > MAX_TARGET) e.target = 'At most 10.00';
-  const maxPerErr = maxPerExecutionError(maxPer, d);
+  const maxPerErr = maxPerExecutionError(maxPer, d, tipBps !== null && tipMax !== null ? { tipBps, tipMax } : undefined);
   if (maxPerErr) e.maxPer = maxPerErr;
   if (daily === null || (maxPer !== null && daily < maxPer)) e.daily = 'At least the max per repayment';
   if (cooldown === null || cooldown > 60 * 24 * 30) e.cooldown = 'Whole minutes, up to 30 days';
@@ -207,7 +207,7 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
         <div className="grid-2" style={{ gap: 12 }}>
           <NumField label="Act at health factor" value={f.trigger} onChange={set('trigger')} error={e.trigger} hint={trigPrice ? `Reached at ${sign}${fmtAmt(trigPrice, 0)}` : 'Repay when HF falls to this'} />
           <NumField label="Repay up to health factor" value={f.target} onChange={set('target')} error={e.target} hint="Repay up to this HF" />
-          <NumField label="Most per repayment" value={f.maxPer} onChange={set('maxPer')} suffix={stable} error={e.maxPer} hint={`At least ${MIN_MAX_PER_EXECUTION_DISPLAY}`} />
+          <NumField label="Most per repayment" value={f.maxPer} onChange={set('maxPer')} suffix={stable} error={e.maxPer} hint={`At least ${fmtTok(minRepayBudget(d, tipBps ?? 0, tipMax ?? 0n), d, 2)}: a ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee`} />
           <NumField label="Most per day (UTC)" value={f.daily} onChange={set('daily')} suffix={stable} error={e.daily} />
           <NumField label="Wait between repayments" value={f.cooldown} onChange={set('cooldown')} suffix="min" error={e.cooldown} hint="Minimum gap between repayments" />
           <NumField label="Expires in" value={f.days} onChange={set('days')} suffix="days" error={e.days} />

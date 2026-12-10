@@ -2,7 +2,7 @@
 
 Tài liệu này dành cho người hoặc AI agent làm tiếp dự án. Đọc hết trước khi sửa code.
 
-Cập nhật lần cuối: 2026-12-09 (commit `c392eaf`, đã push). **Đọc mục 0 trước**: đó là việc đang làm dở. Các mục 1–11 là bối cảnh; chỗ nào mâu thuẫn với mục 0 thì mục 0 đúng.
+Cập nhật lần cuối: 2026-12-10 (contract v4 trên Arc Testnet; xem mục 0.0). **Đọc mục 0 trước**: đó là việc đang làm dở. Các mục 1–11 là bối cảnh; chỗ nào mâu thuẫn với mục 0 thì mục 0 đúng.
 - Repo: https://github.com/longbds0108/hedgoraDefi, nhánh `main` (xem `git log` để biết commit mới nhất).
 - Dev server: `npm run dev` trong `apps/web`, chạy ở http://localhost:3000.
 - Đặc tả gốc: [ArcShield_Master_Blueprint.md](ArcShield_Master_Blueprint.md), viết dưới tên cũ ArcShield; tên sản phẩm hiện tại là **Hedgora**.
@@ -12,6 +12,23 @@ Cập nhật lần cuối: 2026-12-09 (commit `c392eaf`, đã push). **Đọc m�
 ## 0. Việc đang làm (2026-12-09): kế hoạch "FIX 1–8" + "UX-1..7"
 
 Chủ dự án gửi hai prompt (một giám khảo kỹ thuật chấm 68 điểm; mục tiêu: lên top 3): "FIX 1–8" và phần bổ sung "ĐƠN GIẢN HÓA TRẢI NGHIỆM NGƯỜI DÙNG (UX)". Nội dung đầy đủ đã chép lại ở các mục 0.3–0.5 dưới đây, vì prompt gốc chỉ nằm trong lịch sử chat.
+
+### 0.0 Trạng thái mới nhất (2026-12-10): contract v4
+
+Đợt "NÂNG ĐIỂM HEDGORA LÊN ~90": chủ dự án cho agent tự làm hết, không hỏi lại. Đã xong:
+- **v4 trên Arc Testnet** (block 76541139, verify trên Blockscout): ProtectionManager `0x477f454357B245A74FBae66b62D9d4CC671F65b2`, ReserveVault `0xfBf76f90a15229e6c1De55286067c7E5BA85C1db`, RepayExecutor `0x8c82333fa9ACbC88131a1fa09E89ac7A50e2508d`. Thay đổi: `RepayTooSmall` (từ chối repay < 2 đơn vị nếu không trả hết nợ, `maxPerExecution >= 2.00`), pause có cooldown 7 ngày, version tăng cả khi giảm hạn mức. Danh sách đầy đủ: `docs/NEXT_CONTRACT_VERSION.md` mục "Shipped in v4". Owner = deployer 0xB154…28Be; `setKeeper` cho keeper 0xeB54…0089; feed vẫn là 2 feed cũ (owner 0x0B95…4c4).
+- **Railway:** lần này chủ dự án cho phép đọc log/status và đặt đúng biến `PROTECTION_MANAGER` sang v4 (đã làm, log "keeper started … allowlisted=true"). Ngoài lần này, thoả thuận ở 0.2 vẫn áp dụng.
+- **Proof trên v4:** B1 USDC và EURC (keeper execute sau 3 s / 2 s, lần hai sau cooldown, protected `NotLiquidatable`, unprotected bị thanh lý), case RepayTooSmall (policy #3, 0 execute trong 64 s), B2 12/12 (p50 2 s, p95 3 s), B3 5/5 không có keeper (rút gas ví keeper rồi trả đúng số). Kết quả: `bench/results/2026-12-10/proof-v4.*`, `bench/results/2026-12-10-v4/` (các lần thử hỏng nằm trong `attempt-*/` kèm README). Mọi tx chuyển tiền giữa các ví: `docs/TESTNET_EVIDENCE.md` mục v4.
+- **Policy còn sống:** #8 (USDC) và #9 (EURC) của ví bench, dùng cho B2/B3. Policy #1–#7 đã revoke.
+- **Feed refresher** (`keeper/feed-refresher.mjs`, ký bằng ví feed owner) bám giá BTC Coinbase. Nó chỉ chạy trên máy chủ dự án, trong phiên agent: khi máy hoặc phiên tắt, feed cũ sau 60 phút và keeper không execute được (`StalePrice`). Muốn chạy lâu dài thì cần một worker riêng có `FEED_OWNER_PRIVATE_KEY` (`keeper/README.md`). Việc đó cần tạo service mới trên Railway, nên agent chưa làm.
+- **Keeper:** `KEEPER_RPC_URLS` (nhiều RPC, fallback cho đọc và gửi lại cùng tx đã ký).
+- **Web:** dùng v4. `/protect` qua bài review theo 10 heuristic của Nielsen (`docs/USABILITY_TEST.md` mục 4). Đã sửa: cảnh báo RepayTooSmall và khoá nút Protect, sàn 2.01 (repay 2.00 + tip, `minRepayBudget`), giá cũ, "Acts now" khi giá đã dưới mức kích hoạt.
+- **Còn mở:**
+  - contract nên kiểm tra `maxPerExecution >= minRepay + tip` (`docs/NEXT_CONTRACT_VERSION.md`);
+  - "Reserve first" trên /protect;
+  - feed refresher chưa có host riêng.
+
+Lệnh proof v4: `node bench/proof-v4.mjs run USDC|EURC`, `revoke …`, `second …`; bench: `bench/README.md` mục "Contract v4 flow". Tắt feed refresher (`node keeper/feed-refresher.mjs off`) trước khi proof/bench, bật lại sau.
 
 ### 0.1 Thứ tự (đã chốt với chủ dự án)
 
@@ -181,7 +198,7 @@ Kết quả QA lúc `c392eaf`: forge 178 pass / 0 fail / 4 skip (skip = fork tes
 ### 0.4 Lệnh QA
 
 ```bash
-cd contracts && forge build && FOUNDRY_FUZZ_RUNS=1000 script/test-summary.sh all   # in số pass/fail/skip của forge, web, keeper; lấy số cho docs từ đây, không gõ tay (220/0/4, 224 total from 2026-12-10: each invariant counts as one test; forge 1.8.4's own line says 216/0/4)
+cd contracts && forge build && FOUNDRY_FUZZ_RUNS=1000 script/test-summary.sh all   # in số pass/fail/skip của forge, web, keeper; lấy số cho docs từ đây, không gõ tay (2026-12-10, v4: forge 235/0/4, 239; forge 1.8.4 tự in 230/0/4 vì gộp invariant; web 66; keeper 19 unit + 29 e2e)
 cd contracts && FORK_TESTS=true forge test --match-path "test/fork/*"   # 12/12, dùng RPC public
 cd keeper && npm test                                       # anvil e2e, phải in "all keeper checks passed"
 cd keeper && npm run bench:test                             # "summary checks passed"

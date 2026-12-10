@@ -8,7 +8,7 @@ Loan protection on [Arc](https://docs.arc.io). You keep a USDC or EURC reserve a
 
 **Live (testnet): https://hedgora.vercel.app**
 
-**Status: Arc Testnet = live, unaudited. Arc Mainnet = contracts deployed for integration testing, paused, unaudited, single-key owner, do not use with real funds.** The v3 contracts are deployed and source-verified on Arc Testnet (2026-12-09). The app reads and writes testnet; mainnet is read-only in the app. Collateral on the main test markets is Circle's testnet cirBTC; the lending market and the price feeds are Hedgora's own mocks, because Arc Testnet has no lending protocol and no fresh BTC feed ([docs/SOURCES.md](docs/SOURCES.md)).
+**Status: Arc Testnet = live, unaudited. Arc Mainnet = contracts deployed for integration testing, paused, unaudited, single-key owner, do not use with real funds.** The v4 contracts are deployed and source-verified on Arc Testnet (2026-12-10). The app reads and writes testnet; mainnet is read-only in the app. Collateral on the main test markets is Circle's testnet cirBTC; the lending market and the price feeds are Hedgora's own mocks, because Arc Testnet has no lending protocol and no live keyless BTC feed ([docs/SOURCES.md](docs/SOURCES.md#price-feed-on-arc-testnet)). The testnet feed tracks the live BTC price from Coinbase; proof runs move it on purpose.
 
 ## Architecture
 
@@ -40,26 +40,27 @@ Loan protection on [Arc](https://docs.arc.io). You keep a USDC or EURC reserve a
 | Keeper (Hedgora's script, allowlisted on testnet) | calls `executeProtection` like any executor; for `keeperOnly` policies it is one of the few addresses allowed to | choose amount, recipient or limits |
 | Admin | allowlist keepers and adapters, set the maximum oracle age, pause and unpause | reach any reserve; change a policy's limits |
 
-Execution is permissionless by default: the contract accepts any caller unless the policy opted into `keeperOnly`. On the testnet deployment the Hedgora keeper wallet is allowlisted, so keeper-only policies work. Testnet: the v3 deployer 0xB154…28Be remains owner by decision (the v2 deployer key is not available, so v3 was deployed with a new one). Mainnet owner is a single key, not a multisig.
+Execution is permissionless by default: the contract accepts any caller unless the policy opted into `keeperOnly`. On the testnet deployment the Hedgora keeper wallet is allowlisted, so keeper-only policies work. Testnet: the deployer 0xB154…28Be owns v3 and v4 by decision. Mainnet owner is a single key, not a multisig.
 
-From contract v3 (on testnet since 2026-12-09), adapter changes and the oracle window wait 24 hours behind a timelock, and an admin pause blocks only new exposure (new policies, resumes, top-ups). Each pause lasts at most 7 days; the admin can pause again. A pause only blocks new exposure; protection, revokes and withdrawals keep working. Details, residual risk and the multisig handover: [docs/ADMIN_AND_TRUST.md](docs/ADMIN_AND_TRUST.md).
+Adapter changes and the oracle window wait 24 hours behind a timelock, and an admin pause blocks only new exposure (new policies, resumes, top-ups); protection, revokes and withdrawals keep working. Each pause lasts at most 7 days, and from v4 (on testnet since 2026-12-10) the admin must wait 7 days after a pause before the next one. Details, residual risk and the multisig handover: [docs/ADMIN_AND_TRUST.md](docs/ADMIN_AND_TRUST.md).
 
 ## What is proven where
 
 | Claim | Where it is proven | Evidence |
 |---|---|---|
-| v3 contracts deployed and source-verified | Arc Testnet | [contracts/deployments/arc-testnet.json](contracts/deployments/arc-testnet.json), explorer verification (14 contracts, full match, 2026-12-09); v2 in `arc-testnet-v2.json` |
-| Protected loan survives, unprotected loan is liquidated (v3, USDC and EURC) | Arc Testnet, on chain, 2026-12-10 | keeper repaid 3 s / 2 s after the price step; protected HF 1.3217 reverts `NotLiquidatable`, unprotected HF 0.95 liquidated ([JUDGE.md](JUDGE.md#60-second-proof), [bench/results/2026-12-10/proof-v3.md](bench/results/2026-12-10/proof-v3.md)) |
-| Automatic repayment by the keeper on v3 | Arc Testnet, on chain, 12 runs | 12 of 12 executed; p50 5 s, p95 9 s; p50 10 blocks, p95 19 blocks ([bench/results/2026-12-10/summary.md](bench/results/2026-12-10/summary.md)) |
-| Permissionless execution with a tip (v3) | Arc Testnet, on chain, 5 runs | executed by a wallet with no role while the keeper wallet held 0 USDC (blocks 76532367–76532677); 5 of 5, tip 0.01, p50 1 s, p95 2 s ([JUDGE.md](JUDGE.md)); v2 history: tx `0x56d817e41d4f21f20bb8d87e111608ee3d2705fda3d50a337e5a4c6acb12a364` |
-| Executor gas cost and tip | Arc Testnet, real receipts | v3: 285,372–319,624 gas × 25 gwei = 0.0071–0.0080 USDC; the 0.01 minimum tip is 1.25–1.40 × the gas ([JUDGE.md](JUDGE.md)); v2: 290,752 gas (tx `0x56d817e4…2a364`) |
+| v4 contracts deployed and source-verified | Arc Testnet | [contracts/deployments/arc-testnet.json](contracts/deployments/arc-testnet.json): ProtectionManager, ReserveVault and RepayExecutor verified on the explorer (2026-12-10); adapters, markets and feeds are the v3 ones; v3 in `arc-testnet-v3.json`, v2 in `arc-testnet-v2.json` |
+| Protected loan survives, unprotected loan is liquidated (v4, USDC and EURC) | Arc Testnet, on chain, 2026-12-10 | keeper repaid 3 s / 2 s after the price step; protected HF 1.52 reverts `NotLiquidatable`, unprotected HF 0.95 liquidated ([JUDGE.md](JUDGE.md#60-second-proof), [bench/results/2026-12-10/proof-v4.md](bench/results/2026-12-10/proof-v4.md)); v3 history in `proof-v3.md` |
+| A repayment under 2.00 that does not clear the loan is refused (v4) | Arc Testnet, on chain, 2026-12-10 | funds 1.50 on a 7.50 loan at HF 1.15: `quote()` = `RepayTooSmall`, execute reverts `NotExecutable(11)`, the hosted keeper skipped it for 64 s ([proof-v4.md](bench/results/2026-12-10/proof-v4.md)) |
+| Automatic repayment by the keeper on v4 | Arc Testnet, on chain, 12 runs | 12 of 12 executed; p50 2 s, p95 3 s; p50 3 blocks, p95 5 blocks ([bench/results/2026-12-10-v4/summary.md](bench/results/2026-12-10-v4/summary.md)); v3: 12 of 12, p50 5 s, p95 9 s |
+| Permissionless execution with a tip (v4) | Arc Testnet, on chain, 5 runs | executed by a wallet with no role while the keeper wallet held 0 USDC (blocks 76549305–76549560); 5 of 5, tip 0.01, p50 1 s, p95 2 s ([JUDGE.md](JUDGE.md#proof-on-chain)); v2 history: tx `0x56d817e41d4f21f20bb8d87e111608ee3d2705fda3d50a337e5a4c6acb12a364` |
+| Executor gas cost and tip | Arc Testnet, real receipts | v4: 289,089–324,836 gas × 25 gwei = 0.0072–0.0081 USDC; tip 0.01 = 1.23–1.38 × the gas and 0.20–0.44 % of the repayment ([JUDGE.md](JUDGE.md#gas-and-tip-economics-measured-from-receipts)); v2: 290,752 gas (tx `0x56d817e4…2a364`) |
 | Circle CCTP V2 top-up to a reserve | Base Sepolia and Arc Testnet, on chain | burn `0x636c674ca54575db281b7ed9641d62888405a73d6828eb583bfb2882858f4547`, mint `0xd4c9cee867d0cc763a3100fb4ef5aef5caad8b002bf5ff87d31c6e53c44dbde9`. The transfer ran through the script; the browser flow on `/topup` was not run with a wallet |
-| Limits: caps, daily limit, cooldown, expiry, stale price, tip maths | local Foundry | 220 tests passed, 0 failed, 4 skipped (fork tests), 224 in total on the v3 source, counted by `contracts/script/test-summary.sh` (each of the 5 invariants counts as one test; Foundry 1.8.4's own line reads 216/0/4); with `FORK_TESTS=true` the fork tests run. Run on 2026-12-10 |
+| Limits: caps, daily limit, cooldown, expiry, stale price, minimum repayment, tip maths | local Foundry | 235 tests passed, 0 failed, 4 skipped (fork tests), 239 in total on the v4 source, counted by `contracts/script/test-summary.sh` (each of the 6 invariants counts as one test; Foundry's own line reads 230/0/4); with `FORK_TESTS=true` the fork tests run. Run on 2026-12-10 |
 | Stork signature check and adapter | local harness, and read-only fork of Arc Testnet | `test/StorkPrice.t.sol` (16) and `test/fork/ArcStorkFork.t.sol` (3) |
 | Morpho Blue adapter | fork of Arc Mainnet (live Morpho market; USDC is simulated because Arc's USDC precompile cannot run in forge) | `test/fork/MorphoArcMainnetFork.t.sol` (5, opt-in with `FORK_TESTS=true`) |
 | Aave V4 adapter | fork of Ethereum mainnet | `test/fork/AaveV4MainnetFork.t.sol` (3, opt-in) |
-| Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal, expected policy version, several instances on one key | local anvil | `keeper/test/e2e.mjs`, 28 checks (plus 10 unit tests) |
-| App maths match the contract; tip default, gas warning and the 2.00 floor | local Node tests, and against `previewPolicy` on chain | `apps/web/tests/*.test.ts`, 64 tests; `npm run test:onchain`: 36 of 36 previews equal on 6 real loans (2026-12-10) |
+| Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal, expected policy version, several instances on one key, RPC URL fallback | local anvil | `keeper/test/e2e.mjs`, 29 checks (plus 19 unit tests) |
+| App maths match the contract; tip default, gas warning and the 2.00 minimum repayment | local Node tests, and against `previewPolicy` on chain | `apps/web/tests/*.test.ts`, 66 tests; `npm run test:onchain` against v4: 48 of 48 previews equal (minimum-repayment skip included) on 8 real loans, block 76552548 (2026-12-10) |
 | Audit | **not done** | none |
 
 ## Run it
@@ -90,22 +91,24 @@ With no configuration the app uses the Arc Testnet deployment bundled in `apps/w
 cd contracts
 npm ci               # OpenZeppelin and forge-std via npm
 forge build
-forge test           # 216 passed, 4 skipped on Foundry 1.8.4, which counts the 5 invariants as 1; script/test-summary.sh prints 220/0/4 (224 in total)
+forge test           # 230 passed, 4 skipped on Foundry, which counts the 6 invariants as 1; script/test-summary.sh prints 235/0/4 (239 in total)
 FORK_TESTS=true forge test --match-path 'test/fork/*'   # 12 fork tests (network needed)
 forge coverage --report summary --no-match-coverage '(test|script|mocks)'
 ```
 
-| Contract (v3) | Arc Testnet |
+| Contract (v4) | Arc Testnet |
 |---|---|
-| ProtectionManager | `0xd21bc27Fce74BEc374F9454e4e79af1D522b2642` |
-| ReserveVault | `0xfFE873cDaAF1755268FC130E8d61fc7d79c9B903` |
-| RepayExecutor | `0xebF155711b2668e533fbb45130961550b3e44183` |
+| ProtectionManager | `0x477f454357B245A74FBae66b62D9d4CC671F65b2` |
+| ReserveVault | `0xfBf76f90a15229e6c1De55286067c7E5BA85C1db` |
+| RepayExecutor | `0x8c82333fa9ACbC88131a1fa09E89ac7A50e2508d` |
 
-Coverage of the v3 source (`forge coverage`, 2026-12-09, fork tests excluded):
+The v3 core (ProtectionManager `0xd21bc27Fce74BEc374F9454e4e79af1D522b2642`) stays on chain; the app lists any v3 policy on Home under "Previous version", with one button to stop it and return its funds.
+
+Coverage of the v4 source (`forge coverage`, 2026-12-10, fork tests excluded):
 
 | Contract | Lines | Branches |
 |---|---|---|
-| ProtectionManager | 100.00 % | 98.63 % |
+| ProtectionManager | 100.00 % | 98.75 % |
 | RepayExecutor | 100.00 % | 100.00 % |
 | ReserveVault | 100.00 % | 100.00 % |
 | MorphoBlueAdapter | 100.00 % | 90.48 % |
@@ -120,17 +123,17 @@ The v1 contracts (`contracts/deployments/arc-testnet-v1.json`) are deprecated: t
 cd keeper
 npm ci
 npm run dry          # read-only report
-npm test             # 25 checks on a local anvil chain (needs Foundry)
+npm test             # 19 unit tests, then 29 checks on a local anvil chain (needs Foundry)
 npm run bench:test   # summary generator checks on a fixture
 ```
 
 The keeper subscribes to new Arc blocks over WebSocket and falls back to polling (`INTERVAL_MS`, 1 s) if the subscription fails. Rounds run at most once every `ROUND_MIN_INTERVAL_MS` (2 s): a block that arrives during the wait is skipped, and the next round reads the newest block. Each round it reads every policy and its `quote()` in one Multicall3 snapshot, and sends at most one transaction per policy. Before sending it simulates, then signs once and re-sends the same bytes on transient RPC errors. Two keepers can run at once: the contract refuses the second execution during the cooldown. An optional webhook (`ALERT_WEBHOOK_URL`) receives round failures, low gas and stale prices.
 
-**The testnet keeper on Railway runs this block-subscription build** (pointed at ProtectionManager v2 until its `PROTECTION_MANAGER` variable is switched to v3). Arc's public RPC refused bursts of reads at about one round per block, so rounds are throttled to one every 2 s. No alert webhook is configured on Railway yet. Configuration and the cloud steps are in [keeper/README.md](keeper/README.md).
+**The testnet keeper on Railway runs this build against ProtectionManager v4** (`PROTECTION_MANAGER` = `0x477f…65b2`; log on 2026-12-10: "keeper started", `allowlisted=true`, then a "round" line every 2 s). Arc's public RPC refused bursts of reads at about one round per block, so rounds are throttled to one every 2 s. `KEEPER_RPC_URLS` lists several RPC endpoints for reads and for re-sending the same signed transaction; Railway uses the single default. No alert webhook is configured on Railway yet. Configuration, the cloud steps and the feed refresher are in [keeper/README.md](keeper/README.md).
 
 ## Benchmark
 
-`bench/` contains the price-drop benchmark driver, an independent permissionless executor, and a summary generator that writes `summary.md` from `runs.csv` (no hand-entered numbers). It has **not been run on Arc Testnet yet**. It needs the feed-owner key and prepared policies; see [bench/README.md](bench/README.md).
+`bench/` contains the protected-vs-unprotected proof (`proof-v4.mjs`), the price-drop benchmark driver, an independent permissionless executor, a receipt verifier and a summary generator that writes `summary.md` from `runs.csv` (no hand-entered numbers). Run on Arc Testnet v4 on 2026-12-10: [bench/results/2026-12-10/proof-v4.md](bench/results/2026-12-10/proof-v4.md) and [bench/results/2026-12-10-v4/summary.md](bench/results/2026-12-10-v4/summary.md). See [bench/README.md](bench/README.md).
 
 ## Continuous integration
 
@@ -139,13 +142,13 @@ The keeper subscribes to new Arc blocks over WebSocket and falls back to polling
 ## Known limits
 
 - Unaudited. Arc Mainnet contracts are for integration testing, have a single-key owner, and must not be used with real funds. Their pause is set by `contracts/script/mainnet-pause.mjs`; check `paused()` on the explorer before relying on it.
-- Testnet markets and price feeds are Hedgora mocks. Arc Testnet has no fresh BTC oracle feed, so the feeds are owned by the keeper wallet and refreshed by it. This is labelled in the app.
-- The Morpho Blue adapter is deployed on Arc Mainnet only (v1, integration testing). The Aave V4 adapter is not deployed on any Arc network. The Stork adapter is built, not deployed (no API key; the on-chain BTCUSD value is 166.7 days old).
+- Testnet markets and price feeds are Hedgora mocks; Arc Testnet has no live keyless BTC feed ([docs/SOURCES.md](docs/SOURCES.md#price-feed-on-arc-testnet)). The feeds belong to a separate feed-owner wallet; `keeper/feed-refresher.mjs` keeps them on Coinbase's live BTC price from the project owner's machine (not a hosted service yet). Proof runs pause it and move the price on purpose. This is labelled in the app.
+- The v4 proof runs on the mcirBTC markets: the proof wallets hold about 0.0006 of Circle's cirBTC, short of two loans whose repayment at the trigger reaches the 2.00 minimum.
+- The Morpho Blue adapter is deployed on Arc Mainnet only (v1, integration testing). The Aave V4 adapter is not deployed on any Arc network. The Stork adapter is built, not deployed (no API key; the on-chain BTCUSD value is 171 days old).
 - The testnet keeper has no alert webhook configured yet.
-- Execution latency has not been measured on Arc Testnet.
-- A tip can be smaller than the gas on v2: the v2 permissionless run paid a 0.003855 USDC tip against a measured gas cost of 0.0072688 USDC. Contract v3 (deployed on testnet 2026-12-09) adds a 0.01 minimum tip whenever a tip is offered; see [JUDGE.md](JUDGE.md#gas-and-tip-economics-measured-from-receipts).
-- Refund bug: `executeProtectionWithPrice` did not refund unused `msg.value`, and `StorkPriceAdapter` kept the ETH of skipped updates. The fix is in source with tests (`contracts/test/PriceRefund.t.sol`), and testnet v3 has it; the testnet v2 and mainnet v1 code still has the old behaviour. The Stork path that triggers it is not deployed.
-- Testnet: the v3 deployer 0xB154…28Be remains owner by decision (the v2 deployer key is not available, so v3 was deployed with a new one). Mainnet v1 owner is a single key, `0x4682F12D04C44cD8FBb83C21142e1255626E58D1`, not a multisig.
+- On v2 a tip could be smaller than the gas (0.003855 USDC against 0.0072688 USDC); v3 added a 0.01 minimum tip, and v4 refuses repayments under 2.00 that do not clear the loan, so the floor tip stays within 0.5 % ([JUDGE.md](JUDGE.md#gas-and-tip-economics-measured-from-receipts)).
+- Refund bug: `executeProtectionWithPrice` did not refund unused `msg.value`, and `StorkPriceAdapter` kept the ETH of skipped updates. Fixed since v3 with tests (`contracts/test/PriceRefund.t.sol`); the testnet v2 and mainnet v1 code still has the old behaviour. The Stork path that triggers it is not deployed.
+- Testnet: the deployer 0xB154…28Be owns v3 and v4 by decision. Mainnet v1 owner is a single key, `0x4682F12D04C44cD8FBb83C21142e1255626E58D1`, not a multisig.
 - Activity uses the explorer API and RPC, not a dedicated indexer.
 - Protection reduces debt when conditions are met. Prices can move faster than any keeper, so it does not guarantee against liquidation.
 

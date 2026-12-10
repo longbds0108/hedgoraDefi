@@ -1,18 +1,26 @@
-# Next contract version: changes held back
+# Contract versions: changes held back and changes shipped
 
-Contract v3 is deployed and source-verified on Arc Testnet (2026-12-09). The changes below need new bytecode and are
-**not** deployed. Until then the app or the docs cover each one as described. When a new version is deployed, every
-item needs a Foundry test, and the tests named under "Current behaviour" change with it.
+Contract v4 is deployed and source-verified on Arc Testnet (2026-12-10, `contracts/deployments/arc-testnet.json`). It
+ships every change that was held back after v3. Nothing is held back at the moment; the next candidates are listed at
+the end.
 
-| # | Change | Why | Covered today by | Current behaviour pinned by |
+## Shipped in v4 (2026-12-10)
+
+| # | Change | Why | Test | On chain |
 |---|---|---|---|---|
-| 1 (**priority 1**) | `quote` / `executeProtection` return a new `Skip` when the amount is under 2 units of the debt token **and** under the remaining debt (a repayment that clears the whole debt stays allowed) | The per-repayment cap does not bound the amount from below: when the allocation is nearly used up, the allocation sets the amount and the 0.01 floor tip is paid on whatever is left. Observed on v3: policy #3 repaid 0.107186 USDC with a 0.01 tip, 9.33 % (`0x2fd6ce6188e4f3a93255db447ddbb0a3bc12c8b23c3ede650f32748ecfcd9dce`, block 76525140). | Nothing on chain. The app warns when a policy's funds fall under 2.00; the owner has to top up or revoke. | `TipEconomics.t.sol` (tip formula); observed in `docs/TESTNET_EVIDENCE.md` |
-| 1b | `_validate` requires `maxPerExecution >= 2 × 10^decimals` of the debt token | The tip is `min(max(amount × tipBps / 10_000, MIN_TIP), tipMax, amount)`. Under 2.00 the 0.01 floor is more than 0.5 % of a repayment; at 0.01 or less the tip equals the repayment. | The web form refuses less than 2.00 and the app warns when a policy's funds fall under 2.00 (`apps/web/lib/presets.ts`, `apps/web/tests/presets.test.ts`). A policy created directly on the contract can still set less. | `Permissionless.t.sol`, `TipEconomics.t.sol` (tip formula) |
-| 2 | A gap between two admin pauses (for example a cooldown after `unpause()` or after a pause ends), or a cap on total paused time | Today the admin can `unpause()` and `pause()` at once, or pause again the moment a pause ends, so new exposure can stay blocked for longer than 7 days. Execution and exits are never blocked. | Documented in `ADMIN_AND_TRUST.md` and the app's pause text. | `AdminTimelock.t.sol` (`test_Pause_EndsByItselfAfterSevenDays`, `test_Pause_CanFollowAnotherWithoutGap_KnownLimit`) |
-| 3 | `decreaseAllocation` bumps the policy version, or `executeProtection` takes an `expectedAllocation` | An owner can empty the allocation after an executor's quote. The executor's call then reverts `NotExecutable(NothingToRepay)` (or repays less than quoted), and the executor loses its gas. | Executors simulate before sending (keeper, bench, web). Severity low: no funds at risk. `THREAT_MODEL.md` T18. | `test_DecreaseAllocation_DoesNotBumpVersion_KnownLimit`, `test_PartialDecreaseAllocation_ShrinksTheRepaymentAtTheSameVersion_KnownLimit` in `ExpectedVersion.t.sol` |
+| 1 | `quote` / `executeProtection` return `Skip.RepayTooSmall` (11) when the amount is under 2 units of the debt token **and** under the remaining debt; a repayment that clears the whole debt stays allowed. `previewPolicy` reports it as `skipAtTrigger`. | On v3 the allocation, not the per-repayment cap, set the amount once funds were nearly used up, and the 0.01 floor tip was paid on whatever was left: policy #3 repaid 0.107186 USDC with a 0.01 tip, 9.33 % (`0x2fd6ce6188e4f3a93255db447ddbb0a3bc12c8b23c3ede650f32748ecfcd9dce`). | `MinRepay.t.sol` (unit tests; fuzz `testFuzz_NeverExecutesBelowMinRepayUnlessPayoff`, `testFuzz_TipAtMostHalfAPercent`); invariant `invariant_NoSmallRepaymentAndTipAtMostHalfPercent` | Policy #3 on v4 (funds 1.50, debt 7.50): `quote` = `RepayTooSmall`, execute reverts `NotExecutable(11)`, the hosted keeper skipped it for 64 s ([TESTNET_EVIDENCE.md](TESTNET_EVIDENCE.md#minimum-repayment-on-chain-repaytoosmall-2026-12-10)) |
+| 1b | `_validate` requires `maxPerExecution >= minRepay(token)` = 2 × 10^decimals of the debt token, on create, update and preview | Under 2.00 the 0.01 floor is more than 0.5 % of a repayment. The web form already refused it; a policy created directly on the contract could still set less. | `MinRepay.t.sol` (`InvalidParams("maxPerExecution")` on create, deposit, preview and update) | `minRepay(USDC)` = `minRepay(EURC)` = 2,000,000 |
+| 2 | After a pause, the next `pause()` waits `PAUSE_COOLDOWN` = 7 days from the end of the previous one (`nextPauseAt()`, error `PauseCooldown`) | On v3 the admin could `unpause()` and `pause()` at once, or pause again the moment a pause ended, so new exposure could stay blocked for longer than 7 days. Now new exposure is blocked at most half the time. Execution and exits are never blocked. | `AdminTimelock.t.sol` (`test_Pause_NeedsCooldownAfterUnpause`, `test_Pause_NeedsCooldownAfterExpiry`, `testFuzz_PausedAtMostHalfTheTime`) | `PAUSE_COOLDOWN` = 604,800 s, `nextPauseAt()` = 0 (never paused) |
+| 3 | `decreaseAllocation` bumps the policy version | An owner could empty the allocation after an executor's quote; the executor's call then reverted (or repaid less than quoted) and the executor lost its gas. Now a quote taken before the decrease reverts `VersionChanged` at the version check, before any work. | `ExpectedVersion.t.sol` (`test_DecreaseAllocation_BumpsVersion`, `test_PartialDecreaseAllocation_StaleQuoteReverts_NewVersionRepaysTheRest`, `test_PauseResumeAndIncreaseKeepTheVersion_DecreaseBumpsIt`) | deployed in v4 |
 
-## Source note
+The v3 tests that pinned the old behaviour (`test_DecreaseAllocation_DoesNotBumpVersion_KnownLimit`,
+`test_PartialDecreaseAllocation_ShrinksTheRepaymentAtTheSameVersion_KnownLimit`, `test_Pause_CanFollowAnotherWithoutGap_KnownLimit`)
+were replaced by the tests above.
 
-After the v3 verification, only NatSpec comments in `ProtectionManager.sol` changed (pause wording, 2026-12-09). The
-deployed bytecode is unchanged. A rebuild from the current source gives the same runtime code except the metadata
-hash at the end. The verified source on Blockscout is the one at commit `aaf5413`.
+## Candidates for a later version
+
+| Change | Why | Covered today by |
+|---|---|---|
+| A real price feed behind the test markets | Arc Testnet has no live keyless BTC/USD or EUR/USD feed ([SOURCES.md](SOURCES.md#price-feed-on-arc-testnet)); the mocks follow Coinbase through the feed refresher. On Arc Mainnet the Chainlink BTC/USD feed is the candidate. | `ILendingAdapter.positionState` returns `priceUpdatedAt`, so an adapter on a real feed needs no ProtectionManager change; adapters are added through the 24-hour timelock. |
+| `_validate` requires `maxPerExecution >= minRepay + tip(minRepay)` when `tipBps > 0` | v4 checks `maxPerExecution >= minRepay` (2.00), but repayment + tip must fit in that limit, so a 2.00 limit with a tip can only repay 1.99, which `RepayTooSmall` refuses: such a policy can be created and never acts. Found in the heuristic review of `/protect` ([USABILITY_TEST.md](USABILITY_TEST.md#4-heuristic-review-of-protect-nielsens-10-contracts-v4)). | The web form: `minRepayBudget` in `apps/web/lib/presets.ts` (2.01 with the default tip) sets the suggested funds, the default and minimum "Most per repayment", and the low-funds warning; `previewPolicy` returns `skipAtTrigger = RepayTooSmall` for such a policy, and the page then refuses to submit. A policy made outside the app can still hit it. |
+| Admin handover to a multisig before any mainnet use with funds | Single-key owner today. | `contracts/script/safe-handover.mjs`, [ADMIN_AND_TRUST.md](ADMIN_AND_TRUST.md). |

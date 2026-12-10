@@ -18,7 +18,7 @@ import {
 } from '@/lib/markets';
 import type { MorphoResponse } from '@/lib/morpho-read';
 import { readTestMarkets, type TestMarketsSnapshot } from '@/lib/hedgora';
-import { INTEGRATIONS } from '@/lib/integration-status';
+import { FEED_NOTE, INTEGRATIONS } from '@/lib/integration-status';
 import { ago, fmtTok } from '@/components/hedgora-ui';
 import { CHAIN_NAME, LOGO_SOURCE_LABEL, pickTokenLogo, tokenKey } from '@/lib/token-logos';
 
@@ -676,7 +676,7 @@ export default function MarketsPage() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Markets" sub={source === 'hedgora' ? `${INTEGRATIONS.hedgoraTestMarkets.name} on ${INTEGRATIONS.hedgoraTestMarkets.network}, read on chain at one block. The markets and their price feeds are Hedgora mocks.`
+      <PageHeader title="Markets" sub={source === 'hedgora' ? `${INTEGRATIONS.hedgoraTestMarkets.name} on ${INTEGRATIONS.hedgoraTestMarkets.network}, read on chain at one block. The markets and their price feeds are Hedgora mocks. ${FEED_NOTE}`
           : source === 'morpho' ? `Morpho Blue on ${INTEGRATIONS.morpho.network}, from the Morpho Read API. Read-only in Hedgora.`
           : `Aave V4 on ${INTEGRATIONS.aaveV4.network}, read on-chain. Read-only: Aave V4 is not on Arc.`}
         actions={<div className="mk-pills">

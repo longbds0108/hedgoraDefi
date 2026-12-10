@@ -1,6 +1,6 @@
 # Static analysis and coverage
 
-Run on 2026-12-09 against the contract v3 source (deployed on Arc Testnet on 2026-12-09): first at the FIX 7 commit, then again after the one-step funding and preview functions (UX-1).
+Last run on 2026-12-10 against the contract v4 source (deployed on Arc Testnet on 2026-12-10). Earlier runs on 2026-12-09 against the v3 source: first at the FIX 7 commit, then again after the one-step funding and preview functions (UX-1).
 
 ## Slither
 
@@ -35,11 +35,23 @@ Run on 2026-12-09 against the contract v3 source (deployed on Arc Testnet on 202
 | Medium | incorrect-equality | `ProtectionManager.previewPolicy`: `debtAfter == 0` | **Intended.** A value computed in a view: no debt left means no HF to compute (`test_Preview_DustDebtIsRepaidInFull`). |
 | Medium | unused-return | `ProtectionManager._fund` ignores the amount `depositAndAllocate` received | **Intended.** The `AllocationChanged` event right after reads the allocation itself, which includes what was received. |
 
-### After triage: 23 results, 0 Medium or High
+### After triage (v3): 23 results, 0 Medium or High
+
+### Third run, contract v4 (2026-12-10): 26 results, 0 Medium or High
+
+`slither` exit code 0 with `--fail-medium`. Against v3, 3 more `timestamp` results, all Low:
+
+| Impact | Detector | Where | Verdict |
+|---|---|---|---|
+| Low | timestamp | `ProtectionManager.nextPauseAt()`: `pausedUntil == 0` | **Intended.** The pause cooldown is a 7-day window on `block.timestamp`; `0` marks "never paused". |
+| Low | timestamp | `ProtectionManager._sizeSkip`: `amount == 0`, `amount < debt && amount < minRepay(token)` | **Intended.** The minimum-repayment check compares amounts. Slither flags it because `amount` depends on the daily limit, whose UTC day comes from `block.timestamp`. |
+| Low | timestamp | `ProtectionManager.pause()`: now also `block.timestamp < nextPauseAt()` | **Intended.** Same 7-day window. |
+
+Current results:
 
 | Impact | Detector | Count | Why it stays |
 |---|---|---|---|
-| Low | timestamp | 12 | Expiry, cooldown, daily limit, oracle age, timelock and pause all use `block.timestamp` by design. A validator can shift it by seconds; every window here is minutes to days. |
+| Low | timestamp | 14 | Expiry, cooldown, daily limit, oracle age, timelock, pause and the pause cooldown all use `block.timestamp` by design. A validator can shift it by seconds; every window here is minutes to days. |
 | Low | calls-loop | 2 | `_oldestFeedUpdate` / `_oldestPrice` read at most 4 feeds (Morpho) or the feeds fixed at construction (Aave). A reverting feed blocks only that adapter's execution, which is the right outcome for an unreadable price. |
 | Low | reentrancy-events | 1 | `StorkPriceAdapter.updatePrice` emits after calling the Stork contract. It is reached only through `executeProtectionWithPrice`, which is `nonReentrant`. |
 | Info | low-level-calls | 3 | Native-token refunds of unused oracle fees (`executeProtectionWithPrice`, `StorkPriceAdapter._refund`, `MorphoBlueAdapter.updatePrice`). Each checks the result and reverts `RefundFailed`. |
@@ -52,13 +64,18 @@ Run on 2026-12-09 against the contract v3 source (deployed on Arc Testnet on 202
 
 ## Coverage
 
-`forge coverage --report summary --no-match-coverage "(test|script|mocks)"`, 2026-12-09, 216 tests as Foundry 1.8.4 counts them (220 with each invariant counted; fork tests skipped; rerun after the known-limit tests, figures unchanged):
+`forge coverage --report summary --no-match-coverage "(test|script|mocks)"`, 2026-12-10, contract v4 source, 230 tests as Foundry counts them (235 with each invariant counted; fork tests skipped):
 
 | Contract | Lines | Statements | Branches | Functions |
 |---|---|---|---|---|
-| ProtectionManager | 100.00 % (269/269) | 100.00 % (342/342) | 98.63 % (72/73) | 100.00 % (52/52) |
+| ProtectionManager | 100.00 % (289/289) | 100.00 % (372/372) | 98.75 % (79/80) | 100.00 % (56/56) |
 | RepayExecutor | 100.00 % (15/15) | 100.00 % (24/24) | 100.00 % (4/4) | 100.00 % (2/2) |
 | ReserveVault | 100.00 % (67/67) | 100.00 % (83/83) | 100.00 % (16/16) | 100.00 % (10/10) |
 | MorphoBlueAdapter | 100.00 % (84/84) | 98.46 % (128/130) | 90.48 % (19/21) | 100.00 % (13/13) |
+| AaveV4Adapter | 94.74 % (36/38) | 95.83 % (46/48) | 80.00 % (4/5) | 87.50 % (7/8) |
+| StorkPriceAdapter | 100.00 % (30/30) | 94.29 % (33/35) | 77.78 % (7/9) | 100.00 % (5/5) |
+| **Total** | 99.62 % (521/523) | 99.13 % (686/692) | 95.56 % (129/135) | 98.94 % (93/94) |
+
+The Aave V4 and Stork adapters are also exercised by the fork tests (`FORK_TESTS=true`), which coverage skips.
 
 The one ProtectionManager branch not taken is the `0` arm of `desired = debt > maxDebtAtTarget ? … : 0` in `_size`. Both callers (`_quote` and `previewPolicy`) size the repayment at an HF at or below the trigger, so it cannot be reached: it would need HF ≤ trigger < target and debt ≤ collateral × LT / target at the same time. It stays as a defensive guard.

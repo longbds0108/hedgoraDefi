@@ -17,7 +17,7 @@ import { READ_ONLY_REASON, explorerTx } from '@/lib/chain';
 import type { ActivityItem, PolicyLive, PositionLive } from '@/lib/hedgora';
 import { usePortfolio } from '@/lib/portfolio';
 import {
-  assetName, distanceToLiquidationPct, fmtMoney, fundsAlmostEmpty, liquidationPrice, liquidationPriceForDebt, minMaxPerExecution, previewLocal, priceAt, repaymentsCovered,
+  assetName, distanceToLiquidationPct, fmtMoney, fundsAlmostEmpty, liquidationPrice, liquidationPriceForDebt, previewLocal, priceAt, repaymentsCovered,
 } from '@/lib/presets';
 
 const WEEK = 7 * 86400;
@@ -134,7 +134,8 @@ function ProtectedCard({ pos, pol, items }: { pos: PositionLive; pol: PolicyLive
   const recent = last && last.time !== null && data!.blockTime - last.time < WEEK ? last : null;
   const pm = net.deployment.protectionManager as `0x${string}`;
   const call = (functionName: string) => ({ address: pm, abi: protectionManagerAbi, functionName, args: [pol.id] });
-  const low = fundsAlmostEmpty(pol.allocation, dec) || (pv.repayAtTrigger > 0n && pol.allocation < pv.repayAtTrigger + pv.tipAtTrigger);
+  const tooLittle = fundsAlmostEmpty(pol.allocation, dec, pol.params);
+  const low = tooLittle || (pv.repayAtTrigger > 0n && pol.allocation < pv.repayAtTrigger + pv.tipAtTrigger);
   const endsSoon = !pol.expired && pol.params.expiry - data!.blockTime < WEEK;
   const paused = pol.status === 'paused';
   const adminPaused = data!.paused;
@@ -157,7 +158,7 @@ function ProtectedCard({ pos, pol, items }: { pos: PositionLive; pol: PolicyLive
       <span className="tiny muted">Health factor <HfValue hf={pos.hf} trigger={pol.params.trigger} /></span>
       {low && (
         <Notice tone="warning" role="status" title="Protection funds are almost empty">
-          {cash(pol.allocation)} left{pv.repayAtTrigger > 0n ? <>, less than one repayment ({cash(pv.repayAtTrigger + pv.tipAtTrigger)})</> : null}{pol.allocation < minMaxPerExecution(dec) ? ' and under 2.00' : ''}. Top up so the next fall is covered.
+          {cash(pol.allocation)} left{pv.repayAtTrigger > 0n ? <>, less than one repayment ({cash(pv.repayAtTrigger + pv.tipAtTrigger)})</> : null}{tooLittle ? ', too little for a 2.00 repayment once the fee is taken out' : ''}. Top up so the next fall is covered.
         </Notice>
       )}
       {endsSoon && <Notice tone="warning" role="status" title={`Protection ends on ${fmtDate(pol.params.expiry)}`}>Change the end date to keep it running.</Notice>}

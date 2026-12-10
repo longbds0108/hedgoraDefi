@@ -11,7 +11,7 @@
  *
  * Imports carry the .ts extension so `node --test` can load this file (tests/presets.test.ts).
  */
-import { DEFAULT_TIP_BPS, MIN_TIP_6DP, defaultTipMax, tipFor } from './tip.ts';
+import { DEFAULT_TIP_BPS, DEFAULT_TIP_MAX_6DP, MIN_TIP_6DP, defaultTipMax, tipFor } from './tip.ts';
 
 /** Smallest "Max per repayment" the form accepts, in whole tokens (USDC and EURC). */
 export const MIN_MAX_PER_EXECUTION_DISPLAY = '2.00';
@@ -25,19 +25,49 @@ export const MIN_MAX_PER_EXECUTION = minMaxPerExecution(6);
 export const MAX_PER_EXECUTION_TOO_LOW =
   `At least ${MIN_MAX_PER_EXECUTION_DISPLAY} so the executor tip stays under 0.5 % of each repayment.`;
 
-/** Form check for "Max per repayment". `maxPer` is in base units; null means the field does not parse. */
-export function maxPerExecutionError(maxPer: bigint | null, decimals: number): string | null {
+/**
+ * Smallest budget (max per repayment, protection funds) that still leaves a 2.00 repayment once the tip is taken out:
+ * the contract sizes amount + tip <= budget, so a budget of exactly 2.00 with a tip repays 1.99, which v4 refuses
+ * (Skip.RepayTooSmall) unless it clears the loan. Rounded up to the cent: 2.01 with the default tip, 2.00 with none.
+ */
+export function minRepayBudget(decimals: number, tipBps: number = DEFAULT_TIP_BPS, tipMax: bigint = DEFAULT_TIP_MAX_6DP): bigint {
+  const floor = minMaxPerExecution(decimals);
+  const step = 10n ** BigInt(Math.max(0, decimals - 2));
+  let b = floor;
+  while (b - tipFor(b, tipBps, tipMax) < floor) b += step;
+  return b;
+}
+
+/** A base-unit amount as a plain 2-decimal string (rounded down), for form messages. */
+const twoDp = (x: bigint, decimals: number) => {
+  const c = x / 10n ** BigInt(Math.max(0, decimals - 2));
+  return `${c / 100n}.${(c % 100n).toString().padStart(2, '0')}`;
+};
+
+/** Message when "Max per repayment" meets the contract floor but the tip would take the repayment under it. */
+export const maxPerBelowBudget = (need: bigint, decimals: number) =>
+  `At least ${twoDp(need, decimals)}: the fee comes out of each repayment, and the repayment itself must be at least ${MIN_MAX_PER_EXECUTION_DISPLAY}.`;
+
+/**
+ * Form check for "Max per repayment". `maxPer` is in base units; null means the field does not parse. With the tip
+ * terms, also refuses a limit whose repayment would fall under 2.00 once the tip is taken out (minRepayBudget).
+ */
+export function maxPerExecutionError(maxPer: bigint | null, decimals: number, tip?: { tipBps: number; tipMax: bigint }): string | null {
   if (maxPer === null || maxPer === 0n) return 'Enter an amount above zero';
   if (maxPer < minMaxPerExecution(decimals)) return MAX_PER_EXECUTION_TOO_LOW;
+  if (tip) {
+    const need = minRepayBudget(decimals, tip.tipBps, tip.tipMax);
+    if (maxPer < need) return maxPerBelowBudget(need, decimals);
+  }
   return null;
 }
 
 /**
- * Protection funds are "almost empty" when what is left could not pay one full-size repayment at the floor.
- * Zero is included: the policy can then repay nothing at all.
+ * Protection funds are "almost empty" when what is left could not pay one 2.00 repayment plus its tip (with the
+ * policy's tip terms when given, the default tip otherwise). Zero is included: the policy can then repay nothing.
  */
-export function fundsAlmostEmpty(remaining: bigint, decimals: number): boolean {
-  return remaining < minMaxPerExecution(decimals);
+export function fundsAlmostEmpty(remaining: bigint, decimals: number, tip?: { tipBps: number; tipMax: bigint }): boolean {
+  return remaining < minRepayBudget(decimals, tip?.tipBps, tip?.tipMax);
 }
 
 export const FUNDS_ALMOST_EMPTY = 'Protection funds are almost empty';
@@ -146,12 +176,12 @@ export function openTerms(p: Preset, decimals: number): Terms {
 
 /**
  * Suggested protection funds: two repayments at the trigger with their fees (2 × (repayAtTrigger + tipAtTrigger); the
- * caller passes the sum), rounded up to the cent, and never
- * under the 2.00 floor, below which the minimum executor tip is more than 0.5 % of a repayment.
+ * caller passes the sum), rounded up to the cent, and never under minRepayBudget (2.01 with the default tip): one
+ * 2.00 repayment plus its fee, the least the contract will act on.
  */
 export function suggestedFunds(repayAtTrigger: bigint, decimals: number): bigint {
   const two = roundUpTo(2n * repayAtTrigger, cent(decimals));
-  const floor = minMaxPerExecution(decimals);
+  const floor = minRepayBudget(decimals);
   return two > floor ? two : floor;
 }
 
@@ -163,13 +193,14 @@ export function maxFunds(walletBalance: bigint, symbol: string): bigint {
 
 /**
  * Defaults for the Advanced fields once the preset and the funds are known:
- * - max per repayment: the repayment at the trigger, rounded up to the cent; at least 2.00; at most the funds;
+ * - max per repayment: the repayment at the trigger, rounded up to the cent; at least minRepayBudget (2.01: a 2.00
+ *   repayment plus the default tip); at most the funds;
  * - daily limit: twice that, at most the funds (never under the max per repayment, which the contract requires);
  * - cooldown 60 s, expiry 90 days, the default tip (lib/tip.ts), anyone may execute.
- * Returns null when the funds are under 2.00: the form then asks for more.
+ * Returns null when the funds are under minRepayBudget: the form then asks for more.
  */
 export function defaultTerms(p: Preset, repayAtTrigger: bigint, funds: bigint, decimals: number): (Terms & { cooldown: number; expiryDays: number; keeperOnly: false }) | null {
-  const floor = minMaxPerExecution(decimals);
+  const floor = minRepayBudget(decimals);
   if (funds < floor) return null;
   let maxPer = roundUpTo(repayAtTrigger, cent(decimals));
   if (maxPer < floor) maxPer = floor;

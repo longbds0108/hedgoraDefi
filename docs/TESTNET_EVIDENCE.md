@@ -4,7 +4,161 @@ Every transaction below can be opened on `https://explorer.testnet.arc.io/tx/<ha
 `https://sepolia.basescan.org/tx/<hash>`). "Local" means a test that ran on this machine; "Arc Testnet" means a transaction
 that is on chain. Nothing here is estimated: where something did not run, it says "Not run" and why.
 
-# v3 deployment (current), 2026-12-09
+# v4 deployment (current), 2026-12-10
+
+Manifest: `contracts/deployments/arc-testnet.json` (version 4), deploy block 76,541,139. Deployed with
+`contracts/script/deploy-core-v4.mjs` by the deployer `0xB154F7928c3C38b2e44AaED02b63ee47952228Be`: a new ReserveVault,
+ProtectionManager and RepayExecutor; the v3 adapters, markets, feeds and mcirBTC are reused and registered in the
+ProtectionManager constructor. The three new contracts are source-verified on the explorer (Blockscout, full match,
+checked 2026-12-10 via `/api/v2/smart-contracts/<address>`). v3 is kept in `contracts/deployments/arc-testnet-v3.json`.
+
+| Step | Transaction | Block |
+|---|---|---:|
+| deploy ReserveVault `0xfBf76f90a15229e6c1De55286067c7E5BA85C1db` | `0xb7ae2fb8da10772770386746d8437eb914ad41c46c9e9da181d16cd2bb0193cb` | 76541139 |
+| deploy ProtectionManager `0x477f454357B245A74FBae66b62D9d4CC671F65b2` | `0xe359bd740b1c84425469a64b16e429f81a0a23d475d8e2dbb0bfdecbef985cf7` | 76541145 |
+| deploy RepayExecutor `0x8c82333fa9ACbC88131a1fa09E89ac7A50e2508d` | `0xb54012e52ef8662d734316eb1f3438db1032c324ecdbc18ca4c43a30bddffaae` | 76541149 |
+| `bindExecutor` | `0xc1d702c079317b23e9d0c678da8e7198fc60ed8b09617650b1ab2f427c7db42c` | 76541151 |
+| `vault.bind` | `0xb1d7cf4e83d3cf2f8cd2669b7911bc22734ae0bfee7c40aa92b8bc728c47f92b` | 76541153 |
+| `setKeeper(0xeB547BF08F04bcF8911dCCD0989175513a9E0089, true)` | `0xa2882d012fe14bbfe1d04a2a530ee5f81b5b87bbdf13c89cfbd322021d18a4ef` | 76541155 |
+
+## Roles and constants (read on chain by `eth_call` at block 76,550,549)
+
+| Check | Value |
+|---|---|
+| `ProtectionManager.owner()` / `pendingOwner()` | `0xB154F7928c3C38b2e44AaED02b63ee47952228Be` / none |
+| `vault()` / `executor()` | `0xfBf76f90a15229e6c1De55286067c7E5BA85C1db` / `0x8c82333fa9ACbC88131a1fa09E89ac7A50e2508d` |
+| `ReserveVault.manager()` / `executor()`; `RepayExecutor.manager()` | the manager and executor above; the manager above |
+| `isKeeper` keeper `0xeB54…0089` | true |
+| `isAdapter` for the four v3 adapters (cirbtc-usdc, cirbtc-eurc, mock-usdc, mock-eurc) | true ×4 |
+| `ReserveVault.supportedToken` USDC / EURC | true / true |
+| `maxOracleAge` / `paused()` / `MIN_TIP` / `ADMIN_DELAY` | 3600 s / false / 10,000 (0.01) / 86,400 s |
+| `PAUSE_DURATION` / `PAUSE_COOLDOWN` / `nextPauseAt()` | 604,800 s / 604,800 s / 0 (never paused) |
+| `MIN_REPAY_UNITS` / `minRepay(USDC)` / `minRepay(EURC)` | 2 / 2,000,000 (2.00) / 2,000,000 (2.00) |
+
+## Hosted keeper switched to v4 (2026-12-10)
+
+Railway variable `PROTECTION_MANAGER` set to `0x477f454357B245A74FBae66b62D9d4CC671F65b2` (no other variable changed).
+The first redeploy crashed (`ERR_MODULE_NOT_FOUND /app/rpc-urls.mjs`: the Dockerfile copied files one by one and missed
+the new module); fixed in commit `113aa6f`, with `keeper/test/dockerfile.test.mjs` checking that every local import is
+copied. Deployment `37f4f780…` log, 2026-12-10T05:17:51Z: "keeper started" with `manager="0x477f454357B245A74FBae66b62D9d4CC671F65b2"`,
+`allowlisted=true`, then a "round" line every 2 s.
+
+## v3 funds recovered before the v4 proof (2026-12-10)
+
+`bench/recover-v3.mjs` stopped the two v3 bench policies of the protected wallet `0x42614A8782C36D94125d995f14BD12260e6E31D4`
+and withdrew their funds from the v3 vault (`bench/results/2026-12-10/recover-v3.json`):
+
+| Step | Transaction | Block | Amount |
+|---|---|---:|---:|
+| revoke v3 policy #5 | `0x6798c32b09d6928f6e81ebde95d8f861b450b0d4a90541bd188f2084afe3ce2a` | 76541612 | 9.506739 USDC to the reserve |
+| revoke v3 policy #6 | `0x9a0a3eacdb506304aca91a310d17a2dceac17831d7509ba0bb45d32275498581` | 76541615 | 12.186891 EURC to the reserve |
+| withdraw USDC from the v3 vault | `0xbd59a19e16768c771ebf33b135385b89ddab8b05f5560d42088152b34b1d71e5` | 76541619 | |
+| withdraw EURC from the v3 vault | `0x315aa9aeb3b6e4ac167be06d82d938bd41c529cdf47a6ce288068e72931e0897` | 76541623 | |
+
+## Feed refresher (2026-12-10)
+
+`keeper/feed-refresher.mjs`, signed by the feed owner `0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4`, run on the project
+owner's machine. Full log: `bench/results/2026-12-10/feed-refresher.log` (12 updates, all status 1; 2 sends refused by
+the public RPC with "eth_sendRawTransaction does not exist", posted on a later pass). Paused from 05:19 to 06:01 UTC
+for the proof and the benchmark: no update in that window; the proof scripts posted their own prices.
+
+| Time (UTC) | Feed | From → to | Why | Block | Transaction |
+|---|---|---|---|---:|---|
+| 04:57:43 | cirBTC/USD | 38,146.99 → 48,842.79 | age | 76541992 | `0xf3b49de5616ef035d0b4a92d4b39c835a7d4cfe28aa7b511511b1fdb1f141721` |
+| 04:57:45 | cirBTC/EUR | 45,166.03 → 44,900.08 | age | 76541995 | `0x55ad2b3f863f5421706981f03b9f64ece382aff6843d70c842be1bd7ffda0284` |
+| 04:59:58 | cirBTC/USD | 48,842.79 → 48,777.20 | move | 76542262 | `0xa42e83a4a47416c58859da6053609a87b2204b2b82942ab63fd80e2996ae7ca1` |
+| 05:00:00 | cirBTC/EUR | 44,900.08 → 44,844.41 | move | 76542265 | `0x7fa3f1214637e2c72711f86f52de4208fdb22d0fd3959b485ed9d9dc1fcaa054` |
+| 05:10:21 | cirBTC/USD | 48,777.20 → 48,731.90 | age | 76543508 | `0x024834f0c78184ccd60213cafe95882be809f115238e20ddb1e02225b44e9dd9` |
+| 05:10:54 | cirBTC/EUR | 44,844.41 → 44,796.75 | age | 76543573 | `0xa0ced945fd5a328704c1a63bfc5ce7b17c956b83ae2c19c1c6746ac3367fbc36` |
+| 05:16:06 | cirBTC/USD | 48,731.90 → 48,783.42 | move | 76544197 | `0x7d7c4c473ee3d0b95931bb1f367605da36341975b0f81fff7031e8b8747d4c05` |
+| 05:18:43 | cirBTC/EUR | 44,796.75 → 44,854.60 | move | 76544511 | `0xdd2edfab0909b604d82d72b40d2a095e65cac946df7e5e56b17ed1e5e64b529a` |
+| 06:01:24 | cirBTC/USD | 48,619.78 → 48,764.70 | move | 76549633 | `0xf196dbfb5d0a4e6e3f107eed9ee189636115b0b84841726be4846a279f1b472f` |
+| 06:01:25 | cirBTC/EUR | 44,687.70 → 44,820.35 | move | 76549636 | `0x544ac79340949129518d90b14f3fe3a660ba48f29ceb0bfd54d81fd842886906` |
+| 06:02:59 | cirBTC/USD | 48,764.70 → 48,818.52 | move | 76549825 | `0xb5b212ee3c663e4c30944fe8884d04cd400910332a9f4e8843cf99377ac22c1c` |
+| 06:05:36 | cirBTC/USD | 48,818.52 → 48,746.41 | move | 76550138 | `0x013bbf2f3909fb125907b047f7d6512814ed1152d1b3bf1b195109a3dc1d03f7` |
+
+The refresher keeps running after these rows; later updates are appended to the same log.
+
+## Transfers between project wallets (2026-12-10, v4 work)
+
+Only the two kinds agreed with the project owner: market liquidity for the proof from the bench wallet, and the keeper's
+gas taken away and given back for the permissionless phase. Read back with `eth_getLogs` (ERC-20 `Transfer` between
+the project wallets since block 76,541,000) and from `keeper-gas.json`.
+
+| What | From → to | Amount | Transaction | Block |
+|---|---|---:|---|---:|
+| Market liquidity, B1 proof (mock-usdc) | bench `0xe562…63d9` → deployer `0xB154…28Be` | 4.154950 USDC | `0xc6d42399669f9acdb1fb529ddf2fdbfeb44ff3710c06f0581fc2299b20d14ec1` | 76544820 |
+| Market liquidity, benchmark (mock-usdc) | bench → deployer | 14.003344 USDC | `0x5835423649ea8e3d0c7da9e783b5f539f983599a8a036a676da50db46658cfc6` | 76545858 |
+| Keeper gas taken (benchmark attempt 3) | keeper `0xeB54…0089` → bench | 76.385474937344309338 USDC | `0xbf928f14a1d2471ee127ca3721c890885770933ad03baa7d3954a9764bc695ca` | 76547760 |
+| Keeper gas given back (same amount) | bench → keeper | 76.385474937344309338 USDC | `0x52a7ec2e5466cc02d1391219654597b41f107c78c0fbf18d5c81d0404526a95e` | 76548002 |
+| Keeper gas taken (permissionless phase) | keeper → bench | 76.356514212344309338 USDC | `0xec7cae8f9ae0718259ba28a98329715f68aa41bf473b2c593b4827fc28727b9b` | 76549305 |
+| Keeper gas given back (same amount) | bench → keeper | 76.356514212344309338 USDC | `0x3d2c368e47a68514330fbb97c2ab6011fb904de7119f07c37072738450a95871` | 76549560 |
+
+The EURC liquidity was supplied by the protected wallet from its own EURC (market deposits, not transfers between
+wallets): 4.206717 EURC `0x8b94d06d8a3409b4fa1690be59e62eafdefd52cf4f98e7830acd4e0a5d894fcb` (block 76544886) and
+15.618019 EURC `0xd4078372175b2a73519c8ca645f0d2e58c495fc7788ecbda017fcdad3c21ae52` (block 76545978). The bench wallet
+kept its 4.17 EURC for the B1 liquidation.
+
+## B1 proof on v4: protected loan survives, unprotected loan is liquidated (2026-12-10)
+
+`bench/proof-v4.mjs` on the mcirBTC markets (`mock-usdc`, `mock-eurc`), base price = the feed's live price at setup
+(48,783.42 USD, 44,854.60 EUR). Feed refresher paused; no other v4 policy was live (the hosted keeper's rounds showed
+`policies=0`). Full record: `bench/results/2026-12-10/proof-v4.md` (generated from `proof-v4.json`); summary in
+[JUDGE.md](../JUDGE.md#60-second-proof). All 22 transactions re-read with `eth_getTransactionReceipt` (status 1,
+right contract, expected event).
+
+| | USDC (policy #1) | EURC (policy #2) |
+|---|---|---|
+| Create with permit (funds 4.55, max 2.26) | `0x7f1d5aae553bd4679d4234c13715c88e5a0d8bd349f48321a992cbc93230a813` | `0x1ccf74d0197e89ddc6c42a86d48a082f15399e5f066664e8b6c9f51ab88afea4` |
+| Price step 1 (both HF 1.15) | `0x727ffd8cc1b8cdd081507f88e450fa42bd788d53b4941c095a3f13eabea96d6e` (block 76544945) | `0x06a73bc14fda42014649420965c9c1eda3cff0278c4f4a582f430aa66cd73f54` (block 76545208) |
+| Keeper execution | `0x046f73512d80013bf40ccf0168b77b18954807788ce57714a35d527cf88df51f` (block 76544951, 3 s), 2.25, HF 1.15 → 1.4154 | `0x0e5b9710212a9f54e997aa912654d54c288e0c22a55a1578adc5d3d4ca865ed2` (block 76545212, 2 s), 2.25, HF 1.15 → 1.4154 |
+| Price step 2 (unprotected HF 0.95) | `0x508b8743ba534b1843d81b9a7c6d88c908bfa9e947670135f39f9e983ba402dd` | `0xbf3f16cf59d5755e99e765947b59b993bb716e0a923130b15f7d44a22c79e226` |
+| Second execution (2 s after the cooldown) | `0xcd9f57d0e4f6632d2a7d22f013eff071b7baaac234094c49de535df7e06a8252`, HF 1.1692 → 1.52 | `0x57aa4265dd049d950cee46243dd7e7d9c78bc0c4b3c4cbf42d0fcdc7c85617a5`, HF 1.1692 → 1.52 |
+| Liquidate protected (simulated) | reverts `NotLiquidatable` at block 76545081 | reverts `NotLiquidatable` at block 76545339 |
+| Liquidate unprotected | `0x1b67ec4f7e305c4807cc723f908cbac78329c290fcf2800d0e4b4cd50dba069e`, 6.000002 USDC | `0x36b0f88332c480bdbce5e8d71d7f0209865df9cafb61df4dfd69e2599bcf6012`, 4.174649 EURC |
+| Restore base price | `0xc5b9292b996bed57b156bfd28a8c22dc52c123d3bc0e3413e4e78b0df667a1a9` | `0x6e2f0d0c5dc5d7385180fbb3826cf46e5a4190de2370c96edfad5ffbb736ac74` |
+| Revoke policy | `0x2542fc8b05d8021488fc59bf44ba2f36209bbcaca4ad682411fba15c2994c347` | `0x67173e137103ebd83a29d5bce279b1b7cc05c1d9b002d55a26209ae507f58760` |
+
+The script's first version stopped watching 60 s after price step 2, before the policy cooldown ended, so the USDC
+second execution was filled from chain logs afterwards (`proof-v4.mjs second USDC`); the EURC run already waited
+through the cooldown.
+
+## Minimum repayment on chain: `RepayTooSmall` (2026-12-10)
+
+Policy #3 on the protected wallet's mock-usdc loan (debt 7.500009), funded with 1.50, max 5.00 per repayment
+(`0x29804ff9a2ade939f0c23fcf2c6e1e35ce7227307947efb0507cad2efa97db13`). Price step
+`0xb9e63de170bd2db4d911c717ad91d8e6e7b6980f0ece21c58ce7a479bc7b1819` at block 76545400 → HF 1.15. `quote(3)` at that
+block: skip `RepayTooSmall` (11), desired 2.109378, amount 1.49, tip 0.01. A third-party `executeProtection` simulated
+at that block reverts `NotExecutable(11)`. No `ProtectionExecuted` for policy #3 from block 76545400 to 76545524 (64 s);
+the hosted keeper's log lists the policy in 33 rounds, 31 with skip `RepayTooSmall`
+(`bench/results/2026-12-10/keeper-log-repaytoosmall.log`). Price restored
+`0x482796076fbdc3adfeb345793f0256e5a1bed994b18c621616ffec6983d8f26c`, policy revoked
+`0x31cf002caa4dcd80cfea86572f1d681875991ed522cfb48dbd8fa8dc012309fa`.
+
+## Latency benchmark on v4 (2026-12-10)
+
+`bench/results/2026-12-10-v4/` ([README](../bench/results/2026-12-10-v4/README.md)): policies #8 (USDC) and #9 (EURC)
+on the protected wallet, 32.00 loans at HF 1.60 at the live Coinbase price, max 5.00 per repayment, no cooldown.
+Hosted keeper: 12 of 12, p50 2 s, p95 3 s. Permissionless, keeper wallet at 0 gas from block 76549305 to 76549560,
+executor `0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9`: 5 of 5, p50 1 s, p95 2 s; keeper nonce 498 and balance 0
+before and after every run (`keeper-guard.json`). All 34 transactions re-read by `bench/verify-runs.mjs`.
+
+Earlier attempts the same day, kept with a README each:
+- `attempt-1/`: 10 of 12 on policies #4 and #5. The cap-binding drop to HF 1.05 made the keeper repay twice in one run
+  (no cooldown), so by run 11 the loans asked for less than 2.00 and v4 refused them (`RepayTooSmall`). Policies #4 and
+  #5 revoked (`0x38b9fc45804f142472a30cb97c8b3499c8c57aea3a4d0a8f5c565014139f5de8`,
+  `0x394a960a613cf861f6659d1df6747c487fbfc8bb4d6b41013efd2fc1063f93ef`).
+- `attempt-2/`: the keeper-gas drain was refused by the RPC and the chained command went on; permissionless run 1 was
+  executed by the bench wallet while the keeper's own transaction reverted in the same block
+  (`0x276083c02f49ec86038e9814ed4bac26d5d0e99aebff68dae36c684855b91733`); the guard marked it failed and stopped.
+- `attempt-3/`: 17 of 17 on policies #6 and #7, superseded: the base price was a drop price left by attempt 1
+  (2,504–7,327 USD), not the live price. Policies #6 and #7 revoked
+  (`0x5633d03498c6bd34f6067a8fa7af558d46e419ca8b47a31d1a9c3565111e6ffa`,
+  `0x71b4dadbdd609e76c8bdd381e44a4e5f9e3ab5f7bf7b62db1a41f18af93d0655`).
+
+Policies #8 and #9 stay live after the benchmark (the hosted keeper watches them at the live price).
+
+# v3 deployment (replaced by v4 on 2026-12-10), 2026-12-09
 
 Manifest: `contracts/deployments/arc-testnet.json`, deploy block 76,443,788. Deployed with
 `contracts/script/deploy-testnet.mjs` by a new deployer, `0xB154F7928c3C38b2e44AaED02b63ee47952228Be` (the v2 deployer's key is not
@@ -167,7 +321,8 @@ last one (the benchmark loan starts each run at a higher HF), so the later drops
 The last execution of each policy used up its funds (allocation 0 afterwards, read on chain), so it repaid less than the
 target needed. These small repayments show the known limit on tips (THREAT_MODEL T17): the 0.01 minimum tip is up to 9.3 %
 of a 0.107 repayment. The app refuses "Max per repayment" under 2.00 and warns when funds fall under 2.00, but a policy
-whose funds run low still pays the floor tip on the remainder; the next contract version checks this in `_validate`.
+whose funds run low still pays the floor tip on the remainder; v4 refuses such repayments (`RepayTooSmall`, see the v4
+section above). Since the v4 heuristic review the app's floor is 2.01 with the default tip: a 2.00 repayment plus its fee.
 
 ## Permissionless phase on v3 (2026-12-10): keeper not fully stopped
 

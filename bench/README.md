@@ -2,28 +2,35 @@
 
 This is an on-chain benchmark, not a simulation. It requires prepared Arc Testnet policies funded with test USDC/EURC reserve and owner-controlled Hedgora mock price feeds. It sends a real feed update for each run; the executor can spend that policy's allocated test reserve. Contracts are unaudited.
 
-## Contract v3 flow (2026-12)
+## Contract v4 flow (2026-12-10)
 
-All scripts read keys from `keeper/.env` and `contracts/.env` (git-ignored) and never print them. They run on Arc Testnet only and refuse any other chain.
+All scripts read keys from `keeper/.env` and `contracts/.env` (git-ignored) and never print them. They run on Arc Testnet only and refuse any other chain. Results of the v4 run: [results/2026-12-10/proof-v4.md](results/2026-12-10/proof-v4.md) and [results/2026-12-10-v4/](results/2026-12-10-v4/README.md); the v3 run stays in `results/2026-12-10/` (`proof-v3.md`, `summary.md`).
 
 | Step | Command (from the repo root unless noted) | What it does |
 |---|---|---|
+| Pause the feed refresher | `node keeper/feed-refresher.mjs off` | the proof moves the price on purpose; `proof-v4.mjs` refuses to run while the refresher is on. `on` afterwards |
 | Preflight (read-only) | `node bench/preflight.mjs` | eth_call checks: keeper allowlisted, adapters on, feed owner, market rates and liquidity, wallet balances |
-| Proof setup | `node bench/proof-v3.mjs setup` | fresh base prices; liquidity from the deployer; two identical cirBTC loans at HF 1.60 per debt token (protected and unprotected wallets) |
-| Proof | `node bench/proof-v3.mjs run USDC`, then `run EURC`, then `verify` | preview, create with a permit (one transaction), price step to HF ~1.15, wait for the keeper, price step so the unprotected loan is below 1.00, simulate liquidating the protected loan (expected `NotLiquidatable`), liquidate the unprotected loan, restore the price; `verify` re-reads every receipt. Writes `results/<date>/proof-v3.json` and `proof-v3.md` |
-| Bench cases | `node bench/prepare-bench.mjs auto` (or `permissionless`) | brings the two mcirBTC loans back to HF 1.60 at the base price, creates or tops up their policies (max per repayment 5.00, no cooldown), writes `bench/cases.json` (12 or 5 cases) |
-| Keeper phase | from `keeper/`: `BENCH_MODE=auto BENCH_START_KEEPER=no npm run bench` | measures the hosted keeper on v3 (needs only the feed-owner key) |
-| Permissionless phase | from `keeper/`: `BENCH_MODE=permissionless BENCH_KEEPER_STOPPED_CONFIRMED=yes npm run bench` | every keeper stopped first; the wallet in `BENCH_EXECUTOR_PRIVATE_KEY` (no role) executes; each receipt must show that wallet and a tip of at least `MIN_TIP` |
+| Proof setup | `node bench/proof-v4.mjs setup` | base price = the feed's current (live) price; liquidity (USDC from the deployer, funded by the bench wallet; EURC from the protected wallet's own EURC when the bench wallet is short); two identical mcirBTC loans of 12.00 at HF 1.60 per debt token (protected and unprotected wallets) |
+| Proof | `node bench/proof-v4.mjs run USDC`, `revoke USDC`, `run EURC`, `revoke EURC` | preview (must not skip, repayment at the trigger at least 2.00), create with a permit (one transaction), price step to HF ~1.15, wait at most 60 s for the keeper, price step so the unprotected loan is below 1.00, wait for a second repayment through the policy cooldown, simulate liquidating the protected loan (expected `NotLiquidatable`), liquidate the unprotected loan (up to the close factor, or what the liquidator holds), restore the price; then revoke the policy |
+| Minimum repayment | `node bench/proof-v4.mjs toosmall` | a policy funded with 1.50 on a loan above 2.00: `quote()` must say `RepayTooSmall`, a third-party execute must revert, and no execution may appear for 60 s; then price restored and policy revoked |
+| Re-read receipts | `node bench/proof-v4.mjs verify` | `eth_getTransactionReceipt` for every recorded transaction (status, contract, event); writes `results/<date>/proof-v4.json` and `proof-v4.md` |
+| Bench cases | `node bench/prepare-bench.mjs auto` (or `permissionless`) | posts the live Coinbase price as base, brings the two mcirBTC loans of the protected wallet back to 32.00 at HF 1.60 (surplus collateral withdrawn), creates or tops up their policies to 25.00 (max per repayment 5.00, daily 60.00, no cooldown), writes `bench/cases.json` (12 or 5 cases) |
+| Keeper phase | `BENCH_START_KEEPER=no BENCH_OUT_DIR=bench/results/<date>-v4 node bench/price-drop.mjs auto` (or from `keeper/`: `BENCH_MODE=auto BENCH_START_KEEPER=no npm run bench`) | measures the hosted keeper (needs only the feed-owner key); posts each feed's base price back at the end |
+| Keeper gas | `node bench/keeper-gas.mjs drain`, later `restore` (same `BENCH_OUT_DIR`) | takes the keeper wallet's whole gas balance to the bench wallet so no keeper instance can send, then gives back exactly that amount; run `drain` on its own and check the balance is 0 before the next step |
+| Permissionless phase | `BENCH_MODE=permissionless BENCH_KEEPER_STOPPED_CONFIRMED=yes BENCH_REQUIRE_KEEPER_EMPTY=yes node bench/price-drop.mjs permissionless` | the wallet in `BENCH_EXECUTOR_PRIVATE_KEY` (no role) executes; each receipt must show that wallet and a tip of at least `MIN_TIP`; the keeper's balance must stay 0 and its nonce unchanged |
+| Results | `node bench/verify-runs.mjs bench/results/<date>-v4` | re-reads every recorded transaction; `summary.md` is regenerated by `bench/summary.mjs` |
 
-A case may give `"dropToHf": "1.25"` instead of a fixed `dropPrice`: after posting the base price, the driver reads the position from the policy's adapter and posts the price that brings it to that HF (HF is linear in the collateral price). `BENCH_RUNS` sets the number of cases (default 12 in the keeper phase, 5 in the permissionless phase). For rehearsals on a local fork, `BENCH_OUT_DIR` and `PROOF_OUT_DIR` keep the output out of `bench/results`. A fork cannot emulate Arc's native USDC, so only the EURC side can be rehearsed there.
+Sizing for v4. A repayment under 2.00 that does not clear the loan is refused (`RepayTooSmall`), so each loan must stay large enough for every run. With 32.00 loans and max 5.00 per repayment, the six runs of one policy repay 4.99, 4.99, 4.82, 3.76, 2.94 and 2.30. The cap-binding runs drop to HF 1.20, not lower: one capped repayment must lift the HF above the 1.30 trigger, or the keeper repays twice in one run (no cooldown) and the last runs fall under 2.00 (`results/2026-12-10-v4/attempt-1/`).
 
-## Before a benchmark: revoke or pause the proof policies
+A case may give `"dropToHf": "1.25"` instead of a fixed `dropPrice`: after posting the base price, the driver reads the position from the policy's adapter and posts the price that brings it to that HF (HF is linear in the collateral price). `BENCH_RUNS` sets the number of cases (default 12 in the keeper phase, 5 in the permissionless phase). `BENCH_OUT_DIR` and `PROOF_OUT_DIR` choose the output folder (one per contract version, or a scratch folder for rehearsals on a local fork). A fork cannot emulate Arc's native USDC, so only the EURC side can be rehearsed there.
+
+## Before a proof or benchmark: revoke or pause the other policies
 
 The mock markets share their price feeds with the cirBTC markets (USD feed: `mock-usdc` and `cirbtc-usdc`; EUR feed:
-`mock-eurc` and `cirbtc-eurc`). Every benchmark drop also moves the price of the proof loans, and each run drops further
-than the last. Revoke or pause every proof policy (`bench/proof-v3.mjs`) before `prepare-bench.mjs` and `price-drop.mjs`,
-or the keeper protects those loans too. On 2026-12-10 this happened: policies #3 and #4 were executed 6 more times until their funds ran
-out (`docs/TESTNET_EVIDENCE.md`), and they were revoked before the permissionless phase.
+`mock-eurc` and `cirbtc-eurc`). Every drop also moves the price of every other loan on the same feed. Revoke or pause
+every other live policy (`proof-v4.mjs revoke`, or the app) before `prepare-bench.mjs` and `price-drop.mjs`, or the
+keeper protects those loans too. On 2026-12-10, on v3, this happened: policies #3 and #4 were executed 6 more times until
+their funds ran out (`docs/TESTNET_EVIDENCE.md`). On v4 each proof policy was revoked right after its run.
 
 ## Case file format
 
@@ -48,11 +55,11 @@ The driver starts a local keeper unless `BENCH_START_KEEPER=no` (a local keeper 
 
 ## Permissionless phase details
 
-Stop every hosted and local keeper instance first. The driver reads the keeper wallet's nonce (`BENCH_KEEPER_ADDRESS`, default `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`) before and 3 s after each run; if the keeper sent anything, the run is a failure (`keeper-was-running`) and the benchmark stops. The driver starts `bench/independent-executor.mjs` for each policy. A run whose receipt shows another executor, or a tip below `MIN_TIP`, is a failure. If any keeper is still active, these cases cannot establish fallback behavior.
+Take the keeper's gas away first (`bench/keeper-gas.mjs drain`), or stop every hosted and local keeper instance. The driver reads the keeper wallet's nonce (`BENCH_KEEPER_ADDRESS`, default `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`) before and 3 s after each run; if the keeper sent anything, the run is a failure (`keeper-was-running`) and the benchmark stops. The driver starts `bench/independent-executor.mjs` for each policy. A run whose receipt shows another executor, or a tip below `MIN_TIP`, is a failure. If any keeper is still active, these cases cannot establish fallback behavior.
 
 ## Results
 
-Runs append to `bench/results/<Asia/Ho_Chi_Minh date>/runs.csv`. The CSV records trigger block/time, execution block/time, feed and execution transaction hashes, executor, amount, HF before/after, tip, latency, block distance, observed cap binding, and failure reason. Arc block timestamps have one-second granularity; block distance is reported separately.
+Runs append to `bench/results/<Asia/Ho_Chi_Minh date>/runs.csv`, or to `<BENCH_OUT_DIR>/runs.csv`. Failed or superseded attempts are moved to `attempt-N/` with a README that says why. The CSV records trigger block/time, execution block/time, feed and execution transaction hashes, executor, amount, HF before/after, tip, latency, block distance, observed cap binding, and failure reason. Arc block timestamps have one-second granularity; block distance is reported separately.
 
 After each phase, the driver invokes `bench/summary.mjs` to regenerate `summary.md` from `runs.csv`. Do not hand-edit summary figures. A missing receipt is a failed case, never a latency success. Never include private keys in the case file or result CSV.
 

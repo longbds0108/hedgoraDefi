@@ -1,21 +1,23 @@
 # Hedgora contracts
 
-Foundry project for Hedgora's on-chain core. **Not audited.** Deployed on **Arc Testnet only** (v3 addresses in
-`deployments/arc-testnet.json`; v2 in `deployments/arc-testnet-v2.json`, replaced; v1 in `deployments/arc-testnet-v1.json`, deprecated). Mocks are testnet-only.
+Foundry project for Hedgora's on-chain core. **Not audited.** The current version, v4, is deployed on Arc Testnet
+(`deployments/arc-testnet.json`); v3 in `deployments/arc-testnet-v3.json` and v2 in `deployments/arc-testnet-v2.json`,
+replaced; v1 in `deployments/arc-testnet-v1.json`, deprecated. Mocks are testnet-only.
 
-| Arc Testnet (v3, 2026-12-09) | Address |
+| Arc Testnet (v4, 2026-12-10) | Address |
 |---|---|
-| ProtectionManager | [`0xd21bc27Fce74BEc374F9454e4e79af1D522b2642`](https://explorer.testnet.arc.io/address/0xd21bc27Fce74BEc374F9454e4e79af1D522b2642) |
-| ReserveVault | [`0xfFE873cDaAF1755268FC130E8d61fc7d79c9B903`](https://explorer.testnet.arc.io/address/0xfFE873cDaAF1755268FC130E8d61fc7d79c9B903) |
-| RepayExecutor | [`0xebF155711b2668e533fbb45130961550b3e44183`](https://explorer.testnet.arc.io/address/0xebF155711b2668e533fbb45130961550b3e44183) |
+| ProtectionManager | [`0x477f454357B245A74FBae66b62D9d4CC671F65b2`](https://explorer.testnet.arc.io/address/0x477f454357B245A74FBae66b62D9d4CC671F65b2) |
+| ReserveVault | [`0xfBf76f90a15229e6c1De55286067c7E5BA85C1db`](https://explorer.testnet.arc.io/address/0xfBf76f90a15229e6c1De55286067c7E5BA85C1db) |
+| RepayExecutor | [`0x8c82333fa9ACbC88131a1fa09E89ac7A50e2508d`](https://explorer.testnet.arc.io/address/0x8c82333fa9ACbC88131a1fa09E89ac7A50e2508d) |
 
-Source code of all 14 v3 contracts (core, mock collateral, two mock feeds, four test markets and their adapters) is
-**verified** on the Arc Testnet explorer (Blockscout, full match). Transactions: `docs/TESTNET_EVIDENCE.md`.
+The three v4 contracts are **verified** on the Arc Testnet explorer (Blockscout, full match). They reuse the v3 mock
+collateral, feeds, test markets and adapters (verified with v3), registered in the v4 constructor. Transactions:
+`docs/TESTNET_EVIDENCE.md`.
 
 | Contract | Role |
 |---|---|
 | `ReserveVault` | Per-owner, per-token (USDC, EURC) reserve: free + per-policy allocation. No admin path to funds. |
-| `ProtectionManager` | Policy lifecycle and limits. **Anyone** may call `executeProtection(id, expectedVersion)` (or `executeProtectionWithPrice(id, expectedVersion, update)` to push a signed oracle update first) unless the policy set `keeperOnly`; the contract computes the amount and the optional tip. Owners can fund a policy from their wallet in one transaction (`createPolicyWithDeposit`, `topUpPolicy`, with permit variants) and preview terms with `previewPolicy`. Adapter and oracle-window changes wait 24 hours; the admin pause blocks only new exposure. Each pause lasts at most 7 days; the admin can pause again. |
+| `ProtectionManager` | Policy lifecycle and limits. **Anyone** may call `executeProtection(id, expectedVersion)` (or `executeProtectionWithPrice(id, expectedVersion, update)` to push a signed oracle update first) unless the policy set `keeperOnly`; the contract computes the amount and the optional tip. Owners can fund a policy from their wallet in one transaction (`createPolicyWithDeposit`, `topUpPolicy`, with permit variants) and preview terms with `previewPolicy`. Adapter and oracle-window changes wait 24 hours; the admin pause blocks only new exposure. Each pause lasts at most 7 days, and the next one waits 7 days after it ends (v4). A repayment under 2 units of the debt token is skipped (`RepayTooSmall`) unless it clears the loan, and `maxPerExecution` must be at least 2 units (v4). |
 | `RepayExecutor` | Atomic repayment through an adapter, verified on the market (debt must fall by the amount, up to 2 base units of protocol rounding). Holds no funds. |
 | `ILendingAdapter` | One adapter per lending market. Enabled at deployment, or later by the admin with `queueSetAdapter` then `executeSetAdapter` 24 hours later. |
 | `adapters/MorphoBlueAdapter` | Morpho Blue market (accrued debt, oracle at 1e36, LLTV). Unit- and fork-tested. **Not deployed**: Morpho Blue is not on Arc Testnet. |
@@ -24,7 +26,8 @@ Source code of all 14 v3 contracts (core, mock collateral, two mock feeds, four 
 | `mocks/*` | Mock cirBTC (fallback collateral), owner-controlled price feeds, test lending market + adapter (Arc Testnet only). |
 
 Repayment: `budget = min(allocation, maxPerExecution, dailyLimit − spentToday)`,
-`amount = min(desired, debt, budget)` with `desired = debt − collateralValue × LT / target`.
+`amount = min(desired, debt, budget)` with `desired = debt − collateralValue × LT / target`; from v4 the policy is
+skipped with `RepayTooSmall` when `amount < 2 units` and `amount < debt`.
 Tip: `min(max(amount × tipBps / 10000, 0.01), tipMax, amount)`, `tipBps ≤ 50`, `tipMax ≥ 0.01` when a tip is offered; if `amount + tip` would exceed the budget, the amount is reduced
 so that both fit. The tip is paid to the caller only after the repayment is verified. Each policy repays in its own debt
 asset (no FX).
@@ -32,11 +35,13 @@ asset (no FX).
 ```bash
 npm install          # OpenZeppelin + forge-std (no git submodules)
 forge build
-forge test           # 216 passed, 4 skipped (fork tests) on Foundry 1.8.4, which counts the 5 invariants as 1; script/test-summary.sh [all] prints 220/0/4, 224 in total
+forge test           # 230 passed, 4 skipped (fork tests) on Foundry, which counts the 6 invariants as 1; script/test-summary.sh [all] prints 235/0/4, 239 in total
 FORK_TESTS=true forge test --match-path 'test/fork/*'   # needs network access to public RPCs
 ```
 
-Deployment (Arc Testnet only): `script/deploy-testnet.mjs` reads `DEPLOYER_PRIVATE_KEY` from the git-ignored
+Deployment (Arc Testnet only): `script/deploy-core-v4.mjs` deployed v4: a new ReserveVault, ProtectionManager and
+RepayExecutor on the adapters of the v3 manifest, then `bindExecutor`, `vault.bind` and `setKeeper`; it checks the
+result on chain and writes both manifests. The full system (with mocks) is deployed by `script/deploy-testnet.mjs`, which reads `DEPLOYER_PRIVATE_KEY` from the git-ignored
 `contracts/.env` and the feed owner's address from `FEED_OWNER_PRIVATE_KEY` in `keeper/.env` (only the address is used).
 It refuses a feed owner equal to the keeper or the deployer, checks code at every address and `owner()` on both feeds,
 and writes the manifest. Without `ADMIN_ADDRESS` the deployer stays the owner (testnet decision); with it, ownership is

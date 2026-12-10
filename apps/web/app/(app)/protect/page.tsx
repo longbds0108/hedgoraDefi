@@ -23,7 +23,7 @@ import { fmtHf } from '@/lib/risk';
 import { MAX_TIP_BPS_CONTRACT, MIN_TIP_6DP } from '@/lib/tip';
 import {
   DEFAULT_PRESET, MIN_MAX_PER_EXECUTION_DISPLAY, PRESETS, PRESET_NOTE, WAD, assetName, coversFallTo, defaultTerms, distanceToLiquidationPct, fmtMoney,
-  liquidationPrice, maxFunds, maxPerExecutionError, openTerms, priceAt, suggestedFunds, type PresetKey, type Terms,
+  liquidationPrice, maxFunds, maxPerExecutionError, minRepayBudget, openTerms, priceAt, suggestedFunds, type PresetKey, type Terms,
 } from '@/lib/presets';
 
 const MAX_TARGET = 10n * WAD;
@@ -91,7 +91,9 @@ function ProtectLive() {
 
 /* ---------- the form ---------- */
 type Field = 'trigger' | 'target' | 'maxPer' | 'daily' | 'cooldown' | 'days' | 'tipBps' | 'tipMax';
-interface OnChainPreview { triggerPriceRatio: bigint; liquidationPriceRatio: bigint; liquidationPriceRatioAfter: bigint; repayAtTrigger: bigint; tipAtTrigger: bigint; hfAfter: bigint }
+interface OnChainPreview { triggerPriceRatio: bigint; liquidationPriceRatio: bigint; liquidationPriceRatioAfter: bigint; repayAtTrigger: bigint; tipAtTrigger: bigint; hfAfter: bigint; skipAtTrigger: number }
+/** ProtectionManager.Skip.RepayTooSmall (v4): a repayment under 2 units that would not clear the loan is refused. */
+const SKIP_REPAY_TOO_SMALL = 11;
 
 function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () => void }) {
   const { net, address } = useApp();
@@ -158,13 +160,13 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
 
   const e: Partial<Record<Field | 'funds', string>> = {};
   if (funds === null) e.funds = 'Enter an amount, for example 4.00';
-  else if (funds < 2n * 10n ** BigInt(d)) e.funds = `At least ${MIN_MAX_PER_EXECUTION_DISPLAY} ${stable}, so the fee stays a small share of each repayment.`;
+  else if (funds < minRepayBudget(d)) e.funds = `At least ${fmtTok(minRepayBudget(d), d, 2)} ${stable}: one ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee, the least the contract acts on.`;
   else if (funds > wallet) e.funds = `Your wallet holds ${cash(wallet)}.`;
   else if (stable === 'USDC' && funds > maxFromWallet) e.funds = `Leave ${cash(10n ** BigInt(d - 1))} in the wallet for network fees (USDC pays gas on Arc).`;
   if (trigger === null || trigger <= WAD) e.trigger = 'Above 1.00';
   if (target === null || (trigger !== null && target <= trigger)) e.target = 'Above the level that triggers it';
   else if (target > MAX_TARGET) e.target = 'At most 10.00';
-  const mpe = maxPerExecutionError(maxPer, d);
+  const mpe = maxPerExecutionError(maxPer, d, tipBps !== null && tipMax !== null ? { tipBps, tipMax } : undefined);
   if (mpe) e.maxPer = mpe;
   else if (funds !== null && maxPer !== null && maxPer > funds && over.maxPer) e.maxPer = 'At most the protection funds';
   if (daily === null || (maxPer !== null && daily < maxPer)) e.daily = 'At least the most per repayment';
@@ -193,6 +195,15 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
   }, [open, termsKey, preset, funds === null ? '' : funds.toString(), data!.block]);
 
   const sel = funded?.[preset] ?? null;
+  // v4 refuses a first repayment under 2.00 that would not clear the loan: say so instead of showing a 0.00 repayment.
+  // `open` uses the preset's own levels; once the levels are edited under Advanced only the funded preview counts.
+  const customLevels = !!(over.trigger || over.target);
+  const tooSmallAnyFunds = !customLevels && open?.[preset].skipAtTrigger === SKIP_REPAY_TOO_SMALL;
+  const tooSmallTheseFunds = !tooSmallAnyFunds && sel?.skipAtTrigger === SKIP_REPAY_TOO_SMALL;
+  const tooSmall = tooSmallAnyFunds || tooSmallTheseFunds;
+  const allPresetsTooSmall = !!open && KEYS.every((k) => open[k].skipAtTrigger === SKIP_REPAY_TOO_SMALL);
+  const priceAge = data!.blockTime - pos.priceUpdatedAt;
+  const priceStale = pos.priceUpdatedAt > 0 && priceAge > data!.maxOracleAge;
   const liqNow = liquidationPrice(pos.price, pos);
   const cover = terms && funds ? coversFallTo(pos.price, pos, funds, terms) : null;
   const needApproval = funds !== null && allowance < funds;
@@ -220,7 +231,8 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
     if (ok) onProtected();
   };
 
-  const blocked = readOnly ? READ_ONLY_REASON : data!.paused ? 'New protection is paused by the admin for now. Each pause lasts at most 7 days; existing protection keeps working.' : null;
+  const blocked = readOnly ? READ_ONLY_REASON : data!.paused ? 'New protection is paused by the admin for now. Each pause lasts at most 7 days; existing protection keeps working.'
+    : tooSmall ? `The first repayment would be under ${MIN_MAX_PER_EXECUTION_DISPLAY} ${stable}; see the note above.` : null;
   const setO = (k: Field) => (v: string) => setOver((o) => ({ ...o, [k]: v }));
 
   return (
@@ -236,6 +248,11 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
             {liqNow ? <> ({distanceToLiquidationPct(pos.price, liqNow)?.toFixed(1)} % lower)</> : null}.
           </p>
           <span className="tiny muted" title="Health factor: collateral value × liquidation threshold ÷ debt. Below 1.00 the loan can be liquidated.">Health factor <HfValue hf={pos.hf} /></span>
+          {priceStale && (
+            <Notice tone="warning" title="The price is out of date">
+              The {asset} price was last updated {fmtDate(pos.priceUpdatedAt)}, longer ago than the {Math.round(data!.maxOracleAge / 60)}-minute limit. You can set up protection now, but no repayment can be sent until the price is updated.
+            </Notice>
+          )}
         </div>
 
         <div className="card stack-sm">
@@ -253,8 +270,12 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
                   onClick={() => { setPreset(k); setOver((x) => { const { trigger: _t, target: _g, maxPer: _m, daily: _d, tipMax: _x, ...rest } = x; return rest; }); }}>
                   <span className="between"><strong>{p.name}</strong>{k === DEFAULT_PRESET && <span className="badge badge-accent">Default</span>}</span>
                   <span className="tiny muted">{p.line}</span>
-                  <span>Acts if {asset} falls below <strong className="num">{trig !== null ? money(trig) : '…'}</strong></span>
-                  <span>Moves your liquidation price to <strong className="num">{after ? money(priceAt(pos.price, after.liquidationPriceRatioAfter)) : '…'}</strong></span>
+                  {pos.hf !== null && pos.hf <= p.trigger
+                    ? <span>Acts now: {asset} is already below <strong className="num">{trig !== null ? money(trig) : '…'}</strong></span>
+                    : <span>Acts if {asset} falls below <strong className="num">{trig !== null ? money(trig) : '…'}</strong></span>}
+                  {o?.skipAtTrigger === SKIP_REPAY_TOO_SMALL
+                    ? <span className="t-warning">Too small for this loan: the first repayment would be under {MIN_MAX_PER_EXECUTION_DISPLAY} {stable}</span>
+                    : <span>Moves your liquidation price to <strong className="num">{after ? money(priceAt(pos.price, after.liquidationPriceRatioAfter)) : '…'}</strong></span>}
                   <span className="tiny muted" title="Health factor that triggers a repayment → health factor it repays up to">HF {fmtHf(p.trigger)} → {fmtHf(p.target)}</span>
                 </button>
               );
@@ -266,7 +287,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
         <div className="card stack-sm">
           <AmountField label="Protection funds" value={fundsText} onChange={setFundsStr} symbol={stable} decimals={d} max={maxFromWallet} error={e.funds ?? null} disabled={busy}
             hint={<>
-              {suggestion !== null && <>Suggested {cash(suggestion)}: two repayments. </>}
+              {suggestion !== null && <>Suggested {cash(suggestion)}: {suggestion === minRepayBudget(d) ? <>one {MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee, the least the contract acts on</> : 'two repayments'}. </>}
               {cover ? <>Covers a fall to about <strong>{money(cover)}</strong>. </> : null}
               Wallet: {cash(wallet)}.{stable === 'USDC' ? ' Max keeps 0.10 for network fees.' : ''}
             </>} />
@@ -277,7 +298,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
             <div className="grid-2" style={{ gap: 12, marginTop: 12 }}>
               <NumField label="Act at health factor" value={f.trigger} onChange={setO('trigger')} error={e.trigger} hint="Trigger HF" />
               <NumField label="Repay up to health factor" value={f.target} onChange={setO('target')} error={e.target} hint="Target HF" />
-              <NumField label="Most per repayment" value={f.maxPer} onChange={setO('maxPer')} suffix={stable} error={e.maxPer} hint={`At least ${MIN_MAX_PER_EXECUTION_DISPLAY}`} />
+              <NumField label="Most per repayment" value={f.maxPer} onChange={setO('maxPer')} suffix={stable} error={e.maxPer} hint={`At least ${fmtTok(minRepayBudget(d, tipBps ?? 0, tipMax ?? 0n), d, 2)}: a ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee`} />
               <NumField label="Most per day (UTC)" value={f.daily} onChange={setO('daily')} suffix={stable} error={e.daily} />
               <NumField label="Wait between repayments" value={f.cooldown} onChange={setO('cooldown')} suffix="s" error={e.cooldown} />
               <NumField label="Ends in" value={f.days} onChange={setO('days')} suffix="days" error={e.days} />
@@ -296,10 +317,19 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
 
       <div className="card stack" style={{ position: 'sticky', top: 90 }}>
         <div className="card-title">What you are signing</div>
-        {terms && funds !== null && sel ? (
+        {tooSmall && (
+          <Notice tone="warning" role="alert" title={`First repayment under ${MIN_MAX_PER_EXECUTION_DISPLAY} ${stable}`}>
+            {tooSmallAnyFunds
+              ? <>At this level the loan would need less than {MIN_MAX_PER_EXECUTION_DISPLAY} {stable} back. The contract refuses repayments that small unless they clear the whole loan, so this protection would not act at that price. {allPresetsTooSmall
+                ? <>This loan is too small for every preset: raise &ldquo;Repay up to health factor&rdquo; under Advanced so each repayment is larger, or borrow more first.</>
+                : <>Choose a level that acts later, or raise &ldquo;Repay up to health factor&rdquo; under Advanced.</>}</>
+              : <>With these levels, funds and limits the first repayment would be under {MIN_MAX_PER_EXECUTION_DISPLAY} {stable}, which the contract refuses unless it clears the whole loan. Raise &ldquo;Repay up to health factor&rdquo;, the protection funds or &ldquo;Most per repayment&rdquo; under Advanced.</>}
+          </Notice>
+        )}
+        {tooSmall ? null : terms && funds !== null && sel ? (
           <ul className="stack-sm" style={{ margin: 0, paddingLeft: 18 }}>
             <li><strong>{cash(funds)}</strong> leaves your wallet and is set aside for this loan only.</li>
-            <li>If {asset} falls below <strong>{money(priceAt(pos.price, (funded?.[preset] ?? open![preset]).triggerPriceRatio))}</strong>, about <strong>{cash(sel.repayAtTrigger)}</strong> of the loan is repaid from it, moving your liquidation price from {money(priceAt(pos.price, sel.liquidationPriceRatio))} to <strong>{money(priceAt(pos.price, sel.liquidationPriceRatioAfter))}</strong>.</li>
+            <li>{pos.hf !== null && pos.hf <= terms.trigger ? <>{asset} is already below <strong>{money(priceAt(pos.price, (funded?.[preset] ?? open![preset]).triggerPriceRatio))}</strong>, so right after you protect it</> : <>If {asset} falls below <strong>{money(priceAt(pos.price, (funded?.[preset] ?? open![preset]).triggerPriceRatio))}</strong></>}, about <strong>{cash(sel.repayAtTrigger)}</strong> of the loan is repaid from it, moving your liquidation price from {money(priceAt(pos.price, sel.liquidationPriceRatio))} to <strong>{money(priceAt(pos.price, sel.liquidationPriceRatioAfter))}</strong>.</li>
             <li>At most {cash(terms.maxPerExecution)} per repayment and {cash(terms.dailyLimit)} per day. Whoever sends a repayment receives a fee of at most {cash(terms.tipMax)} from these funds{sel.tipAtTrigger ? <> (about {cash(sel.tipAtTrigger)} at that price)</> : null}.</li>
             <li>Anyone may send a repayment once the price is reached, so it does not depend on Hedgora&apos;s own bot. Nothing else can be done with the funds.</li>
             <li>Stop protection at any time and get the unused funds back. It ends on {fmtDate(data!.blockTime + days! * 86400)}.</li>

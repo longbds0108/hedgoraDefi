@@ -1,4 +1,4 @@
-import { INTEGRATIONS } from '@/lib/integration-status';
+import { FEED_NOTE, INTEGRATIONS } from '@/lib/integration-status';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArchitectureDiagram } from '@/components/architecture';
@@ -145,10 +145,11 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
             <dl className="kv">
               <div><dt>USDC · EURC · cirBTC</dt><dd>docs.arc.io contract addresses · symbol and decimals read on chain</dd></div>
               <div><dt>CCTP V2 (TokenMessengerV2, MessageTransmitterV2, Arc domain 26)</dt><dd>docs.arc.io and developers.circle.com · attestations from Circle&apos;s Iris sandbox</dd></div>
-              <div><dt>Stork on Arc</dt><dd>docs.stork.network · contract read on chain: its BTCUSD value was 166.7 days old, so it cannot price a loan</dd></div>
+              <div><dt>Stork on Arc</dt><dd>docs.stork.network · contract read on chain: its BTCUSD value was 171 days old on 2026-12-10, so it cannot price a loan</dd></div>
+              <div><dt>Chainlink and Pyth on Arc</dt><dd>Chainlink BTC/USD and EUR/USD and Pyth Core are listed for Arc Mainnet only; Arc Testnet has Pyth Pro, which stores no price</dd></div>
               <div><dt>Morpho Blue</dt><dd>deployed on Arc Mainnet only · no code at that address on Arc Testnet</dd></div>
               <div><dt>Aave V4</dt><dd>deployed on Ethereum · no Arc deployment found</dd></div>
-              <div><dt>Price feeds on testnet</dt><dd className="t-warning">Hedgora mock feeds, labelled as mocks: no fresh BTC feed exists on Arc Testnet</dd></div>
+              <div><dt>Price feeds on testnet</dt><dd className="t-warning">Hedgora mock feeds, labelled as mocks: no live keyless BTC feed exists on Arc Testnet. {FEED_NOTE}</dd></div>
             </dl>
           </section>
           <section id="architecture">

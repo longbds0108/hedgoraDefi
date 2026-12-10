@@ -40,7 +40,9 @@ test('at the floor the default tip is at most 0.5 % of the repayment; below it t
 test('funds are almost empty below 2.00, including zero', () => {
   assert.equal(fundsAlmostEmpty(0n, 6), true);
   assert.equal(fundsAlmostEmpty(1_990_000n, 6), true);
-  assert.equal(fundsAlmostEmpty(2_000_000n, 6), false);
+  assert.equal(fundsAlmostEmpty(2_000_000n, 6), true);  // 2.00 with the default tip repays 1.99: refused
+  assert.equal(fundsAlmostEmpty(2_010_000n, 6), false);
+  assert.equal(fundsAlmostEmpty(2_000_000n, 6, { tipBps: 0, tipMax: 0n }), false); // no tip: 2.00 repays 2.00
 });
 
 /* ---------- presets, defaults and price figures ---------- */
@@ -93,9 +95,9 @@ test('presets: Safe 1.50/1.80, Balanced 1.30/1.60, Minimal 1.15/1.40', () => {
   assert.ok(at('safe') > at('balanced') && at('balanced') > at('minimal'));
 });
 
-test('suggested funds: 2 × the repayment at the trigger, rounded up to the cent, never under 2.00', () => {
+test('suggested funds: 2 × the repayment at the trigger, rounded up to the cent, never under 2.01 (2.00 plus the fee)', () => {
   assert.equal(suggestedFunds(1_040_626n, 6), 2_090_000n); // 2.081252 → 2.09
-  assert.equal(suggestedFunds(400_000n, 6), 2_000_000n);   // 0.80 → floor 2.00
+  assert.equal(suggestedFunds(400_000n, 6), 2_010_000n);   // 0.80 → floor 2.01 (2.00 plus the 0.01 tip)
   assert.equal(suggestedFunds(5_000_000n, 6), 10_000_000n);
 });
 
@@ -105,10 +107,10 @@ test('max funds keeps 0.10 USDC for gas, nothing for EURC', () => {
   assert.equal(maxFunds(5_000_000n, 'EURC'), 5_000_000n);
 });
 
-test('default terms: max per repayment rounded up, at least 2.00, at most the funds; daily 2× within the funds', () => {
+test('default terms: max per repayment rounded up, at least 2.01, at most the funds; daily 2× within the funds', () => {
   const d = defaultTerms(PRESETS.balanced, 1_040_626n, 4_000_000n, 6)!;
-  assert.equal(d.maxPerExecution, 2_000_000n); // 1.05 → floor 2.00
-  assert.equal(d.dailyLimit, 4_000_000n);
+  assert.equal(d.maxPerExecution, 2_010_000n); // 1.05 → floor 2.01 (a 2.00 repayment plus the 0.01 tip)
+  assert.equal(d.dailyLimit, 4_000_000n);      // 2× = 4.02 capped at the funds
   assert.equal(d.cooldown, 60); assert.equal(d.expiryDays, 90); assert.equal(d.keeperOnly, false); assert.equal(d.tipBps, 10);
   const big = defaultTerms(PRESETS.balanced, 3_456_789n, 5_000_000n, 6)!;
   assert.equal(big.maxPerExecution, 3_460_000n); // rounded up to the cent
@@ -116,7 +118,7 @@ test('default terms: max per repayment rounded up, at least 2.00, at most the fu
   const capped = defaultTerms(PRESETS.balanced, 9_000_000n, 3_000_000n, 6)!;
   assert.equal(capped.maxPerExecution, 3_000_000n); // at most the funds
   assert.equal(capped.dailyLimit, 3_000_000n);
-  assert.equal(defaultTerms(PRESETS.balanced, 1_000_000n, 1_990_000n, 6), null); // funds under 2.00
+  assert.equal(defaultTerms(PRESETS.balanced, 1_000_000n, 1_990_000n, 6), null); // funds under 2.01
   assert.ok(big.tipMax <= big.maxPerExecution);
 });
 
@@ -136,4 +138,24 @@ test('repayments covered, distance to liquidation, money format', () => {
   assert.equal(fmtMoney(8_000_000_000_000n, 'USDC', 8), '$80,000');
   assert.equal(fmtMoney(7_400_000_000_000n, 'EURC', 8), '€74,000');
   assert.equal(fmtMoney(1_040_626n, 'EURC', 6, 2), '€1.04');
+});
+
+test('minRepayBudget: the least budget whose repayment is still 2.00 after the tip (v4 RepayTooSmall)', async () => {
+  const { minRepayBudget, maxPerExecutionError, maxPerBelowBudget, defaultTerms, PRESETS } = await import('../lib/presets.ts');
+  const { splitBudget } = await import('../lib/tip.ts');
+  assert.equal(minRepayBudget(6), 2_010_000n);                 // default tip 10 bps, floor 0.01
+  assert.equal(minRepayBudget(6, 0, 0n), 2_000_000n);          // no tip
+  assert.equal(minRepayBudget(6, 50, 1_000_000n), 2_020_000n); // 50 bps: 2.01 would leave 1.99995
+  for (const [bps, cap] of [[10, 1_000_000n], [50, 1_000_000n], [0, 0n], [10, 10_000n]] as const) {
+    const b = minRepayBudget(6, bps, cap);
+    assert.ok(splitBudget(10n ** 12n, b, bps, cap).amount >= 2_000_000n, `budget ${b} repays at least 2.00`);
+    assert.ok(b === 2_000_000n || splitBudget(10n ** 12n, b - 10_000n, bps, cap).amount < 2_000_000n, 'one cent less does not');
+  }
+  assert.equal(maxPerExecutionError(2_000_000n, 6, { tipBps: 10, tipMax: 1_000_000n }), maxPerBelowBudget(2_010_000n, 6));
+  assert.equal(maxPerExecutionError(2_010_000n, 6, { tipBps: 10, tipMax: 1_000_000n }), null);
+  assert.equal(maxPerExecutionError(2_000_000n, 6, { tipBps: 0, tipMax: 0n }), null);
+  assert.match(maxPerBelowBudget(2_010_000n, 6), /^At least 2\.01: /);
+  // Defaults on a small loan: never a cap that can only repay 1.99.
+  assert.equal(defaultTerms(PRESETS.balanced, 1_125_000n, 2_000_000n, 6), null);
+  assert.equal(defaultTerms(PRESETS.balanced, 1_125_000n, 2_010_000n, 6)!.maxPerExecution, 2_010_000n);
 });

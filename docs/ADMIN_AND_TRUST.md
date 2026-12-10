@@ -1,7 +1,7 @@
 # Admin powers and trust
 
 What the ProtectionManager admin can and cannot do, how long each change takes, how an owner gets out, and what
-risk remains. Applies to contracts built from this commit onward (testnet v3 and later). The contracts already on Arc
+risk remains. Applies to testnet v3 and later; the pause cooldown applies from v4 (on Arc Testnet since 2026-12-10). The contracts already on Arc
 Testnet (v2) and Arc Mainnet were built before the timelock: their admin changes take effect at once. See
 "Deployments" below.
 
@@ -13,7 +13,7 @@ Testnet (v2) and Arc Mainnet were built before the timelock: their admin changes
 | Disable an adapter (`queueSetAdapter(a, false)`, then `executeSetAdapter`) | 24 h after queueing, within the 14-day window | No |
 | Change the oracle freshness window (`queueSetMaxOracleAge`, then `executeSetMaxOracleAge`), bounded to 1 s – 1 day | 24 h after queueing, within the 14-day window | No |
 | Cancel a queued change (`cancel(opId)`) | Immediately | No |
-| `pause()` | Immediately; each pause ends by itself after 7 days, and the admin can pause again | No |
+| `pause()` | Immediately; each pause ends by itself after 7 days; from v4 the next pause can start only 7 days after the previous one ended | No |
 | `unpause()` | Immediately | No |
 | Allowlist or remove a keeper (`setKeeper`) | Immediately | No |
 | Bind the RepayExecutor (`bindExecutor`) | Once, at deployment; cannot be changed | No |
@@ -61,17 +61,18 @@ It never blocks:
 - `revokePolicy`, `pausePolicy`, `updatePolicy` and `decreaseAllocation`.
 - `ReserveVault.withdraw` and `ReserveVault.deposit`. The vault has no pause.
 
-Each pause lasts at most 7 days; the admin can pause again. A pause only blocks new exposure; protection, revokes and withdrawals keep working.
+Each pause lasts at most 7 days, and from v4 the admin must wait 7 days after a pause ends before the next one. A pause only blocks new exposure; protection, revokes and withdrawals keep working.
 
 In detail: a pause ends by itself `PAUSE_DURATION = 7 days` after it starts (`pausedUntil`). It cannot be extended
-while in force (`pause()` reverts `EnforcedPause`), but nothing stops the admin from calling `unpause()` and then
-`pause()` at once, or from pausing again the moment a pause ends. Pauses can therefore follow one another without a
-gap, so new exposure can stay blocked for longer than 7 days. Each one is a visible on-chain transaction
-(`Paused(account, until)`), and none of them ever blocks execution or exits.
+while in force (`pause()` reverts `EnforcedPause`). On v4, `pause()` also reverts `PauseCooldown(nextPauseAt)` until
+`PAUSE_COOLDOWN = 7 days` after the previous pause ended, whether it expired or was lifted early with `unpause()`
+(`nextPauseAt()` = `pausedUntil + 7 days`, or 0 before the first pause). New exposure can therefore be blocked at most
+half the time (`testFuzz_PausedAtMostHalfTheTime`). Each pause is a visible on-chain transaction (`Paused(account, until)`),
+and none of them ever blocks execution or exits.
 
-Changing this behaviour (for example a cooldown between two pauses, or a cap on total paused time) needs a new
-contract and is left to the next deployment ([NEXT_CONTRACT_VERSION.md](NEXT_CONTRACT_VERSION.md)). v3 on Arc Testnet
-keeps the behaviour above.
+On v3 there was no cooldown: the admin could call `unpause()` and `pause()` at once, or pause again the moment a pause
+ended, so new exposure could stay blocked for longer than 7 days. v3 stays on chain with that behaviour; its policies
+can still be executed, revoked and withdrawn.
 
 ## How an owner gets out
 
@@ -112,7 +113,7 @@ Tests: `test/AdminTimelock.t.sol`, including `testFuzz_FreeBalanceAlwaysWithdraw
 - **Ownership.** `renounceOwnership` (inherited from OpenZeppelin `Ownable`) would freeze the adapter list and the
   oracle window forever. A pause in force would still end within 7 days, and nobody could pause again. Ownership moves in two steps
   (`Ownable2Step`), so a wrong address in `transferOwnership` changes nothing until that address accepts.
-- **Single key.** On testnet v3 the owner is the deployer key 0xB154…28Be, by decision. A mainnet deployment should be
+- **Single key.** On testnet v3 and v4 the owner is the deployer key 0xB154…28Be, by decision. A mainnet deployment should be
   owned by a multisig (next section).
 
 ## Handover to a multisig (for a future mainnet deployment)
@@ -162,5 +163,6 @@ Rehearsal (2026-12-09, local anvil fork of Arc Testnet, nothing sent to a real c
 | Deployment | Owner | Timelock / expiring pause |
 |---|---|---|
 | Arc Testnet v2 (`contracts/deployments/arc-testnet-v2.json`, replaced 2026-12-09) | deployer 0x6908…446B, single key | No: built before this change |
-| Arc Testnet v3 (`contracts/deployments/arc-testnet.json`, 2026-12-09) | deployer 0xB154…28Be, single key, by decision | Yes |
+| Arc Testnet v3 (`contracts/deployments/arc-testnet-v3.json`, 2026-12-09, replaced 2026-12-10) | deployer 0xB154…28Be, single key, by decision | Yes (no pause cooldown) |
+| Arc Testnet v4 (`contracts/deployments/arc-testnet.json`, 2026-12-10) | deployer 0xB154…28Be, single key, by decision | Yes, with the 7-day pause cooldown |
 | Arc Mainnet (`contracts/deployments/arc-mainnet*.json`) | single key | No: built before this change; paused by `script/mainnet-pause.mjs` |

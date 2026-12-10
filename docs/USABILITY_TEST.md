@@ -1,6 +1,6 @@
 # Usability test: protecting a loan
 
-Scripted runs of the Protect flow, measured on 2026-12-10 (Asia/Ho_Chi_Minh). Contracts v3 on Arc Testnet (ProtectionManager `0xd21bc27Fce74BEc374F9454e4e79af1D522b2642`), web app at commit `cbba2de`.
+Scripted runs of the Protect flow, measured on 2026-12-10 (Asia/Ho_Chi_Minh). Sections 1 and 2 ran on contracts v3 (ProtectionManager `0xd21bc27Fce74BEc374F9454e4e79af1D522b2642`, web app at commit `cbba2de`); the v4 contracts take the same calls, so the prompt counts carry over. Sections 3 and 4 are on contracts v4 (ProtectionManager `0x477f454357B245A74FBae66b62D9d4CC671F65b2`).
 No human participants yet: these runs count what a user must sign and check what the pages show. They do not measure how well people understand the pages.
 
 ## Goals
@@ -57,17 +57,40 @@ The only console errors in those runs were HTTP 429 answers from the explorer's 
 ## 3. Price math
 
 - `apps/web/tests/presets.test.ts`: the local preview reproduces an on-chain `previewPolicy` result exactly (trigger price 60,125.01, liquidation price 46,250.01 → 37,578.13, repayment 1.040626, fee 0.010000), plus the preset, default-limit and funds rules.
-- `npm run test:onchain` compares the local preview with `previewPolicy` for all three presets on real loans. On the fork with 3 EURC loans: 18 of 18 previews matched exactly. On Arc Testnet it needs 3 loans with both USDC and EURC; it runs once the B1 proof and B2 bench loans exist.
+- `apps/web/tests/presets.test.ts` also checks the v4 repayment floor: the smallest budget that still repays 2.00 once the fee is taken out is 2.01 with the default fee (2.02 at the 50 bps maximum, 2.00 with no fee), and the default limits never go under it.
+- `npm run test:onchain` compares the local preview with `previewPolicy` for all three presets on real loans. On Arc Testnet with contracts v4: 48 of 48 previews matched exactly, on 8 loans (both wallets of the B1 proof, on the cirBTC and mock BTC markets, in USDC and EURC) at block 76552548. Earlier, on the fork with 3 EURC loans: 18 of 18.
+
+## 4. Heuristic review of /protect (Nielsen's 10), contracts v4
+
+One reviewer (the agent that built the page) went through `/protect` against [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/), in three states: no loan, a loan that the presets can protect, and a small loan. The small-loan state was rendered at 1440×900 and 390×844 with the proof "unprotected" wallet (a 3.00 USDC loan at health factor 1.09 on the cirBTC market). The injected wallet refused every signature and transaction, so the check sent nothing. Severity: **High** means a user can end up with protection that never acts, or lose funds; **Medium** means the page says something wrong or hides something needed to decide; **Low** means friction.
+
+| # | Heuristic | Issue found | Severity | Status |
+|---|---|---|---|---|
+| 1 | Error prevention | At a level where the first repayment would be under 2.00, v4 skips the repayment (`RepayTooSmall`) unless it clears the loan. The page still showed a new liquidation price, a 0.00 repayment in "What you are signing", and an active **Protect** button, so a user could fund a policy that would never act. | High | **Fixed.** The preset card says "Too small for this loan: the first repayment would be under 2.00 USDC"; a warning replaces the summary; **Protect** is disabled with the reason. Checked on the 3.00 loan: all three presets warn and the button is disabled. |
+| 2 | Error prevention | The contract takes the fee out of the same limit (repayment + fee ≤ "Most per repayment"). Suggested funds and the default "Most per repayment" stopped at exactly 2.00, so a small loan got a policy that could repay at most 1.99, which v4 refuses. The form also accepted 2.00 typed by hand. | High | **Fixed.** The floor is now 2.01 with the default fee (`minRepayBudget` in `lib/presets.ts`): suggested funds, the default and minimum "Most per repayment", the funds check and the low-funds warning all use it. Checked on the 3.00 loan with "Repay up to health factor" at 5.00: 2.01 of funds, about 2.00 repaid, **Protect** enabled. Before the fix the same terms gave 1.99 and could not act. |
+| 3 | Help users recognise, diagnose and recover from errors | The `RepayTooSmall` warning said only "choose a level that acts later". On a loan where every preset is too small, that advice leads nowhere. | Medium | **Fixed.** When every preset is too small, the warning says to raise "Repay up to health factor" under Advanced or to borrow more. Once Advanced levels are edited, the warning follows the edited terms instead of the preset's. |
+| 4 | Visibility of system status | `/protect` did not say when the price feed was older than the contract's 60-minute limit. Home said so, but `/protect` did not, and no repayment can be sent with an old price. | Medium | **Fixed.** A notice under the loan card shows when the price was last updated and that no repayment can be sent until it is updated. |
+| 5 | Match between system and the real world | For a loan already under a preset's level, the card still said "Acts if BTC falls below $58,253" while BTC was at $48,726. | Medium | **Fixed.** The card says "Acts now: BTC is already below $58,253", and the summary says the repayment comes right after protecting. |
+| 6 | Help users recognise, diagnose and recover from errors | The low-funds notice (on Home and the policy panel) said only "under 2.00", but 2.00 left still repays 1.99 once the fee is taken out. | Medium | **Fixed.** The notice appears below 2.01 with the policy's own fee terms, and explains that the fee comes out first. |
+| 7 | Flexibility and efficiency of use | The form always takes new funds from the wallet, even when the user has free funds in the Hedgora reserve (for example after stopping a protection). | Medium | Open: see "Reserve first" below. |
+| 8 | User control and freedom | Choosing another preset silently discards edits made under Advanced (levels, limits, fee cap). | Low | Open. The preset sets those fields, so the reset is intended, but the page does not say so. |
+| 9 | Match between system and the real world | Advanced shows the fee rate in basis points. | Low | Mitigated: the field hint says "10 bps = 0.1 %". It is inside the collapsed Advanced section. |
+| 10 | Help and documentation | The health factor is explained in a `title` tooltip, which touch screens and keyboards cannot open. | Low | Open. The line is secondary (prices come first) and `/docs` explains it. |
+
+No issue found for: **consistency and standards** (plain labels everywhere in the normal UI; no allocation, cooldown, tip, keeperOnly, executor or WAD; checked by a text scan), **recognition rather than recall** (the summary repeats price, funds and limits next to the button), **aesthetic and minimalist design** (one decision, "How early should it act?", with the raw limits folded under Advanced), and **visibility of status during signing** (each step shows waiting, confirm in wallet, confirmed or failed, with the transaction link). Both sizes: no horizontal overflow and no console errors.
 
 ## Found and fixed during these runs
 
 - **Gas.** On the fork, a wallet's own gas estimate (542,369) left too little for `createPolicyWithDepositPermit` (used 540,905), and the reentrancy guard ran out of gas. Every transaction from the app now carries its own limit: the estimate plus 20 %.
 - **Two repayments.** The suggested funds first covered two repayments without their fees, so Home said "1 repayment covered". The suggestion now includes the fee.
+- **v4 repayment floor (section 4).** A policy at exactly the 2.00 floor could never act, and a level whose first repayment is under 2.00 could still be signed. Both are now caught on the page.
 - **Test loan market.** A wallet holding Circle cirBTC was sent to the cirBTC market even when that market had nothing to lend. The test loan now picks a market that can lend, and offers free test BTC for it.
 
 ## Still open
 
 - **Liquidity.** The test markets run dry when nobody supplies them; then "Open test loan" says so and stops. Someone has to top them up.
 - **Reserve first.** Stopping protection returns the funds to the Hedgora reserve, not to the wallet, and the Protect form always takes new funds from the wallet. It could use the free reserve first (one transaction, no permit).
+- **Preset switch.** Choosing another preset resets Advanced without saying so (section 4, #8).
+- **Health factor help.** The explanation is a tooltip that touch screens cannot open (section 4, #10).
 - **EIP-5792.** The one-prompt test loan (`wallet_sendCalls`) is built but was not exercised with a wallet that supports it.
 - **People.** No session with real users yet.

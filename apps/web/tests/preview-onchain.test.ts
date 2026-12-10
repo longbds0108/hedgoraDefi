@@ -1,6 +1,6 @@
 /**
  * lib/presets.ts previewLocal against ProtectionManager.previewPolicy on real Arc Testnet loans (network test).
- * Positions: every v3 test market × the addresses below that have debt at the latest block, plus PREVIEW_ADDRS
+ * Positions: every test market of the current deployment × the addresses below that have debt at the latest block, plus PREVIEW_ADDRS
  * (comma separated). Each one is compared for all three presets with their default terms, exactly (BigInt).
  * Needs at least three loans with debt, USDC and EURC both present; it skips with a message otherwise.
  * Run: npm run test:onchain
