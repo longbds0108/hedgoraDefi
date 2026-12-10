@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { NETWORKS, NETWORK_IDS } from '@/lib/chain';
 import { fmtBlock, useNetworkStatus } from '@/lib/network';
 import { compute, fmtAmt, fmtHf, hfAtPrice, toNum, w } from '@/lib/risk';
@@ -157,22 +157,63 @@ export function SecurityActors() {
   );
 }
 
-/* ---------- Build status ---------- */
-const STATUS_COLS: { state: 'built' | 'next' | 'planned'; title: string; items: string[] }[] = [
-  { state: 'built', title: 'Built', items: ['Contracts on Arc Testnet, v4 (unaudited, source-verified): 2.00 minimum repayment, version bump on decrease, 7-day gap between pauses', 'Permissionless execution with an optional capped tip (≤ 0.5 %)', 'Test markets with Circle testnet cirBTC collateral; mcirBTC fallback', 'CCTP V2 top-up page: five source testnets, one transfer recorded', 'Testnet keeper on a dedicated wallet, following new blocks, at most one round every 2 s', 'Proof on Arc Testnet v4: protected loan kept at HF 1.52, unprotected one liquidated at 0.95', 'Price-drop benchmark on Arc Testnet v4: keeper 12 of 12 (p50 2 s, p95 3 s), permissionless 5 of 5 (p50 1 s)', 'Testnet feeds on the live BTC price from Coinbase, updated 24/7 by a separate service signed by the feed-owner wallet (not the keeper)'] },
-  { state: 'next', title: 'Next', items: ['Keeper alert webhook: built and tested, not configured on the testnet keeper yet', 'A live price feed on Arc Testnet: none is live and keyless yet (the mock feed follows Coinbase); Stork adapter built, needs an API key', 'Morpho Blue and Aave V4 adapters: built, fork-tested, not deployed', 'Independent audit before any mainnet deploy'] },
-  { state: 'planned', title: 'Planned · unverified', items: ['Circle Borrow (cirBTC) as a real market', 'Permit2 approvals', 'Gateway deposits'] },
+/* ---------- Build status: three stage cards (built on top, next and planned below), details behind a toggle ---------- */
+type Stage = 'built' | 'next' | 'planned';
+const STAGES: { state: Stage; title: string; items: string[] }[] = [
+  { state: 'built', title: 'Built', items: [
+    'Contracts v4 on Arc Testnet, source-verified, unaudited',
+    'Permissionless execution with a capped tip',
+    'Keeper on new blocks, one round every 2 s',
+    'Proof: protected loan held at HF 1.52, unprotected liquidated',
+    'Benchmark: keeper 12 / 12, permissionless 5 / 5',
+    'BTC price feed from Coinbase, updated 24/7',
+    'Test markets with Circle cirBTC',
+    'CCTP V2 top-up',
+  ] },
+  { state: 'next', title: 'Next', items: ['Keeper alerts', 'A live keyless oracle on Arc', 'Morpho Blue and Aave V4 adapters', 'Independent audit'] },
+  { state: 'planned', title: 'Planned', items: ['Circle Borrow market', 'Permit2 approvals', 'Gateway deposits'] },
 ];
 
-export function BuildStatus() {
+/** A small drawing on an 8 × 8 grid: a filled ring for built, a ring half drawn for next, a dashed ring for planned. */
+function StageGlyph({ state }: { state: Stage }) {
+  const lines = Array.from({ length: 9 }, (_, i) => i * 16);
   return (
-    <div className="status-grid">
-      {STATUS_COLS.map((c) => (
-        <div key={c.state} className={`status-col is-${c.state}`}>
-          <h3 data-count={String(c.items.length).padStart(2, '0')}><span className="status-mark" aria-hidden />{c.title}</h3>
-          <ul>{c.items.map((i) => <li key={i}>{i}</li>)}</ul>
-        </div>
-      ))}
+    <svg className="stage-glyph" viewBox="0 0 128 128" aria-hidden>
+      <g className="stage-grid">{lines.map((x) => <path key={`v${x}`} d={`M${x} 0V128`} />)}{lines.map((y) => <path key={`h${y}`} d={`M0 ${y}H128`} />)}</g>
+      {state === 'built' && <><rect x="38" y="38" width="52" height="52" className="stage-ink" /><circle cx="64" cy="64" r="15" className="stage-ink" /><circle cx="64" cy="64" r="5" className="stage-fill" /></>}
+      {state === 'next' && <><circle cx="64" cy="58" r="18" className="stage-ink" /><circle cx="64" cy="72" r="18" className="stage-ink" /></>}
+      {state === 'planned' && <circle cx="64" cy="64" r="24" className="stage-ink" strokeDasharray="4 5" />}
+    </svg>
+  );
+}
+
+function StageCard({ state, title, items }: { state: Stage; title: string; items: string[] }) {
+  const [open, setOpen] = useState(false);
+  const id = `stage-${state}`;
+  return (
+    <article className={`stage-card is-${state}`} data-open={open}>
+      <span className="stage-cross is-l" aria-hidden /><span className="stage-cross is-r" aria-hidden />
+      <StageGlyph state={state} />
+      <button type="button" className="stage-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+        <span className="stage-title">{title}</span>
+        <span className="stage-count">{items.length}</span>
+        <svg className="stage-expand" viewBox="0 0 20 20" aria-hidden>{open
+          ? <path d="M4 16l5-5M9 11H5M9 11v4M16 4l-5 5M11 9h4M11 9V5" />
+          : <path d="M3 17l6-6M3 17h4M3 17v-4M17 3l-6 6M17 3h-4M17 3v4" />}</svg>
+        <span className="sr-only">{open ? 'Hide' : 'Show'} the list</span>
+      </button>
+      <ul id={id} className="stage-list" hidden={!open}>{items.map((i) => <li key={i}>{i}</li>)}</ul>
+    </article>
+  );
+}
+
+export function BuildStatus() {
+  const [built, next, planned] = STAGES;
+  return (
+    <div className="stage-tree">
+      <div className="stage-top"><StageCard {...built} /></div>
+      <div className="stage-link" aria-hidden><span className="is-stem" /><span className="is-bar" /><span className="is-left" /><span className="is-right" /></div>
+      <div className="stage-row"><StageCard {...next} /><StageCard {...planned} /></div>
     </div>
   );
 }

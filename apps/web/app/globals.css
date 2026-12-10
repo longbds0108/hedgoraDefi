@@ -1530,3 +1530,55 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .net-option[aria-checked='true'] { background: var(--hover); box-shadow: none; }
 .net-option .net-logo .status-dot { box-shadow: 0 0 0 1.5px var(--surface); }
 .net-option-state { font-size: 12px; color: var(--accent); min-width: 12px; text-align: right; }
+
+/* Build status as three stage cards: Built on top, Next and Planned below, joined by a dotted line. Each card is a
+   drawing on a grid, a title with a count, and a toggle that shows the list. */
+.stage-tree { --stage-w: 440px; --stage-gap: 32px; display: grid; justify-items: center; margin-top: 8px; }
+.stage-top, .stage-row { width: 100%; display: grid; justify-content: center; }
+.stage-top { grid-template-columns: minmax(0, var(--stage-w)); }
+.stage-row { grid-template-columns: repeat(2, minmax(0, var(--stage-w))); gap: var(--stage-gap); align-items: start; }
+.stage-link { position: relative; width: 100%; max-width: calc(var(--stage-w) * 2 + var(--stage-gap)); height: 44px; }
+.stage-link span { position: absolute; border: 0 dotted rgba(180, 223, 255, 0.6); }
+.stage-link .is-stem { left: 50%; top: 0; height: 22px; border-left-width: 2px; }
+.stage-link .is-bar { top: 22px; left: calc((100% - var(--stage-gap)) / 4); right: calc((100% - var(--stage-gap)) / 4); border-top-width: 2px; }
+.stage-link .is-left, .stage-link .is-right { top: 22px; height: 22px; border-left-width: 2px; }
+.stage-link .is-left { left: calc((100% - var(--stage-gap)) / 4); }
+.stage-link .is-right { right: calc((100% - var(--stage-gap)) / 4); }
+
+.stage-card { --ink: #f4f9ff; --ink-soft: rgba(244, 249, 255, 0.72); --line: rgba(244, 249, 255, 0.22);
+  position: relative; display: grid; gap: 0; padding: 28px 32px 8px; border-radius: 14px; overflow: hidden; color: var(--ink);
+  transition: transform 240ms var(--ease), box-shadow 240ms var(--ease); }
+.stage-card:hover { transform: translateY(-2px); box-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.8); }
+.stage-card.is-built { --ink: #05090d; --ink-soft: rgba(5, 9, 13, 0.62); --line: rgba(5, 9, 13, 0.14); background: #f4f9ff; }
+.stage-card.is-next { background: radial-gradient(120% 90% at 50% 45%, #3d7fe6 0%, #2f67cf 55%, #3a73d8 100%); }
+.stage-card.is-planned { background: radial-gradient(120% 90% at 50% 45%, #13306f 0%, #183a82 55%, #1f4590 100%); }
+.stage-cross { position: absolute; top: 22px; width: 11px; height: 11px; opacity: 0.55; }
+.stage-cross::before, .stage-cross::after { content: ''; position: absolute; background: var(--ink); }
+.stage-cross::before { left: 5px; top: 0; width: 1px; height: 11px; }
+.stage-cross::after { top: 5px; left: 0; width: 11px; height: 1px; }
+.stage-cross.is-l { left: 26px; } .stage-cross.is-r { right: 26px; }
+.stage-glyph { justify-self: center; width: 152px; height: 152px; margin: 18px 0 26px; overflow: visible; }
+.stage-grid path { stroke: var(--line); stroke-width: 0.6; fill: none; }
+.stage-ink { fill: none; stroke: var(--ink); stroke-width: 1.6; }
+.stage-fill { fill: var(--ink); }
+.stage-head { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; width: 100%; padding: 18px 0 20px;
+  border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); cursor: pointer; text-align: left; }
+.stage-title { font: 400 22px/1.2 var(--font-ui); letter-spacing: -0.02em; }
+.stage-count { font: 400 12px var(--font-data); color: var(--ink-soft); }
+.stage-expand { width: 20px; height: 20px; fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; transition: transform 200ms var(--ease); }
+.stage-head:hover .stage-expand { transform: scale(1.12); }
+.stage-head:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+.stage-list { list-style: none; margin: 0; padding: 0 0 20px; display: grid; gap: 8px; }
+.stage-list[hidden] { display: none; }
+.stage-list li { position: relative; padding-left: 16px; font-size: 14px; line-height: 1.45; color: var(--ink-soft); }
+.stage-list li::before { content: ''; position: absolute; left: 0; top: 0.65em; width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--ink-soft); }
+.stage-card.is-built .stage-list li::before { background: var(--ink); border-color: var(--ink); }
+@media (max-width: 760px) {
+  .stage-row { grid-template-columns: minmax(0, var(--stage-w)); gap: 20px; }
+  .stage-link { height: 28px; }
+  .stage-link .is-bar, .stage-link .is-left, .stage-link .is-right { display: none; }
+  .stage-link .is-stem { height: 28px; }
+  .stage-card { padding: 22px 22px 4px; }
+  .stage-glyph { width: 120px; height: 120px; margin: 12px 0 18px; }
+}
+@media (prefers-reduced-motion: reduce) { .stage-card, .stage-expand { transition: none; } }
