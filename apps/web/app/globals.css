@@ -1497,22 +1497,6 @@ input[type='range']:focus-visible { outline-offset: 2px; }
   padding: 8px 12px;
 }
 
-/* Technical label as a pill, mono capitals */
-.technical-label {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid rgba(180, 223, 255, 0.35);
-  border-radius: var(--box-radius-pill);
-  padding: 6px 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  width: fit-content; /* a pill hugs its text, also inside column flex layouts */
-  max-width: 100%;
-}
-/* The hero's annotation codes are placed beside their inspection boxes as plain bracketed text: no pill there. */
-.annot-label .technical-label,
-.annot-list .technical-label { display: block; border: 0; border-radius: 0; padding: 0; }
-
 /* Pill button */
 .luminous-button {
   border-radius: var(--box-radius-pill);
