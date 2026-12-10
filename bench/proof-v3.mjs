@@ -85,7 +85,9 @@ async function setup(only = 'both') {
     if (liquidity + debtNow < liquidityNeeded) {
       const gap = liquidityNeeded - liquidity - debtNow;
       const dBal = await read(token, abi.erc20, 'balanceOf', [deployer.address]);
-      if (dBal < gap) await send(bench, token, abi.erc20, 'transfer', [deployer.address, gap - dBal], `${sym} to deployer for liquidity`);
+      // USDC is also Arc's gas token: the deployer keeps 0.50 for the approve and supply transactions.
+      const keep = sym === 'USDC' ? 500_000n : 0n;
+      if (dBal < gap + keep) await send(bench, token, abi.erc20, 'transfer', [deployer.address, gap + keep - dBal], `${sym} to deployer for liquidity`);
       await send(deployer, token, abi.erc20, 'approve', [m.market, gap], `approve ${sym} supply`);
       await send(deployer, m.market, abi.market, 'supply', [gap], `supply ${fmt(gap, 6, 2)} ${sym} to ${c.market}`);
     }

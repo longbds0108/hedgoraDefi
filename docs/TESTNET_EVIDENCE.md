@@ -71,6 +71,28 @@ script now adds 50 % to every estimate. These contracts were never wired to anyt
 | deploy MockFeed cirBTC/EUR | `0xb96cc268f8a7c1cb0e88c17ce3b6060282371aeb` | `0xec6c07c8a293fec04412c8c8a11e140b3d0881d6bf26eeb93c77706204fcdaed` |
 | deploy MockMarket cirBTC (Circle) / USDC | `0xdaea1fc5722b73707fcc01958ea4ad7af493c257` | `0x99b1201e7a639e64f81ac0c7d828e309f0a69e5996633ed66612808ef3558cc1` |
 
+## Usability test and wallet cleanup (2026-12-10)
+
+The usability test (`docs/USABILITY_TEST.md`) used the proof "unprotected" wallet `0x098Ca371DB842c725DE34a184BFF9aac743Ca9b1` and left a test loan on
+mock-usdc, two revoked policies (#1, #2) and 7.55 USDC in its Hedgora reserve. Before the proof, the wallet was cleared with
+`node bench/clean-wallet.mjs PROOF_UNPROTECTED_PRIVATE_KEY`. Every receipt has status 1.
+
+| Step | Transaction | Block |
+|---|---|---|
+| liquidity: bench wallet approves 12.00 USDC to mock-usdc | `0x145cca6ae289605dc20e581e96cde31985f1bd88dea94cdb5f7f3561d8052cec` | 76511616 |
+| liquidity: bench wallet supplies 12.00 USDC to mock-usdc | `0x94a23e8bd57aeb9b895ffacc013ec313fc3878b08610ea57834a58174390412c` | 76511619 |
+| usability test: stop protection, policy #1 (revoke) | `0x6e86b615aab1405543e63be6d4ab6669270ca6b990a611d5f05c09600900eed6` | 76511824 |
+| usability test: stop protection, policy #2 (revoke) | `0x8c350b976b02c5f0100b08320d8d4c90505f8ca4f827c298c13de4da920ea67b` | 76511868 |
+| cleanup: approve USDC to mock-usdc | `0x84b0f445fe0dbe11a9a0c213d287756ebc9f81a45bf8c8688ac179017dcf8b96` | 76515016 |
+| cleanup: repay the whole loan, 10.000051 USDC | `0x50bd7876a10ffd3d09fd494041fa87a0e496e303cfa48ec410a312de7ad28099` | 76515019 |
+| cleanup: withdraw all collateral, 0.00025 mcirBTC | `0x393a7335591e8ec9b163ec607b285681fe0bca906505871482fdf7a2a6a92efd` | 76515060 |
+| cleanup: withdraw the whole reserve, 7.55 USDC | `0x6f6266347513762531b94b07c0d67f7b8bfdf6f4a23b4206f7f309ce61c1701f` | 76515064 |
+
+Read on chain by `eth_call` after the cleanup (block 76515093): `livePolicyOf` is 0 on all four adapters; `debtOf` and
+`collateralOf` are 0 on all four markets; `freeBalance` and `allocatedBalance` are 0 for USDC and EURC; `allocation` of
+policies #1 and #2 is 0 and both are `Revoked`. `policiesOf` still lists #1 and #2: a revoked policy stays in the contract's
+history and cannot be removed.
+
 ## Not run yet on v3
 
 Automatic repayment by the keeper after a price drop (protected and unprotected positions, USDC and EURC), the tip-versus-gas
