@@ -2,14 +2,15 @@
 
 Generated from `/Users/lelong/Downloads/Hedgoladefi/bench/results/2026-12-10/runs.csv` by `bench/summary.mjs`. No metrics are hand-entered.
 
-- Recorded runs: 12
-- Successes: 12
+- Recorded runs: 17
+- Successes: 17
 - Overall success rate: 100.0%
 - Latency: block timestamp difference (1-second timestamp granularity); block distance is execution block minus trigger block.
 
 | Mode | Runs | Success | Success rate | p50 latency | p95 latency | Max latency | p50 blocks | p95 blocks | Max blocks |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | automatic | 12 | 12 | 100.0% | 5000 ms | 9000 ms | 9000 ms | 10 | 19 | 19 |
+| permissionless | 5 | 5 | 100.0% | 1000 ms | 2000 ms | 2000 ms | 3 | 3 | 3 |
 
 ## Gas and tip (successful runs)
 
@@ -27,9 +28,14 @@ Generated from `/Users/lelong/Downloads/Hedgoladefi/bench/results/2026-12-10/run
 | 2026-12-10-automatic-10 | automatic | EURC | 1.565703 | 0.01 | 285734 | 0.00714335 | 1.3999 | 0.639 % | 0xcaafd75a4b89d9e58dfcf287ab6a9a91506e5f52277926d08a6a689e4e3141a7 |
 | 2026-12-10-automatic-11 | automatic | USDC | 1.223178 | 0.01 | 285372 | 0.0071343 | 1.4016 | 0.818 % | 0x629e24bdc7dc922564aaa0630b455b6c61f61332216133d1f556031334c5179b |
 | 2026-12-10-automatic-12 | automatic | EURC | 1.223206 | 0.01 | 285734 | 0.00714335 | 1.3999 | 0.818 % | 0x097d42117855fc7b758f0b5dd6c163c5190787ac6404f6d9bdd24e29998cb3eb |
+| 2026-12-10-permissionless-01 | permissionless | USDC | 4.375001 | 0.01 | 285372 | 0.0071343 | 1.4016 | 0.229 % | 0x1f52cae3b0835b9f24e2857de310e97f6fe8bc0eaafb13bd65fcd565122cfba4 |
+| 2026-12-10-permissionless-02 | permissionless | EURC | 4.375078 | 0.01 | 285734 | 0.00714335 | 1.3999 | 0.229 % | 0x701b0af4d7dbd24c9e46a15f52e50a2195aa9fec31c65d95f3aa1260acf71292 |
+| 2026-12-10-permissionless-03 | permissionless | USDC | 3.41797 | 0.01 | 285372 | 0.0071343 | 1.4016 | 0.293 % | 0xb2226d3d2bd4abc987f19e2f5712a88e9da8c29d3ba8edd73a42639c75eea3f3 |
+| 2026-12-10-permissionless-04 | permissionless | EURC | 3.418031 | 0.01 | 285734 | 0.00714335 | 1.3999 | 0.293 % | 0x6a09995ab668967520dcbe8d62156d06e77ddf98beb32af7db9d0dd84ebb9ac1 |
+| 2026-12-10-permissionless-05 | permissionless | USDC | 2.67029 | 0.01 | 285372 | 0.0071343 | 1.4016 | 0.374 % | 0xf1e5cc8f593c8e5478ce7d93d3e5e2d45cfb1d74d894b8ed842e544851fb95f7 |
 
 - Tip / gas: min 1.3961, p50 1.3999 (gas in native USDC; for EURC policies the tip is EURC, so the ratio is approximate).
-- Repayments below 2.00: 4 of 12. There the tip is 0.639–0.818 % of the repayment, above 0.5 %: the contract's 0.01 minimum tip dominates small repayments.
+- Repayments below 2.00: 4 of 17. There the tip is 0.639–0.818 % of the repayment, above 0.5 %: the contract's 0.01 minimum tip dominates small repayments.
 
 ## Failures
 

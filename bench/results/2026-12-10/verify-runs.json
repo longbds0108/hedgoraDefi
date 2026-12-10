@@ -1,8 +1,8 @@
 {
-  "at": "2026-12-10T03:26:58.224Z",
+  "at": "2026-12-10T03:40:23.941Z",
   "csv": "bench/results/2026-12-10/runs.csv",
   "manager": "0xd21bc27Fce74BEc374F9454e4e79af1D522b2642",
-  "transactions": 24,
+  "transactions": 34,
   "allOk": true,
   "checks": [
     {
@@ -219,6 +219,96 @@
       "status": "success",
       "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
       "block": "76525396",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-01",
+      "kind": "execution",
+      "hash": "0x1f52cae3b0835b9f24e2857de310e97f6fe8bc0eaafb13bd65fcd565122cfba4",
+      "status": "success",
+      "to": "0xd21bc27fce74bec374f9454e4e79af1d522b2642",
+      "block": "76532465",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-01",
+      "kind": "price update",
+      "hash": "0xbac252b0fcb3b856b5257165da459c7c80f556b426741cd0b25dc36085643e63",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76532462",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-02",
+      "kind": "execution",
+      "hash": "0x701b0af4d7dbd24c9e46a15f52e50a2195aa9fec31c65d95f3aa1260acf71292",
+      "status": "success",
+      "to": "0xd21bc27fce74bec374f9454e4e79af1d522b2642",
+      "block": "76532497",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-02",
+      "kind": "price update",
+      "hash": "0x03441f7a8d103be23e907e046660043ac397dbf46dde12510debea61d7cf510b",
+      "status": "success",
+      "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+      "block": "76532494",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-03",
+      "kind": "execution",
+      "hash": "0xb2226d3d2bd4abc987f19e2f5712a88e9da8c29d3ba8edd73a42639c75eea3f3",
+      "status": "success",
+      "to": "0xd21bc27fce74bec374f9454e4e79af1d522b2642",
+      "block": "76532536",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-03",
+      "kind": "price update",
+      "hash": "0x81285b1a714c86c9bfa426cf3534d70ce76b952a1d9f3dd84d453dcdca13255d",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76532533",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-04",
+      "kind": "execution",
+      "hash": "0x6a09995ab668967520dcbe8d62156d06e77ddf98beb32af7db9d0dd84ebb9ac1",
+      "status": "success",
+      "to": "0xd21bc27fce74bec374f9454e4e79af1d522b2642",
+      "block": "76532600",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-04",
+      "kind": "price update",
+      "hash": "0x38edd28dafcdd3b8a6040c7de2cde62894504bd11db80826a13776858a28f11b",
+      "status": "success",
+      "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+      "block": "76532598",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-05",
+      "kind": "execution",
+      "hash": "0xf1e5cc8f593c8e5478ce7d93d3e5e2d45cfb1d74d894b8ed842e544851fb95f7",
+      "status": "success",
+      "to": "0xd21bc27fce74bec374f9454e4e79af1d522b2642",
+      "block": "76532652",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-05",
+      "kind": "price update",
+      "hash": "0x7fc1bdbc23ae0c2dae56b6c6ae96299ac2f2c534f22243f43eaa69923fcccb64",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76532649",
       "ok": true
     }
   ]

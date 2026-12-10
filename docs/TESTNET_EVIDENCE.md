@@ -93,6 +93,32 @@ Read on chain by `eth_call` after the cleanup (block 76515093): `livePolicyOf` i
 policies #1 and #2 is 0 and both are `Revoked`. `policiesOf` still lists #1 and #2: a revoked policy stays in the contract's
 history and cannot be removed.
 
+## Permissionless execution on v3 with the keeper unable to send (2026-12-10)
+
+Two attempts with the keeper "stopped" failed because a keeper instance was still running (below). The owner then agreed
+to take the keeper wallet's gas for the phase (`bench/keeper-gas.mjs`):
+
+| Step | Transaction | Block | Amount |
+|---|---|---|---:|
+| keeper `0xeB547BF08F04bcF8911dCCD0989175513a9E0089` → bench wallet, whole balance (fee 21,000 × 25 gwei paid by the keeper) | `0x5d98486a20e3d9663567ecb93849db4a38ba973715821b5d1e86c8d4c94972a4` | 76532367 | 76.455534162344309338 USDC |
+| bench wallet → keeper, the same amount | `0x38cb3ca37882a4e25bede0f2d0c3f0fcd9965e5f8da462208a5eb890445e1d49` | 76532678 | 76.455534162344309338 USDC |
+
+Read on chain with `eth_getBalance` and `eth_getTransactionCount`: the keeper had 0 wei and nonce 455 at block 76532367
+and at block 76532677, and before and after each of the 5 runs (`bench/results/2026-12-10/keeper-guard.json`; the
+ERC-20 view of USDC at `0x3600…0000` also read 0). With no gas it could send nothing; every execution in that range is
+from the bench wallet `0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9` (`isKeeper` false):
+
+| Run | Token | Policy | Price update block | Execution block | Repaid | Tip | Latency | Execution |
+|---|---|---|---:|---:|---:|---:|---|---|
+| 1 | USDC | #5 | 76532462 | 76532465 | 4.375001 | 0.01 | 1 s / 3 blocks | `0x1f52cae3b0835b9f24e2857de310e97f6fe8bc0eaafb13bd65fcd565122cfba4` |
+| 2 | EURC | #6 | 76532494 | 76532497 | 4.375078 | 0.01 | 1 s / 3 blocks | `0x701b0af4d7dbd24c9e46a15f52e50a2195aa9fec31c65d95f3aa1260acf71292` |
+| 3 | USDC | #5 | 76532533 | 76532536 | 3.41797 | 0.01 | 2 s / 3 blocks | `0xb2226d3d2bd4abc987f19e2f5712a88e9da8c29d3ba8edd73a42639c75eea3f3` |
+| 4 | EURC | #6 | 76532598 | 76532600 | 3.418031 | 0.01 | 1 s / 2 blocks | `0x6a09995ab668967520dcbe8d62156d06e77ddf98beb32af7db9d0dd84ebb9ac1` |
+| 5 | USDC | #5 | 76532649 | 76532652 | 2.67029 | 0.01 | 2 s / 3 blocks | `0xf1e5cc8f593c8e5478ce7d93d3e5e2d45cfb1d74d894b8ed842e544851fb95f7` |
+
+5 of 5, p50 1 s, p95 2 s, 2–3 blocks; tip / gas 1.3999–1.4016; receipts re-read by `bench/verify-runs.mjs` (34 of 34 for
+the day, `verify-runs.json`). Summary: `bench/results/2026-12-10/summary.md`, mode `permissionless`.
+
 ## Proof and latency benchmark on v3 (2026-12-10)
 
 **Proof** (`bench/proof-v3.mjs`): protected and unprotected loans on cirBTC/USDC and cirBTC/EURC. The keeper repaid the
@@ -164,7 +190,7 @@ one block after the bench wallet, and each reverted `NotExecutable(AboveTrigger)
 Runs 1 and 2 (02:53:17 and 02:53:29 UTC) saw no keeper transaction, so a keeper instance started between 02:53:31 and
 02:53:45 UTC. The phase therefore shows execution by a wallet with no role, but only runs 1 and 2 show it with no keeper
 running. The driver now reads the keeper's nonce around every permissionless run, fails the run and stops if it moved.
-The phase is to be repeated with every keeper instance stopped.
+The phase was repeated with the keeper's gas taken away (above).
 
 **Second attempt (same day, after the owner removed the Railway keeper deployment).** Runs 1 and 2 were executed by the
 bench wallet. In run 3 the keeper wallet executed policy #5 itself, 3 blocks after the price update:
