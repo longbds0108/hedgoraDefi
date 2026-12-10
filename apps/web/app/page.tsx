@@ -145,7 +145,7 @@ export default function Landing() {
         </section>
 
         {/* ---------- 08 STATUS ---------- */}
-        <section className="ed-section" id="status">
+        <section className="ed-section status-section" id="status">
           <div className="landing-container">
             <Index label="Status" title="Where it stands." lead="What runs today, what comes next, and what is only planned." />
             <BuildStatus />

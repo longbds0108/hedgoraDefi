@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { NETWORKS, NETWORK_IDS } from '@/lib/chain';
 import { fmtBlock, useNetworkStatus } from '@/lib/network';
 import { compute, fmtAmt, fmtHf, hfAtPrice, toNum, w } from '@/lib/risk';
@@ -174,31 +174,17 @@ const STAGES: { state: Stage; title: string; items: string[] }[] = [
   { state: 'planned', title: 'Planned', items: ['Circle Borrow market', 'Permit2 approvals', 'Gateway deposits'] },
 ];
 
-/** A fine 9 × 9 grid with a thin line drawing that moves on a slow loop: a ring and dot breathing in a square for built,
- *  two rings passing in front of each other for next, a dashed ring turning like a coin for planned. */
-function StageGlyph({ state }: { state: Stage }) {
-  const lines = Array.from({ length: 10 }, (_, i) => i * 16);
-  const mask = `stage-mask-${state}`;
+/** The drawing in the middle of a card: a faded grid and thin outlines on a 3–4 s loop. Built: a circle rises
+ *  into a fixed square and fades. Next: a second circle swings on a short arc around the first. Planned: two
+ *  equal circles part sideways and merge again. */
+function StageArt({ state }: { state: Stage }) {
   return (
-    <svg className={`stage-glyph is-${state}`} viewBox="-0.5 -0.5 145 145" aria-hidden>
-      <g className="stage-grid">{lines.map((x) => <path key={`v${x}`} d={`M${x} 0V144`} />)}{lines.map((y) => <path key={`h${y}`} d={`M0 ${y}H144`} />)}</g>
-      {state === 'built' && <g className="stage-ink">
-        <rect x="44" y="44" width="56" height="56" />
-        <circle className="g-ring" cx="72" cy="72" r="16" />
-        <circle className="g-dot stage-fill" cx="72" cy="72" r="5" />
-      </g>}
-      {state === 'next' && <g className="stage-ink">
-        <defs><mask id={mask} maskUnits="userSpaceOnUse" x="0" y="0" width="144" height="144">
-          <rect width="144" height="144" fill="#fff" /><circle className="g-up" cx="72" cy="63" r="21" fill="#000" />
-        </mask></defs>
-        <circle className="g-down" cx="72" cy="81" r="20" mask={`url(#${mask})`} />
-        <circle className="g-up" cx="72" cy="63" r="20" />
-      </g>}
-      {state === 'planned' && <g className="stage-ink">
-        <circle className="g-rim" cx="72" cy="72" r="28" />
-        <circle className="g-coin" cx="72" cy="72" r="28" />
-      </g>}
-    </svg>
+    <div className="stage-art" aria-hidden>
+      <span className="stage-grid" />
+      {state === 'built' && <span className="g-frame"><span className="g-circle" /></span>}
+      {state === 'next' && <><span className="g-circle is-fixed" /><span className="g-circle is-orbit" /></>}
+      {state === 'planned' && <><span className="g-circle" /><span className="g-circle is-shift" /></>}
+    </div>
   );
 }
 
@@ -208,16 +194,13 @@ function StageCard({ state, title, items }: { state: Stage; title: string; items
   return (
     <article className={`stage-card is-${state}`} data-open={open}>
       <span className="stage-cross is-l" aria-hidden /><span className="stage-cross is-r" aria-hidden />
-      <StageGlyph state={state} />
+      <StageArt state={state} />
       <div className="stage-body">
         <button type="button" className="stage-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
-          <span className="stage-title">{title}</span>
-          <span className="stage-count">{items.length}</span>
-          <svg className="stage-expand" viewBox="0 0 20 20" aria-hidden>
-            {open
-              ? <><path d="M4 16l5-5M9 11H5M9 11v4" /><path d="M16 4l-5 5M11 9h4M11 9V5" /></>
-              : <><path d="M3 17l6-6M3 17h4M3 17v-4" /><path d="M17 3l-6 6M17 3h-4M17 3v4" /></>}
-          </svg>
+          <span className="stage-name"><span className="stage-title">{title}</span><span className="stage-count">{items.length}</span></span>
+          <svg className="stage-expand" viewBox="0 0 20 20" aria-hidden>{open
+            ? <><path d="M4 16l5-5M9 11H5M9 11v4" /><path d="M16 4l-5 5M11 9h4M11 9V5" /></>
+            : <><path d="M3 17l6-6M3 17h4M3 17v-4" /><path d="M17 3l-6 6M17 3h-4M17 3v4" /></>}</svg>
           <span className="sr-only">{open ? 'Hide' : 'Show'} the list</span>
         </button>
         <ul id={id} className="stage-list">{items.map((i) => <li key={i}>{i}</li>)}</ul>
@@ -226,40 +209,16 @@ function StageCard({ state, title, items }: { state: Stage; title: string; items
   );
 }
 
-/** Dotted connector from the top card to the two below, drawn at the measured width so the dots stay round; the dots flow downward. */
-function StageLink() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [w, setW] = useState(0);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const c = w / 2, l = (w - 32) / 4, r = w - l, mid = 22, h = 44, k = 10;
-  return (
-    <div ref={ref} className="stage-link" aria-hidden>
-      {w > 0 && (
-        <svg width={w} height={h}>
-          <g className="is-split">
-            <path d={`M${c} 0V${mid - k}Q${c} ${mid} ${c - k} ${mid}H${l + k}Q${l} ${mid} ${l} ${mid + k}V${h}`} />
-            <path d={`M${c} 0V${mid - k}Q${c} ${mid} ${c + k} ${mid}H${r - k}Q${r} ${mid} ${r} ${mid + k}V${h}`} />
-          </g>
-          <path className="is-stem" d={`M${c} 0V${h}`} />
-        </svg>
-      )}
-    </div>
-  );
-}
-
+/** Built on top in the middle, next and planned below. A four-column grid: each card spans two columns and the
+ *  dotted connector sits in the row between, so its ends stay on the card centres at any width. */
 export function BuildStatus() {
   const [built, next, planned] = STAGES;
   return (
     <div className="stage-tree">
-      <div className="stage-top"><StageCard {...built} /></div>
-      <StageLink />
-      <div className="stage-row"><StageCard {...next} /><StageCard {...planned} /></div>
+      <StageCard {...built} />
+      <div className="stage-link" aria-hidden><span className="is-stem" /><span className="is-arm" /></div>
+      <StageCard {...next} />
+      <StageCard {...planned} />
     </div>
   );
 }
