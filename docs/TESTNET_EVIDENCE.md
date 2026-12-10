@@ -58,8 +58,8 @@ and withdrew their funds from the v3 vault (`bench/results/2026-12-10/recover-v3
 ## Feed refresher (2026-12-10)
 
 `keeper/feed-refresher.mjs`, signed by the feed owner `0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4`, run on the project
-owner's machine. Full log: `bench/results/2026-12-10/feed-refresher.log` (12 updates, all status 1; 2 sends refused by
-the public RPC with "eth_sendRawTransaction does not exist", posted on a later pass). Paused from 05:19 to 06:01 UTC
+owner's machine. Full log: `bench/results/2026-12-10/feed-refresher.log` (at 06:59 UTC: 44 updates, all status 1;
+13 sends refused by the public RPC with "eth_sendRawTransaction does not exist", each feed updated on a later pass). Paused from 05:19 to 06:01 UTC
 for the proof and the benchmark: no update in that window; the proof scripts posted their own prices.
 
 | Time (UTC) | Feed | From → to | Why | Block | Transaction |
