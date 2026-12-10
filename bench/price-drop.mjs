@@ -233,7 +233,7 @@ try {
       if (!recorded) outputRows.push({ runId, mode: phase, policyId: policyId.toString(), token: symbol, triggerBlock: trigger?.number?.toString() ?? '', triggerTime: trigger ? new Date(trigger.time * 1000).toISOString() : '', feedTxHash,
         capBindingObserved, status: 'failure', failureReason: e.shortMessage ?? e.message ?? String(e), txHash: keeperTx.get(policyId.toString()) ?? '' });
     } finally {
-    if (activeExecutor && activeExecutor.exitCode === null) { activeExecutor.kill('SIGTERM'); await new Promise((r) => activeExecutor.once('exit', r)); }
+    if (activeExecutor && activeExecutor.exitCode === null) await stopChild(activeExecutor);
     activeExecutor = null;
     }
     let keeperRan = false;
@@ -259,8 +259,8 @@ try {
     }
   }
 } finally {
-  if (activeExecutor && activeExecutor.exitCode === null) { activeExecutor.kill('SIGTERM'); await new Promise((r) => activeExecutor.once('exit', r)); }
-  if (keeper && keeper.exitCode === null) { keeper.kill('SIGTERM'); await new Promise((r) => keeper.once('exit', r)); }
+  if (activeExecutor && activeExecutor.exitCode === null) await stopChild(activeExecutor);
+  if (keeper && keeper.exitCode === null) await stopChild(keeper);
   await writeCsv();
   const summary = spawnSyncSummary(csvPath, resolve(outputDir, 'summary.md'));
   if (summary) console.log(summary);
@@ -280,6 +280,15 @@ async function setPrice(feed, price) {
       await sleep(3000 * (attempt + 1));
     }
   }
+}
+
+/** SIGTERM, then SIGKILL after 5 s, so a child that ignores the signal cannot hold the benchmark. */
+async function stopChild(child) {
+  const exited = new Promise((r) => child.once('exit', r));
+  child.kill('SIGTERM');
+  const timer = setTimeout(() => { if (child.exitCode === null) child.kill('SIGKILL'); }, 5000);
+  await exited;
+  clearTimeout(timer);
 }
 
 function spawnSyncSummary(csvFile, summaryFile) {

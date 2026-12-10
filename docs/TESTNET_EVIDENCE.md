@@ -166,6 +166,13 @@ Runs 1 and 2 (02:53:17 and 02:53:29 UTC) saw no keeper transaction, so a keeper 
 running. The driver now reads the keeper's nonce around every permissionless run, fails the run and stops if it moved.
 The phase is to be repeated with every keeper instance stopped.
 
+**Second attempt (same day, after the owner removed the Railway keeper deployment).** Runs 1 and 2 were executed by the
+bench wallet. In run 3 the keeper wallet executed policy #5 itself, 3 blocks after the price update:
+`0xd6ec320e18ecf1d504f9917fe21ebedcc685c3cb5893c3a734e48edfa7ae2c2f` (block 76528033, 03:01:23 UTC, status 1). A keeper
+instance was still running. The driver then hung on the losing executor and was stopped by hand; details in
+`bench/results/2026-12-10/attempt-2/README.md`. Note: a keeper simulates before sending, so when it loses a race by more
+than a block it sends nothing; the absence of keeper transactions in a run does not prove the keeper was stopped.
+
 # v2 deployment (replaced by v3 on 2026-12-09), 2026-12-05
 
 Manifest: `contracts/deployments/arc-testnet.json`, deploy block 75,762,973. All 14 contracts are source-verified on the

@@ -35,8 +35,10 @@ if (await pub.getChainId() !== 5042002) throw new Error('Refusing non-Arc-Testne
 const versioned = await pub.readContract({ address: manager, abi, functionName: 'ADMIN_DELAY' }).then(() => true, () => false);
 emit('independent executor started', { interface: versioned ? 'v3: executeProtection(id, expectedVersion)' : 'v2: executeProtection(id)' });
 let stopped = false;
-process.on('SIGINT', () => { stopped = true; });
-process.on('SIGTERM', () => { stopped = true; });
+// Exit on a stop signal: the driver waits for this process to end, and an open block subscription would keep it alive
+// (on 2026-12-10 another executor won the race, this one kept watching and the driver waited 24 minutes).
+process.on('SIGINT', () => { stopped = true; process.exit(0); });
+process.on('SIGTERM', () => { stopped = true; process.exit(0); });
 let busy = false;
 const tryExecute = async (blockNumber) => {
   if (busy || stopped) return;
