@@ -27,7 +27,15 @@ FIX 1 → 2 → 4 → 5 → 6 → 7 → UX-1 (phần contract, nằm trong bản
 | FIX 7: Slither, coverage, CI fork-test, THREAT_MODEL | xong, đã push | `ed96cf9` |
 | UX-1: createPolicyWithDeposit, topUpPolicy, depositAndAllocate, previewPolicy, permit (đã xác minh EIP-2612 trên USDC/EURC testnet) | xong, đã push | `643ea85` |
 | FIX 8: deploy v3 + đồng bộ web/keeper/bench/docs, tab "Hedgora test markets" trên /markets, `lib/integration-status.ts` | xong, đã push 2026-12-09 (Vercel + Railway chạy v3) | `aaf5413` |
-| FIX 3, UX-2..7 | chưa làm | |
+| Đợt "PROOF TRÊN V3, SỬA LỖI NHỎ, LÀM UX" (2026-12-10), phần A: sàn 2.00 cho max per repayment, câu pause, known limits, số test do script đo | xong, chưa push | `1d2e7b8` |
+| Phần B (FIX 3): công cụ proof/bench v3 (B0 preflight, B1 proof, B2/B3 case), diễn tập trên fork | công cụ xong, chưa push; **chưa chạy thật: chờ chủ dự án gửi "xong" cho checklist B1** | `b6f616e` |
+| Phần C (UX-2..5): `/protect`, Home, nav 4 mục + thanh dưới trên mobile, onboarding khoản vay thử, câu chữ dễ hiểu | xong, chưa push | `cbba2de` |
+| Phần C (UX-6): `docs/USABILITY_TEST.md`, script Playwright trong `apps/web/e2e/` | xong, chưa push | `fc3e7a6` |
+
+Ghi chú đợt 2026-12-10:
+- `/dashboard` → `/home`, `/protection` → `/protect` (redirect trong `next.config.mjs`). Quản lý policy (thẻ, sửa, top up) nằm ở `components/policy-manage.tsx`; onboarding ở `components/test-loan.tsx`; permit ở `lib/permit.ts`; `portfolio.send` nhận bước ký (`sign`) và `sendBatch` (EIP-5792, không có thì chạy lần lượt); mọi giao dịch tự đặt gas = estimate + 20 %.
+- Test mạng: `cd apps/web && npm run test:onchain` so `previewLocal` với `previewPolicy` trên khoản vay thật; cần ≥ 3 khoản vay có cả USDC và EURC (sẽ có sau B1/B2), trước đó tự skip.
+- Trên testnet, 4 market thử từng có thanh khoản 0; đã cấp 12 USDC vào mock-usdc từ ví bench (`0x94a2…412c`). Ví proof unprotected nay có 1 khoản vay mock-usdc (nợ 10.00 USDC, không bảo vệ) và 7.55 USDC trong reserve, từ lần đếm chữ ký UX-6. Feed USD dùng chung với cirbtc-usdc: khi B1 hạ giá, khoản vay này cũng xuống dưới HF 1 (không ảnh hưởng proof, script chỉ thanh lý vị thế cirbtc).
 
 Chuẩn bị FIX 8 (2026-12-09): `deploy-testnet.mjs` tự đọc `DEPLOYER_PRIVATE_KEY` từ `contracts/.env` và địa chỉ (chỉ địa chỉ) của `FEED_OWNER_PRIVATE_KEY` trong `keeper/.env`; từ chối nếu feed owner trùng keeper hoặc deployer; sau deploy kiểm tra code ở mọi địa chỉ, `owner()` của 2 feed, `ADMIN_DELAY`; ghi manifest v3 và lưu bản v2 thành `arc-testnet-v2.json`. Diễn tập trên anvil (chain id 5042002, khoá test công khai của anvil): 23 giao dịch, 14,78 triệu gas ≈ 0,37 USDC ở 25 gwei, không lộ khoá trong log/manifest. Lệnh chạy thật: `cd contracts && forge build && KEEPER_ADDRESS=0xeB547BF08F04bcF8911dCCD0989175513a9E0089 SUPPLY_USDC=0 node script/deploy-testnet.mjs`. Số dư lúc đó: deployer 4,71 USDC / 0 EURC; ví bench và proof đều 0. Thanh khoản market (USDC và EURC) thêm sau ở FIX 3 khi đã nạp tiền (`market.supply`).
 
