@@ -185,6 +185,87 @@ const msgs = (r, m) => r.lines.filter((l) => l.msg === m);
   ok(bad.code === 2 && /HEDGORA_ROLE must be one of/.test(bad.out), '7: an unknown role stops at start');
 }
 
+// 8. MOCK_PRICE_SOURCE=pyth-pro: signed prices relayed through PythProFeedRelay, which owns the feeds.
+//    A local server stands in for the Pyth Pro API and FakePythLazer for the verifier (it reads the envelope,
+//    not the signature; the real signature check is contracts/test/fork/ArcPythProFork.t.sol).
+{
+  const TOKEN = 'e2e-pyth-token-not-real';
+  const artOf = (file, name) => JSON.parse(readFileSync(join(OUT, file, `${name}.json`), 'utf8'));
+  const deploy = async (a, args = []) => (await pub.waitForTransactionReceipt({ hash: await wal.deployContract({ abi: a.abi, bytecode: a.bytecode.object, args }) })).contractAddress;
+  const fake = await deploy(artOf('PythProFeedRelay.t.sol', 'FakePythLazer'));
+  const relayArt = artOf('PythProFeedRelay.sol', 'PythProFeedRelay');
+  const USD2 = await deployFeed(40_000n * 10n ** 8n);
+  const EUR2 = await deployFeed(36_000n * 10n ** 8n);
+  const RUSD = await deploy(relayArt, [fake, USD2, 1, 0, 120n, 0n, owner.address]);
+  const REUR = await deploy(relayArt, [fake, EUR2, 1, 327, 120n, 3n * 86_400n, owner.address]);
+  const ownAbi = parseAbi(['function transferOwnership(address)', 'function owner() view returns (address)', 'function releaseFeed(address)']);
+  for (const [f, r] of [[USD2, RUSD], [EUR2, REUR]]) await pub.waitForTransactionReceipt({ hash: await wal.writeContract({ address: f, abi: ownAbi, functionName: 'transferOwnership', args: [r] }) });
+
+  let pyth = { btc: 5_100_000_000_000n, fx: 125_000n, fxAgeSec: 0, comboFails: false }; // 51,000 USD; EUR/USD 1.25000
+  const feedBytes = (id, price, expo, updatedUs) => {
+    const b = Buffer.alloc(4 + 1 + 9 + 3 + 10);
+    let o = b.writeUInt32BE(id, 0); o = b.writeUInt8(3, o);
+    o = b.writeUInt8(0, o); o = b.writeBigInt64BE(price, o);
+    o = b.writeUInt8(4, o); o = b.writeInt16BE(expo, o);
+    o = b.writeUInt8(12, o); o = b.writeUInt8(1, o); b.writeBigUInt64BE(updatedUs, o);
+    return b;
+  };
+  const seenAuth = [];
+  let served = 0;
+  const pythServer = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    seenAuth.push(req.headers.authorization);
+    if (req.headers.authorization !== `Bearer ${TOKEN}`) { res.writeHead(403).end('Not entitled'); return; }
+    const ids = JSON.parse(body).priceFeedIds;
+    if (ids.length > 1 && pyth.comboFails) { res.writeHead(500).end(); return; }
+    // every update 1 ms newer than the last, so two runs inside one block second are not skipped by the relay
+    const nowUs = BigInt((await pub.getBlock()).timestamp) * 1_000_000n + BigInt(++served) * 1000n;
+    const feeds = [feedBytes(1, pyth.btc, -8, nowUs)];
+    if (ids.includes(327)) feeds.push(feedBytes(327, pyth.fx, -5, nowUs - BigInt(pyth.fxAgeSec) * 1_000_000n));
+    const head = Buffer.alloc(14);
+    head.writeUInt32BE(0x93c7d375, 0); head.writeBigUInt64BE(nowUs, 4); head.writeUInt8(3, 12); head.writeUInt8(feeds.length, 13);
+    const payload = Buffer.concat([head, ...feeds]);
+    const len = Buffer.alloc(2); len.writeUInt16BE(payload.length);
+    const update = Buffer.concat([Buffer.from('2a22999a', 'hex'), Buffer.alloc(65), len, payload]);
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ evm: { encoding: 'hex', data: update.toString('hex') } }));
+  }).listen(PRICE_PORT + 10);
+  const pyEnv = { MOCK_PRICE_SOURCE: 'pyth-pro', PYTH_PRO_TOKEN: TOKEN, PYTH_PRO_BASE_URL: `http://127.0.0.1:${PRICE_PORT + 10}`, FEED_USD: USD2, FEED_EUR: EUR2, PYTH_RELAY_USD: RUSD, PYTH_RELAY_EUR: REUR };
+
+  const n0 = await nonce();
+  const r = await run(['once'], pyEnv);
+  const started = msgs(r, 'feed refresher started')[0];
+  ok(r.code === 0 && /pyth-pro/.test(started?.priceSource ?? '') && started?.feeds?.every((f) => f.relay), '8: starts with pyth-pro and names both relays', started);
+  ok(await priceOf(USD2) === 5_100_000_000_000n && await priceOf(EUR2) === 4_080_000_000_000n, '8: USD feed = BTC/USD, EUR feed = BTC/USD / EUR/USD (40,800)', [await priceOf(USD2), await priceOf(EUR2)]);
+  ok(msgs(r, 'feed updated').length === 2 && await nonce() === n0 + 2, '8: one relay transaction per feed');
+  ok(!r.out.includes(TOKEN) && !r.out.includes(KEYS[0].slice(2)), '8: neither the Pyth token nor the key appears in the output');
+  ok(seenAuth.every((a) => a === `Bearer ${TOKEN}`), '8: the token is sent as a Bearer header');
+
+  // FX market closed for 4 days: the USD feed moves, the EUR feed waits, nothing is sent for it
+  pyth = { ...pyth, btc: 5_200_000_000_000n, fxAgeSec: 4 * 86_400 };
+  const n1 = await nonce();
+  const r2 = await run(['once'], pyEnv);
+  ok(msgs(r2, 'EUR/USD quote missing or too old (FX market closed); nothing sent').length === 1 && await priceOf(USD2) === 5_200_000_000_000n && await priceOf(EUR2) === 4_080_000_000_000n && await nonce() === n1 + 1, '8: EUR/USD older than maxQuoteAge: USD updated, EUR waits');
+
+  // combined request fails: BTC/USD alone still moves the USD feed
+  pyth = { ...pyth, btc: 5_300_000_000_000n, fxAgeSec: 0, comboFails: true };
+  const r3 = await run(['once'], pyEnv);
+  ok(await priceOf(USD2) === 5_300_000_000_000n && msgs(r3, 'EUR/USD quote missing or too old (FX market closed); nothing sent').length === 1, '8: combined request fails: BTC/USD alone, EUR waits');
+  pyth = { ...pyth, comboFails: false };
+
+  // refusals at start: no token, a wrong token, swapped relays, a released feed
+  const noTok = await run(['once'], { ...pyEnv, PYTH_PRO_TOKEN: '' });
+  ok(noTok.code === 2 && /needs PYTH_PRO_TOKEN/.test(noTok.out), '8: no token: stops at start');
+  const badTok = await run(['once'], { ...pyEnv, PYTH_PRO_TOKEN: 'wrong' });
+  ok(badTok.code === 0 && msgs(badTok, 'price source failed; nothing sent').length === 1 && /HTTP 403/.test(msgs(badTok, 'price source failed; nothing sent')[0]?.error ?? ''), '8: refused token: logged, nothing sent');
+  const swapped = await run(['once'], { ...pyEnv, PYTH_RELAY_USD: REUR, PYTH_RELAY_EUR: RUSD });
+  ok(swapped.code === 2 && msgs(swapped, 'this relay does not write this feed; refusing to run').length === 1, '8: swapped relays: refuses to run');
+  await pub.waitForTransactionReceipt({ hash: await wal.writeContract({ address: RUSD, abi: ownAbi, functionName: 'releaseFeed', args: [owner.address] }) });
+  const released = await run(['once'], pyEnv);
+  ok(released.code === 2 && msgs(released, 'the relay does not own the feed; refusing to run').length === 1, '8: a released feed: refuses to run');
+  pythServer.close();
+}
+
 priceServer.close(); proxy.close();
 console.log(failures ? `${failures} feed refresher check(s) failed` : 'all feed refresher checks passed');
 process.exit(failures ? 1 : 0);

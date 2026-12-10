@@ -3,10 +3,19 @@
  * Testnet feed refresher: keeps Hedgora's two mock price feeds on Arc Testnet on the live BTC price.
  *
  * No oracle publishes a live, public, keyless BTC/USD or EUR/USD price on Arc Testnet (docs/SOURCES.md, "Price feed on
- * Arc Testnet"), so the mock feeds (MockPriceFeed, Chainlink-style latestRoundData) are updated from public spot prices:
- *   cirBTC/USD feed  <- Coinbase BTC-USD
- *   cirBTC/EUR feed  <- Coinbase BTC-USD / EUR-USD
- * Signed by the feed owner (FEED_OWNER_PRIVATE_KEY), never by the keeper. A feed is updated only when the live price
+ * Arc Testnet"), so the mock feeds (MockPriceFeed, Chainlink-style latestRoundData) are updated by this process.
+ * MOCK_PRICE_SOURCE picks how:
+ *   coinbase (default)  public spot prices, written with feed.setPrice by the feed owner:
+ *                         cirBTC/USD feed  <- Coinbase BTC-USD
+ *                         cirBTC/EUR feed  <- Coinbase BTC-USD / EUR-USD
+ *   pyth-pro            prices signed by Pyth Pro (token PYTH_PRO_TOKEN), relayed through PythProFeedRelay, which owns the
+ *                       feed and writes only what the Pyth Pro verifier on Arc accepts:
+ *                         cirBTC/USD feed  <- Pyth Pro Crypto.BTC/USD (feed 1)
+ *                         cirBTC/EUR feed  <- Pyth Pro Crypto.BTC/USD / FX.EUR/USD (feeds 1 and 327)
+ *                       Anyone may relay; this process pays gas from the FEED_OWNER_PRIVATE_KEY wallet. FX.EUR/USD pauses
+ *                       while the FX market is closed; the relay accepts a quote up to its maxQuoteAge (3 days) old, and
+ *                       past that the EUR feed waits ("EUR/USD quote too old", nothing sent).
+ * Signed by the feed owner wallet (FEED_OWNER_PRIVATE_KEY), never by the keeper. A feed is updated only when the live price
  * moved more than FEED_DEVIATION_BPS (default 10 = 0.1 %; 50 = 0.5 % on Railway) from the feed, or the feed is older than FEED_MAX_AGE_SEC
  * (default 600 = 10 minutes).
  *
@@ -27,15 +36,16 @@
  * In the keeper image: HEDGORA_ROLE=feed-refresher (start.mjs).
  *
  * Env: FEED_OWNER_PRIVATE_KEY, ARC_RPC_URL, KEEPER_RPC_URLS (optional list, as in the keeper), MOCK_PRICE_SOURCE
- * (coinbase, the default and only source), FEED_USD / FEED_EUR (default: contracts/deployments/arc-testnet.json, else
- * the Arc Testnet addresses below), PRICE_SOURCE_BASE_URL (Coinbase API base, for tests). Testnet only.
+ * (coinbase or pyth-pro), FEED_USD / FEED_EUR (default: contracts/deployments/arc-testnet.json, else the Arc Testnet
+ * addresses below), PRICE_SOURCE_BASE_URL (Coinbase API base, for tests). For pyth-pro also PYTH_PRO_TOKEN (secret),
+ * PYTH_RELAY_USD / PYTH_RELAY_EUR (default: pythProRelays in the manifest), PYTH_PRO_BASE_URL (for tests). Testnet only.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, fallback, http, keccak256, parseAbi } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { assertNoJump, fetchCoinbasePrice } from './price-source.mjs';
+import { assertNoJump, fetchCoinbasePrice, fetchPythProUpdate, PYTH_PRO_FEEDS, PYTH_PRO_URL, pythProPrice } from './price-source.mjs';
 import { parseRpcUrls, rpcHosts } from './rpc-urls.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -49,6 +59,8 @@ const PAUSE_FILE = env('FEED_REFRESHER_PAUSE_FILE', join(here, '.feed-refresher-
 const PAUSED_ENV = /^(1|true|yes|on)$/i.test(env('FEED_REFRESHER_PAUSED', ''));
 const PRICE_SOURCE = env('MOCK_PRICE_SOURCE', 'coinbase');
 const COINBASE_URL = env('PRICE_SOURCE_BASE_URL', 'https://api.coinbase.com');
+const PYTH_URL = env('PYTH_PRO_BASE_URL', PYTH_PRO_URL);
+export const PRICE_SOURCES = ['coinbase', 'pyth-pro'];
 
 /** A reading further than this from the last accepted one (within ABNORMAL_WINDOW_SEC) is not used. */
 /**
@@ -72,15 +84,33 @@ export const TESTNET_FEEDS = { usd: '0x5B234eFa8e6A9A2De78C123B4db39c147711263C'
 
 const manifestPath = join(here, '..', 'contracts', 'deployments', 'arc-testnet.json');
 const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : null;
+const PYTH = PRICE_SOURCE === 'pyth-pro';
 const FEEDS = [
-  { label: 'cirBTC/USD', address: env('FEED_USD', manifest?.testnetMocks?.MockFeedCirBtcUsd ?? TESTNET_FEEDS.usd), source: 'coinbase:BTC-USD' },
-  { label: 'cirBTC/EUR', address: env('FEED_EUR', manifest?.testnetMocks?.MockFeedCirBtcEur ?? TESTNET_FEEDS.eur), source: 'coinbase:BTC-USD/EUR-USD' },
+  {
+    label: 'cirBTC/USD', address: env('FEED_USD', manifest?.testnetMocks?.MockFeedCirBtcUsd ?? TESTNET_FEEDS.usd),
+    relay: env('PYTH_RELAY_USD', manifest?.pythProRelays?.cirBtcUsd ?? ''),
+    source: PYTH ? 'pyth-pro:Crypto.BTC/USD' : 'coinbase:BTC-USD',
+  },
+  {
+    label: 'cirBTC/EUR', address: env('FEED_EUR', manifest?.testnetMocks?.MockFeedCirBtcEur ?? TESTNET_FEEDS.eur),
+    relay: env('PYTH_RELAY_EUR', manifest?.pythProRelays?.cirBtcEur ?? ''),
+    source: PYTH ? 'pyth-pro:Crypto.BTC/USD/FX.EUR/USD' : 'coinbase:BTC-USD/EUR-USD',
+  },
 ];
 const feedAbi = parseAbi([
   'function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)',
   'function owner() view returns (address)',
   'function setPrice(int256 price)',
+  'event PriceSet(int256 answer, uint256 updatedAt)',
 ]);
+const relayAbi = parseAbi([
+  'function relay(bytes update) payable',
+  'function feed() view returns (address)',
+  'function pyth() view returns (address)',
+  'function maxQuoteAge() view returns (uint256)',
+  'function quoteFeedId() view returns (uint32)',
+]);
+const pythAbi = parseAbi(['function verification_fee() view returns (uint256)']);
 
 const log = (level, msg, extra = {}) =>
   console.log(JSON.stringify({ t: new Date().toISOString(), level, msg, ...extra }, (_, v) => (typeof v === 'bigint' ? v.toString() : v)));
@@ -93,6 +123,32 @@ export async function livePrices(fetchImpl = fetch, baseUrl = COINBASE_URL) {
   const opts = { baseUrl, fetchImpl };
   const [btcUsd, eurUsd] = await Promise.all([fetchCoinbasePrice('BTC-USD', opts), fetchCoinbasePrice('EUR-USD', opts)]);
   return { 'cirBTC/USD': btcUsd, 'cirBTC/EUR': (btcUsd * 10n ** 8n) / eurUsd };
+}
+
+/**
+ * Live prices from one signed Pyth Pro update (8 decimals, the integer maths of PythProFeedRelay), plus the update to
+ * relay. Asks for BTC/USD and EUR/USD together; if that fails (for example while the FX feed is unavailable), asks for
+ * BTC/USD alone so the USD feed still moves, and the EUR price is null.
+ * Returns { 'cirBTC/USD', 'cirBTC/EUR', update, quoteUpdatedSec }.
+ */
+export async function livePythPro({ token, baseUrl = PYTH_URL, fetchImpl = fetch } = {}) {
+  const { btcUsd, eurUsd } = PYTH_PRO_FEEDS;
+  const opts = { token, baseUrl, fetchImpl };
+  let u;
+  try { u = await fetchPythProUpdate([btcUsd, eurUsd], opts); }
+  catch (e) {
+    if (/PYTH_PRO_TOKEN|HTTP 40[13]/.test(e.message)) throw e;
+    u = await fetchPythProUpdate([btcUsd], opts);
+  }
+  const base = u.feeds.get(btcUsd);
+  const quote = u.feeds.get(eurUsd) ?? null;
+  return {
+    'cirBTC/USD': pythProPrice(base),
+    'cirBTC/EUR': quote && quote.price > 0n ? pythProPrice(base, quote) : null,
+    update: u.update,
+    timestampSec: Number(u.timestampUs / 1_000_000n),
+    quoteUpdatedSec: quote ? Number(quote.updatedUs / 1_000_000n) : null,
+  };
 }
 
 /** Whether a feed at `current`, updated `ageSec` ago, should move to `next`: 'age', 'move' or null. */
@@ -116,6 +172,7 @@ export function abnormal(prev, next, nowSec, maxBps = ABNORMAL_BPS, windowSec = 
 
 /**
  * What to do with one feed in one pass, before any gas is spent:
+ *   'no-quote'  pyth-pro: no EUR/USD quote, or one older than the relay's maxQuoteAge (FX market closed); nothing sent
  *   'abnormal'  the reading is not used (and not recorded as accepted)
  *   'skip'      not due
  *   'paused'    due, but the off switch is on
@@ -123,7 +180,8 @@ export function abnormal(prev, next, nowSec, maxBps = ABNORMAL_BPS, windowSec = 
  *   'send'      due: estimate gas, check the balance (gasCheck), send
  * `accept` says whether the reading becomes the new reference for the abnormal check.
  */
-export function decide({ current, next, ageSec, nowSec, prev, isPaused, minMoveBps = MIN_MOVE_BPS, maxAgeSec = MAX_AGE_SEC }) {
+export function decide({ current, next, ageSec, nowSec, prev, isPaused, quoteTooOld = false, minMoveBps = MIN_MOVE_BPS, maxAgeSec = MAX_AGE_SEC }) {
+  if (next == null || quoteTooOld) return { action: 'no-quote', accept: false };
   if (abnormal(prev, next, nowSec)) return { action: 'abnormal', accept: false };
   const why = due(current, next, ageSec, minMoveBps, maxAgeSec);
   if (!why) return { action: 'skip', accept: true };
@@ -146,7 +204,10 @@ export async function main(argv = process.argv.slice(2)) {
   if (cmd === 'off') { writeFileSync(PAUSE_FILE, `paused ${new Date().toISOString()}\n`); log('info', 'feed refresher paused: no price is sent until `on`', { pauseFile: PAUSE_FILE }); return; }
   if (cmd === 'on') { rmSync(PAUSE_FILE, { force: true }); log('info', 'feed refresher resumed', { pauseFile: PAUSE_FILE, stillPausedByEnv: PAUSED_ENV }); return; }
   if (!['loop', 'once', 'status'].includes(cmd)) { console.error('usage: feed-refresher.mjs [loop|once|status|off|on]'); process.exit(2); }
-  if (PRICE_SOURCE !== 'coinbase') { log('error', 'MOCK_PRICE_SOURCE must be coinbase (the only source with both BTC-USD and EUR-USD)', { got: PRICE_SOURCE }); process.exit(2); }
+  if (!PRICE_SOURCES.includes(PRICE_SOURCE)) { log('error', `MOCK_PRICE_SOURCE must be ${PRICE_SOURCES.join(' or ')}`, { got: PRICE_SOURCE }); process.exit(2); }
+  const PYTH_TOKEN = env('PYTH_PRO_TOKEN', '');
+  if (PYTH && !PYTH_TOKEN) { log('error', 'MOCK_PRICE_SOURCE=pyth-pro needs PYTH_PRO_TOKEN'); process.exit(2); }
+  const readLive = () => (PYTH ? livePythPro({ token: PYTH_TOKEN }) : livePrices());
 
   let urls;
   try { urls = parseRpcUrls(env('KEEPER_RPC_URLS', ''), RPC).urls; } catch (e) { log('error', e.message); process.exit(2); }
@@ -155,10 +216,20 @@ export async function main(argv = process.argv.slice(2)) {
   const pub = createPublicClient({ chain, transport: readTransport });
   if ((await pub.getChainId()) !== TESTNET_ID) { log('error', 'not Arc Testnet; refusing to run'); process.exit(2); }
   for (const f of FEEDS) if (!/^0x[0-9a-fA-F]{40}$/.test(f.address ?? '')) { log('error', 'feed address missing', { feed: f.label }); process.exit(2); }
+  if (PYTH) {
+    for (const f of FEEDS) {
+      if (!/^0x[0-9a-fA-F]{40}$/.test(f.relay)) { log('error', 'relay address missing (PYTH_RELAY_USD / PYTH_RELAY_EUR)', { feed: f.label }); process.exit(2); }
+      const feedOfRelay = await pub.readContract({ address: f.relay, abi: relayAbi, functionName: 'feed' }).catch(() => null);
+      if (feedOfRelay?.toLowerCase() !== f.address.toLowerCase()) { log('error', 'this relay does not write this feed; refusing to run', { feed: f.label, relay: f.relay, relayFeed: feedOfRelay }); process.exit(2); }
+      f.pyth = await pub.readContract({ address: f.relay, abi: relayAbi, functionName: 'pyth' });
+      f.maxQuoteAge = Number(await pub.readContract({ address: f.relay, abi: relayAbi, functionName: 'maxQuoteAge' }));
+      f.hasQuote = Number(await pub.readContract({ address: f.relay, abi: relayAbi, functionName: 'quoteFeedId' })) !== 0;
+    }
+  }
 
   if (cmd === 'status') {
     const now = Number((await pub.getBlock()).timestamp);
-    const live = await livePrices().catch((e) => ({ error: e.message }));
+    const live = await readLive().catch((e) => ({ error: e.message }));
     for (const f of FEEDS) {
       const rd = await pub.readContract({ address: f.address, abi: feedAbi, functionName: 'latestRoundData' });
       log('info', 'feed', { feed: f.label, address: f.address, price: rd[1], ageSec: now - Number(rd[3]), live: live[f.label] ?? null, paused: paused() });
@@ -174,22 +245,29 @@ export async function main(argv = process.argv.slice(2)) {
   const rawSenders = urls.map((u) => createWalletClient({ account, chain, transport: http(u, { retryCount: 0, timeout: 20_000 }) }));
   for (const f of FEEDS) {
     const owner = await pub.readContract({ address: f.address, abi: feedAbi, functionName: 'owner' });
-    if (owner.toLowerCase() !== account.address.toLowerCase()) { log('error', 'this key does not own the feed; refusing to run', { feed: f.label, owner }); process.exit(2); }
+    const writer = PYTH ? f.relay : account.address; // with pyth-pro the relay owns the feed; anyone may relay
+    if (owner.toLowerCase() !== writer.toLowerCase()) {
+      log('error', PYTH ? 'the relay does not own the feed; refusing to run' : 'this key does not own the feed; refusing to run', { feed: f.label, owner, expected: writer });
+      process.exit(2);
+    }
   }
   log('info', 'feed refresher started', {
-    feedOwner: account.address, feeds: FEEDS.map((f) => ({ feed: f.label, address: f.address, source: f.source })),
-    priceSource: `${PRICE_SOURCE} (${COINBASE_URL})`, minMove: `${Number(MIN_MOVE_BPS) / 100} % (FEED_DEVIATION_BPS=${MIN_MOVE_BPS})`, maxAge: `${MAX_AGE_SEC / 60} min`,
+    feedOwner: account.address, feeds: FEEDS.map((f) => ({ feed: f.label, address: f.address, source: f.source, ...(PYTH ? { relay: f.relay } : {}) })),
+    priceSource: `${PRICE_SOURCE} (${PYTH ? PYTH_URL : COINBASE_URL})`, minMove: `${Number(MIN_MOVE_BPS) / 100} % (FEED_DEVIATION_BPS=${MIN_MOVE_BPS})`, maxAge: `${MAX_AGE_SEC / 60} min`,
     intervalMs: INTERVAL_MS, abnormalReading: `> ${Number(ABNORMAL_BPS) / 100} % from the last accepted reading within ${ABNORMAL_WINDOW_SEC / 60} min`,
     rpc: rpcHosts(urls), paused: paused(), pausedBy: PAUSED_ENV ? 'FEED_REFRESHER_PAUSED' : existsSync(PAUSE_FILE) ? PAUSE_FILE : null,
   });
 
   /** Sign once; send; on an RPC error send the same bytes once more (next URL if any). Returns the hash or throws. */
-  const send = async (f, next) => {
-    const prepared = await wallet.prepareTransactionRequest({ account, chain, to: f.address, data: encodeFunctionData({ abi: feedAbi, functionName: 'setPrice', args: [next] }) });
+  const send = async (f, next, live) => {
+    const tx = PYTH
+      ? { to: f.relay, data: encodeFunctionData({ abi: relayAbi, functionName: 'relay', args: [live.update] }), value: await pub.readContract({ address: f.pyth, abi: pythAbi, functionName: 'verification_fee' }) }
+      : { to: f.address, data: encodeFunctionData({ abi: feedAbi, functionName: 'setPrice', args: [next] }) };
+    const prepared = await wallet.prepareTransactionRequest({ account, chain, ...tx });
     prepared.gas = (prepared.gas * 12n) / 10n;
     const fee = prepared.maxFeePerGas ?? prepared.gasPrice ?? 0n;
     const balance = await pub.getBalance({ address: account.address });
-    const g = gasCheck(balance, prepared.gas * fee);
+    const g = gasCheck(balance, prepared.gas * fee + (prepared.value ?? 0n));
     if (g === 'empty') { log('error', 'feed owner cannot pay for one transaction; nothing sent', { feed: f.label, feedOwner: account.address, balanceWei: balance, neededWei: prepared.gas * fee }); return null; }
     if (g === 'low') log('warn', 'feed owner low on gas', { feedOwner: account.address, balanceWei: balance, lowWei: LOW_GAS_WEI });
     const raw = await wallet.signTransaction(prepared);
@@ -211,7 +289,7 @@ export async function main(argv = process.argv.slice(2)) {
   const pass = async () => {
     const now = Number((await pub.getBlock({ cacheTime: 0 })).timestamp);
     let live;
-    try { live = await livePrices(); } catch (e) { log('warn', 'price source failed; nothing sent', { error: errText(e) }); return; }
+    try { live = await readLive(); } catch (e) { log('warn', 'price source failed; nothing sent', { error: errText(e) }); return; }
     const seen = []; // one "price check" line per pass: what was read and decided for each feed
     for (const f of FEEDS) {
       try {
@@ -219,16 +297,20 @@ export async function main(argv = process.argv.slice(2)) {
         const current = rd[1];
         const ageSec = now - Number(rd[3]);
         const next = live[f.label];
-        const d = decide({ current, next, ageSec, nowSec: now, prev: accepted[f.label], isPaused: paused() });
+        const quoteTooOld = PYTH && f.hasQuote && (live.quoteUpdatedSec == null || now - live.quoteUpdatedSec > f.maxQuoteAge);
+        const d = decide({ current, next, ageSec, nowSec: now, prev: accepted[f.label], isPaused: paused(), quoteTooOld });
         if (d.accept) accepted[f.label] = { price: next, at: now };
         seen.push({ feed: f.label, feedPrice: current, live: next, ageSec, action: d.action });
         if (d.action === 'skip') continue;
+        if (d.action === 'no-quote') { log('info', 'EUR/USD quote missing or too old (FX market closed); nothing sent', { feed: f.label, quoteAgeSec: live.quoteUpdatedSec == null ? null : now - live.quoteUpdatedSec, maxQuoteAge: f.maxQuoteAge }); continue; }
         if (d.action === 'abnormal') { log('warn', 'price reading looks abnormal; nothing sent', { feed: f.label, reading: next, lastAccepted: accepted[f.label].price, lastAcceptedAgeSec: now - accepted[f.label].at }); continue; }
         if (d.action === 'paused') { log('info', 'due but paused; nothing sent', { feed: f.label, current, live: next, ageSec, why: d.why }); continue; }
         if (d.action === 'jump') { log('warn', 'update would move the feed more than 50 %; nothing sent', { feed: f.label, current, live: next }); continue; }
-        const sent = await send(f, next);
+        const sent = await send(f, next, live);
         if (!sent) continue;
         const r = await pub.waitForTransactionReceipt({ hash: sent.hash, timeout: 60_000 });
+        const landed = r.status === 'success' && (!PYTH || r.logs.some((l) => l.address.toLowerCase() === f.address.toLowerCase()));
+        if (r.status === 'success' && !landed) { log('info', 'relay skipped: the update was not newer than the last one', { feed: f.label, tx: sent.hash, block: r.blockNumber }); continue; }
         log(r.status === 'success' ? 'info' : 'error', 'feed updated', { feed: f.label, from: current, to: next, why: d.why, ageSec, source: f.source, tx: sent.hash, nonce: sent.nonce, block: r.blockNumber, status: r.status });
       } catch (e) { log('warn', 'feed update failed', { feed: f.label, error: errText(e) }); }
     }

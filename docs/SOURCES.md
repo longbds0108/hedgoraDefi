@@ -78,6 +78,29 @@ Result: no adapter for a real feed was deployed or queued through the timelock. 
 
 It posts a new price when the live one has moved more than 0.5 % (`FEED_DEVIATION_BPS=50`; 0.1 % until 2026-12-10) or the feed is 10 minutes old, refuses a jump above 50 % in one update, refuses a reading more than 20 % from the last accepted one within 10 minutes, and sends nothing while paused (`FEED_REFRESHER_PAUSED=true` on Railway; the pause file locally). Proof runs and benchmarks pause it and move the price on purpose, then post the base price back. It runs 24/7 as its own Railway service, `feed-refresher`, since 2026-12-10 07:25 UTC, and ran from the project owner's machine before that (`bench/results/2026-12-10/feed-refresher.log`). Transactions: [TESTNET_EVIDENCE.md](TESTNET_EVIDENCE.md#feed-refresher-2026-12-10). Setup and operation: [keeper/README.md](../keeper/README.md#feed-refresher-on-railway). The testnet price therefore depends on one central API (Coinbase) and one key (the feed owner's).
 
+### Pyth Pro relay: signed prices into the same feeds (built, not deployed)
+
+The project has a Pyth Pro access token since 2026-12-10, which removes the "Pro needs a token" blocker in the table above. `contracts/src/oracles/PythProFeedRelay.sol` becomes the owner of a mock feed and writes into it only prices that the Pyth Pro verifier on Arc accepts. The markets keep reading the same feed addresses, so no market, adapter or timelock change is needed.
+
+| Checked on 2026-12-10 | Result | Source |
+|---|---|---|
+| Verifier `0xACeA761c27A909d4D3895128EBe6370FDE2dF481` on Arc Testnet | `version()` 0.3.0, `verification_fee()` 0, one trusted signer `0x26FB61A864c758AE9fBA027a96010480658385B9` (expires 2034-11-18) | on-chain read |
+| `verifyUpdate` with a live update for feeds 1 and 327 | accepted through `eth_call`, about 39,000 gas | `contracts/script/pyth-relays.mjs check`; `contracts/test/fork/ArcPythProFork.t.sol` |
+| Feeds the token is entitled to | Crypto.BTC/USD (1, 24/7), FX.EUR/USD (327, closed from Friday 17:00 to Sunday 17:00 New York time, and on holidays), Crypto.USDC/USD (7). Crypto.EURC/USD (240) returns "Not entitled". | `POST https://pyth-lazer.dourolabs.app/v1/latest_price`; symbols at `https://pyth.dourolabs.app/v1/symbols` |
+| Payload layout | Envelope: magic `0x2A22999A`, 65-byte signature, uint16 length. Payload: magic `0x93C7D375`, uint64 timestamp (µs), channel, feed count, then per feed an id and properties (price int64, exponent int16, feedUpdateTimestamp). | docs.pyth.network/pro/payload-reference; decoded byte by byte against the API's parsed reply |
+
+Mapping: cirBTC/USD = BTC/USD (feed 1); cirBTC/EUR = BTC/USD ÷ EUR/USD (feeds 1 and 327), both 8 decimals, computed with the same integer maths on chain (`_convert`) and in the refresher (`pythProPrice`).
+
+What the relay checks:
+- the update is at most 120 s old and at most 60 s in the future, measured against block time;
+- the base feed's own update time is also at most 120 s old;
+- the EUR/USD quote is at most 3 days old, so the EUR feed keeps moving with BTC over an FX weekend at Friday's EUR/USD rate (a tradeoff; past 3 days it waits);
+- an update that is not newer than the last one is skipped, not reverted.
+
+The parser accepts only the three properties above and refuses any other layout. Anyone may relay; the owner (the feed-owner wallet) can `releaseFeed` for a proof run and give the feed back afterwards (`pyth-relays.mjs release` / `restore`).
+
+The refresher relays with `MOCK_PRICE_SOURCE=pyth-pro` ([keeper/README.md](../keeper/README.md#pyth-pro-source)). It keeps the deviation threshold and maximum age, so the feed is not updated on every tick. With this source the testnet price no longer rests on one central API: each price carries Pyth's signature and is checked on chain. A token is still needed to fetch the updates.
+
 ### Stork details (for `StorkPriceAdapter`, built but not deployed)
 
 | Item | Value | Source / check |

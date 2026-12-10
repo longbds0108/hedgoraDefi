@@ -82,3 +82,89 @@ export async function fetchPrice({ source, pair }, opts = {}) {
   if (source === 'hyperliquid') return fetchHyperliquidPrice(pair, { baseUrl: opts.hyperliquidUrl, fetchImpl: opts.fetchImpl, timeoutMs: opts.timeoutMs });
   return fetchCoinbasePrice(pair, { baseUrl: opts.coinbaseUrl, fetchImpl: opts.fetchImpl, timeoutMs: opts.timeoutMs });
 }
+
+/* ---------------------------------------------------------------- Pyth Pro (signed prices, needs a token) */
+
+/** Pyth Pro REST API (docs.pyth.network/pro). The token is a Bearer token, read from PYTH_PRO_TOKEN by the caller. */
+export const PYTH_PRO_URL = 'https://pyth-lazer.dourolabs.app';
+/** Pyth Pro feed ids (GET https://pyth.dourolabs.app/v1/symbols): Crypto.BTC/USD and FX.EUR/USD. */
+export const PYTH_PRO_FEEDS = { btcUsd: 1, eurUsd: 327 };
+
+const EVM_MAGIC = 0x2a22999a;
+const PAYLOAD_MAGIC = 0x93c7d375;
+
+/**
+ * Decode a Pyth Pro EVM update the way contracts/src/oracles/PythProFeedRelay.sol does, without checking the signature
+ * (the chain does that). Envelope: uint32 magic, 65-byte signature, uint16 payload length, payload. Payload: uint32
+ * magic, uint64 timestamp (µs), uint8 channel, uint8 feed count, then per feed uint32 id, uint8 property count and
+ * properties. Only price (0, int64), exponent (4, int16) and feedUpdateTimestamp (12, flag + uint64) are accepted, as in
+ * the contract. Returns { timestampUs, feeds: Map(id -> { price, exponent, updatedUs }) }; throws on any other layout.
+ */
+export function decodePythProUpdate(hex) {
+  const b = Buffer.from(String(hex).replace(/^0x/, ''), 'hex');
+  if (b.length < 71 || b.readUInt32BE(0) !== EVM_MAGIC) throw new Error('not a Pyth Pro EVM update');
+  const len = b.readUInt16BE(69);
+  if (b.length !== 71 + len) throw new Error('Pyth Pro update length does not match its header');
+  const p = b.subarray(71);
+  let pos = 0;
+  const take = (n) => { if (pos + n > p.length) throw new Error('Pyth Pro payload truncated'); const s = p.subarray(pos, pos + n); pos += n; return s; };
+  if (take(4).readUInt32BE(0) !== PAYLOAD_MAGIC) throw new Error('not a Pyth Pro payload');
+  const timestampUs = take(8).readBigUInt64BE(0);
+  take(1); // channel
+  const feeds = new Map();
+  for (let i = 0, n = take(1)[0]; i < n; i++) {
+    const id = take(4).readUInt32BE(0);
+    const f = { price: 0n, exponent: 0, updatedUs: 0n };
+    for (let k = 0, m = take(1)[0]; k < m; k++) {
+      const prop = take(1)[0];
+      if (prop === 0) f.price = take(8).readBigInt64BE(0);
+      else if (prop === 4) f.exponent = take(2).readInt16BE(0);
+      else if (prop === 12) { if (take(1)[0]) f.updatedUs = take(8).readBigUInt64BE(0); }
+      else throw new Error(`Pyth Pro property ${prop} is not read by the relay`);
+    }
+    feeds.set(id, f);
+  }
+  if (pos !== p.length) throw new Error('Pyth Pro payload has extra bytes');
+  return { timestampUs, feeds };
+}
+
+/**
+ * The price the relay writes, with `decimals` digits: base when there is no quote, else base / quote.
+ * Same integer maths as PythProFeedRelay._convert, so the refresher compares against exactly what would land.
+ */
+export function pythProPrice(base, quote = null, decimals = 8) {
+  if (!base || base.price <= 0n) throw new Error('Pyth Pro base price missing');
+  let shift = decimals + base.exponent;
+  let num = base.price;
+  let den = 1n;
+  if (quote) {
+    if (quote.price <= 0n) throw new Error('Pyth Pro quote price missing');
+    shift -= quote.exponent;
+    den = quote.price;
+  }
+  if (shift >= 0) num *= 10n ** BigInt(shift);
+  else den *= 10n ** BigInt(-shift);
+  return num / den;
+}
+
+/**
+ * Latest signed Pyth Pro update for `ids` in the EVM format, decoded. POST /v1/latest_price, channel fixed_rate@200ms.
+ * Returns { update (0x hex, ready for PythProFeedRelay.relay), timestampUs, feeds }. Error messages never contain the token.
+ */
+export async function fetchPythProUpdate(ids, { token, baseUrl = PYTH_PRO_URL, fetchImpl = fetch, timeoutMs = 5000 } = {}) {
+  if (!token) throw new Error('PYTH_PRO_TOKEN is not set');
+  const r = await fetchImpl(`${baseUrl}/v1/latest_price`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ priceFeedIds: ids, properties: ['price', 'exponent', 'feedUpdateTimestamp'], formats: ['evm'], channel: 'fixed_rate@200ms', jsonBinaryEncoding: 'hex' }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!r.ok) throw new Error(`Pyth Pro HTTP ${r.status} for feeds ${ids.join(',')}`);
+  const j = await r.json();
+  const data = j?.evm?.data;
+  if (typeof data !== 'string' || !/^(0x)?[0-9a-fA-F]+$/.test(data)) throw new Error('Pyth Pro reply has no EVM update');
+  const update = data.startsWith('0x') ? data : `0x${data}`;
+  const decoded = decodePythProUpdate(update);
+  for (const id of ids) if (!decoded.feeds.has(id)) throw new Error(`Pyth Pro update has no feed ${id}`);
+  return { update, ...decoded };
+}

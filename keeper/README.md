@@ -124,6 +124,42 @@ node feed-refresher.mjs off    # pause (local): creates keeper/.feed-refresher-p
 node feed-refresher.mjs on
 ```
 
+### Pyth Pro source
+
+With `MOCK_PRICE_SOURCE=pyth-pro` the refresher relays prices signed by Pyth Pro instead of posting Coinbase prices
+itself. Each feed is then owned by a `PythProFeedRelay` (`contracts/src/oracles/PythProFeedRelay.sol`), which checks the
+signature with the Pyth Pro verifier on Arc in the same transaction (`docs/SOURCES.md`, "Pyth Pro relay"):
+
+| Feed | Pyth Pro feeds |
+|---|---|
+| cirBTC/USD | Crypto.BTC/USD (1) |
+| cirBTC/EUR | Crypto.BTC/USD (1) ÷ FX.EUR/USD (327) |
+
+One signed update with both feeds is fetched per pass (`POST /v1/latest_price`, EVM format) and decoded locally with
+the relay's own maths, so the deviation, maximum age, abnormal-reading and 50 % checks compare against exactly the
+price that would land. The transaction is `relay(update)` on the relay; it still pays gas from the
+`FEED_OWNER_PRIVATE_KEY` wallet, though any wallet could relay. Extra cases:
+- EUR/USD missing, or older than the relay's `maxQuoteAge` (3 days; the FX market closes on weekends and holidays):
+  the EUR feed waits (`EUR/USD quote missing or too old (FX market closed); nothing sent`), the USD feed still moves;
+- the combined request fails for another reason than the token: BTC/USD is fetched alone;
+- the relay found nothing newer to write: `relay skipped: the update was not newer than the last one`;
+- at start it refuses to run when a relay does not write the feed it is paired with, or does not own it.
+
+Extra variables: `PYTH_PRO_TOKEN` (secret, never logged), `PYTH_RELAY_USD`, `PYTH_RELAY_EUR` (default: `pythProRelays` in
+`contracts/deployments/arc-testnet.json`; the Docker image does not contain that file, so set them on Railway).
+
+The relays are managed with `contracts/script/pyth-relays.mjs`. `status` and `check` only read; `deploy`, `release`
+and `restore` send nothing without `--send`:
+```bash
+cd contracts
+node --env-file=../keeper/.env script/pyth-relays.mjs check            # live update verified by the Pyth Pro contract (eth_call)
+node --env-file=../keeper/.env script/pyth-relays.mjs deploy --send    # deploy relays, feeds -> relays, first relayed price
+node --env-file=../keeper/.env script/pyth-relays.mjs release --send   # before a proof run: feeds back to the feed owner
+node --env-file=../keeper/.env script/pyth-relays.mjs restore --send   # after it: feeds back to the relays
+```
+While a feed is released the refresher refuses to start (and a running one logs failed relays), so pause it as for
+any proof run.
+
 Proof and benchmark runs move the price on purpose, so the refresher must be paused before them and resumed afterwards
 (on Railway: `FEED_REFRESHER_PAUSED=true`, below). It ran on the project owner's machine on 2026-12-10 until 07:25 UTC
 (transactions in `docs/TESTNET_EVIDENCE.md`); since then it runs on Railway. Run only one copy: two copies with the same
@@ -149,7 +185,7 @@ Variables of the `feed-refresher` service (names only; values live in Railway):
 - `HEDGORA_ROLE=feed-refresher`
 - `FEED_OWNER_PRIVATE_KEY` (secret; the feed-owner key, never the keeper key)
 - `ARC_RPC_URL` (the keeper uses the same default, `https://rpc.testnet.arc.io`); `KEEPER_RPC_URLS` optional
-- `MOCK_PRICE_SOURCE=coinbase` (the only source accepted)
+- `MOCK_PRICE_SOURCE=coinbase` (or `pyth-pro` with `PYTH_PRO_TOKEN`, `PYTH_RELAY_USD`, `PYTH_RELAY_EUR`; see "Pyth Pro source")
 - `FEED_DEVIATION_BPS=50` (0.5 %; a whole number from 1 to 1999, anything else stops the service at start; the older
   name `FEED_MIN_MOVE_BPS` is still read when `FEED_DEVIATION_BPS` is not set)
 - optional: `FEED_REFRESHER_PAUSED`, `FEED_MAX_AGE_SEC`, `FEED_INTERVAL_MS`; no `HEALTH_PORT`
