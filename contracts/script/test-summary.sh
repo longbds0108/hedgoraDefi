@@ -6,10 +6,14 @@
 #   script/test-summary.sh all                        # also the web unit tests and the keeper tests
 #
 # Output (machine-readable lines):
-#   forge pass=<n> fail=<n> skip=<n> suites=<n> fuzz_runs=<n|default> date=<UTC>
+#   forge pass=<n> fail=<n> skip=<n> total=<n> suites=<n> invariants=<n> fuzz_runs=<n|default> forge_raw=<p>/<f>/<s> forge_version=<v> date=<UTC>
 #   web pass=<n> fail=<n>                      (with "all")
 #   keeper unit_pass=<n> unit_fail=<n> e2e_pass=<n> e2e_fail=<n>   (with "all"; e2e needs anvil)
 # Exit code: non-zero if any test failed or a summary line was not found.
+#
+# Every invariant_* function counts as one test. Recent Foundry (1.8.x) runs the invariants of a contract as one
+# shared campaign and counts it as 1 test in its final line, while older versions count each function; without
+# this the same commit reads 213/4/217 on one machine and 217/4/221 on another. forge_raw keeps Foundry's own numbers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -25,12 +29,25 @@ if [[ -z "$line" ]]; then
   exit 2
 fi
 suites=$(sed -E 's/^Ran ([0-9]+) test suites?.*/\1/' <<<"$line")
-pass=$(sed -E 's/.*: ([0-9]+) tests? passed.*/\1/' <<<"$line")
-fail=$(sed -E 's/.*passed, ([0-9]+) failed.*/\1/' <<<"$line")
+raw_pass=$(sed -E 's/.*: ([0-9]+) tests? passed.*/\1/' <<<"$line")
+raw_fail=$(sed -E 's/.*passed, ([0-9]+) failed.*/\1/' <<<"$line")
 skip=$(sed -E 's/.*failed, ([0-9]+) skipped.*/\1/' <<<"$line")
 
+# Grouped invariant campaigns ("<Contract> invariants:" ... "[PASS] invariant_x" ... " <Contract> invariants (runs: ...").
+# For each group: Foundry counted 1 test (passed if no invariant failed); count its functions instead.
+read -r g_pass g_fail i_pass i_fail < <(awk '
+  /^[A-Za-z0-9_]+ invariants:$/ { ing = 1; gf = 0; next }
+  ing && /^\[PASS\] invariant_/ { ip++ }
+  ing && /^\[FAIL[^]]*\] invariant_/ { iff++; gf = 1 }
+  ing && /^ [A-Za-z0-9_]+ invariants \(runs:/ { ing = 0; if (gf) gfail++; else gpass++ }
+  END { print gpass + 0, gfail + 0, ip + 0, iff + 0 }' "$log")
+pass=$(( raw_pass - g_pass + (g_pass + g_fail > 0 ? i_pass : 0) ))
+fail=$(( raw_fail - g_fail + (g_pass + g_fail > 0 ? i_fail : 0) ))
+invariants=$(grep -cE '^\[(PASS|FAIL[^]]*)\] invariant_' "$log" || true)
+version=$(forge --version 2>/dev/null | sed -nE 's/^forge Version: ([^ ]+).*/\1/p; s/^forge ([0-9][^ ]*).*/\1/p' | head -1)
+
 echo "$line"
-echo "forge pass=$pass fail=$fail skip=$skip suites=$suites fuzz_runs=${FOUNDRY_FUZZ_RUNS:-default} date=$(date -u +%Y-%m-%dT%H:%MZ)"
+echo "forge pass=$pass fail=$fail skip=$skip total=$((pass + fail + skip)) suites=$suites invariants=$invariants fuzz_runs=${FOUNDRY_FUZZ_RUNS:-default} forge_raw=$raw_pass/$raw_fail/$skip forge_version=${version:-unknown} date=$(date -u +%Y-%m-%dT%H:%MZ)"
 status=0
 [[ "$fail" == "0" ]] || status=1
 

@@ -36,7 +36,7 @@ These values show the field format only. `prepare-bench.mjs` writes the real fil
 
 ## Keeper phase details
 
-The driver starts a local keeper unless `BENCH_START_KEEPER=no` (a local keeper needs `KEEPER_PRIVATE_KEY`). It clears `REFRESH_MOCK_FEEDS` for that keeper, so the test drop is not overwritten. Each run records the feed update and the matching `ProtectionExecuted` receipt, with a 45 second default timeout, plus the execution's gasUsed, gas cost and tip / gas ratio.
+The driver starts a local keeper unless `BENCH_START_KEEPER=no` (a local keeper needs `KEEPER_PRIVATE_KEY`). It clears `REFRESH_MOCK_FEEDS` for that keeper, so the test drop is not overwritten. Each run records the feed update and the matching `ProtectionExecuted` receipt, with a 60 second default timeout (`BENCH_EXECUTION_TIMEOUT_MS`), plus the execution's gasUsed, gas cost and tip / gas ratio. The first run that times out stops the whole benchmark (`BENCH_STOP_ON_TIMEOUT=no` to continue instead).
 
 ## Permissionless phase details
 

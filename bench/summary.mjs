@@ -44,14 +44,22 @@ const runsPerMode = [...new Set(rows.map((r) => r.mode).filter(Boolean))].map((m
   const blocks = wins.map((r) => Number(r.blockDistance)).filter(Number.isFinite);
   return `| ${mode} | ${group.length} | ${wins.length} | ${group.length ? (wins.length / group.length * 100).toFixed(1) : 'n/a'}% | ${fmt(quantile(ms, .5))} | ${fmt(quantile(ms, .95))} | ${fmt(ms.length ? Math.max(...ms) : null)} | ${quantile(blocks, .5) ?? 'n/a'} | ${quantile(blocks, .95) ?? 'n/a'} | ${blocks.length ? Math.max(...blocks) : 'n/a'} |`;
 });
+// tip as a share of the repayment, in percent with 3 decimals
+const tipPct = (r) => (Number(r.amount) > 0 ? ((Number(r.tip) / Number(r.amount)) * 100).toFixed(3) : 'n/a');
 // Gas and tip, from the execution receipts the driver recorded (rows written before these columns existed have none).
 const gasRows = ok.filter((r) => r.gasUsed && r.gasCostUsdc && r.tipOverGas !== '');
 const gasLines = gasRows.length ? [
-  '| Run | Mode | Token | Repaid | Tip | gasUsed | Gas cost (USDC) | Tip / gas | Execution tx |',
-  '|---|---|---|---:|---:|---:|---:|---:|---|',
-  ...gasRows.map((r) => `| ${r.runId} | ${r.mode} | ${r.token} | ${r.amount} | ${r.tip} | ${r.gasUsed} | ${r.gasCostUsdc} | ${r.tipOverGas} | ${r.txHash} |`),
+  '| Run | Mode | Token | Repaid | Tip | gasUsed | Gas cost (USDC) | Tip / gas | Tip / repay | Execution tx |',
+  '|---|---|---|---:|---:|---:|---:|---:|---:|---|',
+  ...gasRows.map((r) => `| ${r.runId} | ${r.mode} | ${r.token} | ${r.amount} | ${r.tip} | ${r.gasUsed} | ${r.gasCostUsdc} | ${r.tipOverGas} | ${tipPct(r)} % | ${r.txHash} |`),
   '',
   `- Tip / gas: min ${Math.min(...gasRows.map((r) => Number(r.tipOverGas))).toFixed(4)}, p50 ${quantile(gasRows.map((r) => Number(r.tipOverGas)), .5).toFixed(4)} (gas in native USDC; for EURC policies the tip is EURC, so the ratio is approximate).`,
+  ...(() => {
+    const small = gasRows.filter((r) => Number(r.amount) > 0 && Number(r.amount) < 2);
+    if (!small.length) return ['- Every repayment was 2.00 or more, so every tip stayed within 0.5 % of its repayment.'];
+    const p = small.map((r) => Number(tipPct(r)));
+    return [`- Repayments below 2.00: ${small.length} of ${gasRows.length}. There the tip is ${Math.min(...p).toFixed(3)}–${Math.max(...p).toFixed(3)} % of the repayment${Math.min(...p) > 0.5 ? ', above 0.5 %' : ''}: the contract's 0.01 minimum tip dominates small repayments.`];
+  })(),
 ] : ['- No receipt gas recorded in these rows.'];
 const failureLines = [...reasons].map(([reason, count]) => {
   const txs = rows.filter((r) => r.status !== 'success' && (r.failureReason || 'unspecified') === reason).map((r) => r.txHash).filter(Boolean);

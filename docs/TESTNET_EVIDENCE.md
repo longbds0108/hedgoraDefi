@@ -93,10 +93,59 @@ Read on chain by `eth_call` after the cleanup (block 76515093): `livePolicyOf` i
 policies #1 and #2 is 0 and both are `Revoked`. `policiesOf` still lists #1 and #2: a revoked policy stays in the contract's
 history and cannot be removed.
 
+## Proof and latency benchmark on v3 (2026-12-10)
+
+**Proof** (`bench/proof-v3.mjs`): protected and unprotected loans on cirBTC/USDC and cirBTC/EURC. The keeper repaid the
+protected loans 6 blocks (3 s) and 4 blocks (2 s) after the first price step; the unprotected loans were liquidated after
+the second step, and a liquidation of the protected loans reverts `NotLiquidatable`. Every transaction, block, price, HF
+and gas figure: `bench/results/2026-12-10/proof-v3.md` (summary table in `JUDGE.md`, "60-second proof").
+
+**Latency** (`bench/prepare-bench.mjs auto`, then `bench/price-drop.mjs` with `BENCH_START_KEEPER=no` against the hosted
+keeper): 12 of 12 executed, p50 5 s, p95 9 s, p50 10 blocks, p95 19 blocks; policies #5 (mock-usdc) and #6 (mock-eurc),
+owner `0x42614A8782C36D94125d995f14BD12260e6E31D4`. `bench/results/2026-12-10/summary.md`; all 24 transactions re-read by
+`bench/verify-runs.mjs` (`verify-runs.json`). A first attempt (7 of 12, driver-side failures only) is kept in `attempt-1/`.
+
+Funding, all from the bench wallet `0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9` as agreed with the owner, every receipt
+status 1:
+
+| Step | Transaction | Block |
+|---|---|---|
+| 0.0002 cirBTC to the protected wallet | `0x7b2003d6ef1b5367fa17037b69f622dd87d55bc613e1ec05324bf7791a260cd4` | 76523272 |
+| USDC to the deployer for cirbtc-usdc liquidity | `0xbd91952a8782075cb2e535471043c55c2bf1b1a86b28a9eef8febd23af3a24fd` | 76523277 |
+| deployer supplies 13.00 USDC to cirbtc-usdc | `0x13925673fe04f137b0d0f494eaefb30192bd019699737b622c48b40d64c90116` | 76523284 |
+| deployer supplies 12.10 EURC to cirbtc-eurc | `0x02d258404c28c598d54a31ca7bb51cc74adf430cd046e38d2c1712fcd0ebc4da` | 76523425 |
+| USDC to the deployer for mock-usdc liquidity | `0xeccc2903e3fc2d2d23d9d959f5cdb74c75cf6b82f13de40c7ed055be99f9ed60` | 76523739 |
+| USDC to the deployer, 0.001386 (gas spent on a retried approve) | `0xb3665bd526689795df6ab83bb1fc427b89b80dd9755591a41e4f49810997ef19` | 76523776 |
+| deployer supplies 9.00 USDC to mock-usdc | `0xd0447ac0b6161196a2b650c208e536885dfb5ed2749fa4cccd257cb86db56d2e` | 76523791 |
+| EURC to the deployer for mock-eurc liquidity | `0x8a315b4454d88b63d256426fdc0967db2a29b334006c718de8586edb85a46cb8` | 76523888 |
+| deployer supplies 21.00 EURC to mock-eurc | `0xbb1026ffb96abd1f20eb5f9a4d2dc10dd249700c1bb03c37a020e89e64e4deda` | 76523894 |
+
+The bench wallet also paid the two liquidations (3.000001 USDC and 2.775001 EURC, see the proof). One setup borrow
+(`0x2512ed602ca703104a7d6c333aeff5b558505bd065f8839a391312c207b3ecd4`, block 76523298) ran out of gas at the wallet's
+estimate (121,588 of 121,873) and reverted; the bench scripts now send with estimate + 20 %, as the web app does.
+
+**Side effect on the proof policies.** The mock markets share their price feeds with the cirBTC markets (USD feed for
+cirbtc-usdc and mock-usdc, EUR feed for cirbtc-eurc and mock-eurc). Each benchmark run drops the price further than the
+last one (the benchmark loan starts each run at a higher HF), so the later drops also brought the proof loans under their
+1.30 trigger, and the keeper protected them. Read from `ProtectionExecuted` logs; all by the keeper `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`:
+
+| Policy | Transaction | Block | Repaid | Tip | Tip / repay | HF |
+|---|---|---|---:|---:|---:|---|
+| #4 (EURC) | `0xf4b321c7fada954b0a835f8007afd0221b998cf94920e911496bb22ecd262d6b` | 76524118 | 1.446770 | 0.01 | 0.691 % | 1.0197 → 1.6000 |
+| #4 (EURC) | `0x125183b2da62ff33fe455fc0930b9a97ea9917ada051c8d9a2c758a74225c3d0` | 76524352 | 0.556127 | 0.01 | 1.798 % | 1.2500 → 1.6000 |
+| #4 (EURC) | `0x0e75275f361368f744ed17796023d25d73d4f647a0273efb23cea3250ee87040` | 76524502 | 0.396164 | 0.01 | 2.524 % | 1.2500 → 1.5614 |
+| #3 (USDC) | `0x66107922e4717c962287a4ad23be223b86a4afb39d414efafae73e4eaae4c642` | 76524840 | 1.564097 | 0.01 | 0.639 % | 1.0197 → 1.6000 |
+| #3 (USDC) | `0x347468c4171d37d54a5683ffd9fbe774215828048c6dfdfb26bd43e8350d05c4` | 76524997 | 0.601216 | 0.01 | 1.663 % | 1.2500 → 1.6000 |
+| #3 (USDC) | `0x2fd6ce6188e4f3a93255db447ddbb0a3bc12c8b23c3ede650f32748ecfcd9dce` | 76525140 | 0.107186 | 0.01 | 9.330 % | 1.2500 → 1.3157 |
+
+The last execution of each policy used up its funds (allocation 0 afterwards, read on chain), so it repaid less than the
+target needed. These small repayments show the known limit on tips (THREAT_MODEL T17): the 0.01 minimum tip is up to 9.3 %
+of a 0.107 repayment. The app refuses "Max per repayment" under 2.00 and warns when funds fall under 2.00, but a policy
+whose funds run low still pays the floor tip on the remainder; the next contract version checks this in `_validate`.
+
 ## Not run yet on v3
 
-Automatic repayment by the keeper after a price drop (protected and unprotected positions, USDC and EURC), the tip-versus-gas
-receipt, and the latency benchmark.
+Permissionless execution by a wallet with no role, with the keeper stopped (B3).
 
 # v2 deployment (replaced by v3 on 2026-12-09), 2026-12-05
 

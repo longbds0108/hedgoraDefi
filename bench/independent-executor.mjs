@@ -50,7 +50,9 @@ const tryExecute = async (blockNumber) => {
     if (q.skip !== 0) return;
     const args = versioned ? [id, pol.version] : [id];
     const { request } = await pub.simulateContract({ account, address: manager, abi, functionName: 'executeProtection', args });
-    const hash = await wallet.writeContract(request);
+    // estimate + 20 %: Arc estimates can fall a few hundred gas short (seen on borrow and setPrice)
+    const gas = (await pub.estimateContractGas({ account, address: manager, abi, functionName: 'executeProtection', args })) * 12n / 10n;
+    const hash = await wallet.writeContract({ ...request, gas });
     emit('execution sent', { txHash: hash, quotedAmount: q.amount.toString(), quotedTip: q.tip.toString(), version: pol.version, block: blockNumber.toString() });
     const receipt = await pub.waitForTransactionReceipt({ hash, timeout: 60000 });
     const logs = await pub.getContractEvents({ address: manager, abi, eventName: 'ProtectionExecuted', fromBlock: receipt.blockNumber, toBlock: receipt.blockNumber });

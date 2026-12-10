@@ -27,7 +27,9 @@ const rpc = env('ARC_RPC_URL', 'https://rpc.testnet.arc.io');
 const ws = env('ARC_WS_URL', rpc.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:'));
 const manager = env('PROTECTION_MANAGER', '0xd21bc27Fce74BEc374F9454e4e79af1D522b2642');
 const scheduleMs = Number(env('BENCH_SCHEDULE_MS', '3000'));
-const timeoutMs = Number(env('BENCH_EXECUTION_TIMEOUT_MS', '45000'));
+const timeoutMs = Number(env('BENCH_EXECUTION_TIMEOUT_MS', '60000'));
+// Stop the whole benchmark at the first run nobody executes in time, instead of moving the price again (default yes).
+const stopOnTimeout = env('BENCH_STOP_ON_TIMEOUT', 'yes') === 'yes';
 const casesFile = resolve(env('BENCH_CASES_FILE', resolve(here, 'cases.json')));
 const phase = mode === 'auto' ? 'automatic' : mode === 'permissionless' ? 'permissionless' : '';
 if (!phase) throw new Error('BENCH_MODE must be auto or permissionless.');
@@ -159,7 +161,7 @@ try {
       childLogs(activeExecutor, (row) => { if (row.msg === 'execution sent') keeperTx.set(policyId.toString(), row.txHash); });
       await sleep(1500);
     }
-    const baselineHash = await feedWallet.writeContract({ address: feed, abi: feedAbi, functionName: 'setPrice', args: [BigInt(c.basePrice)] });
+    const baselineHash = await setPrice(feed, BigInt(c.basePrice));
     feedTxHash = baselineHash;
     const baselineReceipt = await pub.waitForTransactionReceipt({ hash: baselineHash, timeout: 60000 });
     if (baselineReceipt.status !== 'success') throw new Error(`Baseline price update reverted: ${baselineHash}`);
@@ -172,7 +174,7 @@ try {
       if (!hf0) throw new Error(`Policy ${policyId} has no debt to protect.`);
       dropPrice = (BigInt(c.basePrice) * parseWad(c.dropToHf)) / hf0;
     }
-    const priceHash = await feedWallet.writeContract({ address: feed, abi: feedAbi, functionName: 'setPrice', args: [dropPrice] });
+    const priceHash = await setPrice(feed, dropPrice);
     feedTxHash = priceHash;
     const priceReceipt = await pub.waitForTransactionReceipt({ hash: priceHash, timeout: 60000 });
     if (priceReceipt.status !== 'success') throw new Error(`Price update reverted: ${priceHash}`);
@@ -222,6 +224,10 @@ try {
     }
     await writeCsv();
     console.log(JSON.stringify({ run: i + 1, mode: phase, policyId: policyId.toString(), status: outputRows.at(-1).status, txHash: outputRows.at(-1).txHash, csvPath }));
+    if (stopOnTimeout && String(outputRows.at(-1).failureReason ?? '').startsWith('execution-timeout')) {
+      console.log(JSON.stringify({ stopped: true, run: i + 1, reason: `no execution within ${timeoutMs / 1000} s; stopping instead of trying again` }));
+      break;
+    }
   }
 } finally {
   if (activeExecutor && activeExecutor.exitCode === null) { activeExecutor.kill('SIGTERM'); await new Promise((r) => activeExecutor.once('exit', r)); }
@@ -229,6 +235,22 @@ try {
   await writeCsv();
   const summary = spawnSyncSummary(csvPath, resolve(outputDir, 'summary.md'));
   if (summary) console.log(summary);
+}
+
+/**
+ * setPrice with a gas limit of estimate + 20 % (a bare estimate ran out at 38,018 of 38,018 on Arc), retrying up to
+ * 3 times when the public RPC answers eth_sendRawTransaction with "does not exist": nothing was sent then, so the
+ * same nonce and request are safe to resend.
+ */
+async function setPrice(feed, price) {
+  const call = { account: feedAccount, address: feed, abi: feedAbi, functionName: 'setPrice', args: [price] };
+  const gas = (await pub.estimateContractGas(call)) * 12n / 10n;
+  for (let attempt = 0; ; attempt++) {
+    try { return await feedWallet.writeContract({ address: feed, abi: feedAbi, functionName: 'setPrice', args: [price], gas }); } catch (e) {
+      if (attempt >= 3 || !/eth_sendRawTransaction" does not exist/.test(e.shortMessage ?? e.message ?? '')) throw e;
+      await sleep(3000 * (attempt + 1));
+    }
+  }
 }
 
 function spawnSyncSummary(csvFile, summaryFile) {

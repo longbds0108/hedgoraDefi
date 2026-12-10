@@ -107,6 +107,30 @@ async function setup(only = 'both') {
   }
 }
 
+/** Simulates a third-party liquidation of `user` at one pinned block; the HF is read at that same block. */
+async function simulateLiquidation(marketKey, user, liquidator, blockNumber) {
+  const m = MARKETS[marketKey];
+  const debt = await read(m.market, abi.market, 'debtOf', [user], blockNumber);
+  const hf = fmt((await loanState(marketKey, user, blockNumber)).hf, 18, 4);
+  const base = { simulated: true, atBlock: blockNumber.toString(), hf, note: 'simulated only; a transaction that reverts is not sent' };
+  try {
+    await pub.simulateContract({ account: liquidator.account, address: m.market, abi: abi.market, functionName: 'liquidate', args: [user, debt / 4n || 1n], blockNumber });
+    return { ...base, reverted: false };
+  } catch (e) {
+    return { ...base, reverted: true, ...decodeRevert(e) };
+  }
+}
+
+/** Re-runs the protected-loan simulation of a recorded run at the block just before the unprotected liquidation. */
+async function recheck(sym) {
+  const data = await load();
+  const rec = data.runs[sym];
+  if (!rec) throw new Error(`no recorded run for ${sym}`);
+  rec.liquidateProtected = await simulateLiquidation(rec.market, rec.protectedWallet, w('BENCH_EXECUTOR_PRIVATE_KEY'), BigInt(rec.liquidateUnprotected.block) - 1n);
+  await save(data);
+  console.log(json(rec.liquidateProtected));
+}
+
 function decodeRevert(e) {
   if (e instanceof BaseError) {
     const r = e.walk((x) => x instanceof ContractFunctionRevertedError);
@@ -169,8 +193,9 @@ async function run(sym) {
   const s1 = await send(feedOwner, c.feed, abi.feed, 'setPrice', [P1], `price step 1 ${sym}`);
   const p1 = await loanState(c.market, prot.address, s1.block.number), u1 = await loanState(c.market, unprot.address, s1.block.number);
   rec.steps.push({ step: 'price step 1 (to HF ~1.15)', tx: s1.hash, block: s1.block.number, time: iso(s1.block.time), price: priceText(P1), protected: { hf: fmt(p1.hf, 18, 4), debt: fmt(p1.debt, 6) }, unprotected: { hf: fmt(u1.hf, 18, 4), debt: fmt(u1.debt, 6) }, how: 'price1 = base × 1.15 / HF(base); HF is linear in the collateral price' });
-  const ex = await waitExecuted(id, s1.block.number);
-  if (!ex) throw new Error(`No ProtectionExecuted for policy ${id} within 180 s of block ${s1.block.number}; is the keeper running on v3?`);
+  // The owner's rule for this proof: if the hosted keeper has not executed within 60 s, stop and report; no retries.
+  const ex = await waitExecuted(id, s1.block.number, 60_000);
+  if (!ex) throw new Error(`No ProtectionExecuted for policy ${id} within 60 s of block ${s1.block.number} (price left at step 1, policy live); stopping as agreed.`);
   const a = ex.log.args;
   const gasCost = ex.receipt.gasUsed * ex.receipt.effectiveGasPrice;
   const tipWei = a.tip * 10n ** 12n;
@@ -178,7 +203,7 @@ async function run(sym) {
     tx: ex.log.transactionHash, block: ex.block.number, time: iso(ex.block.time), executor: a.keeper, amount: fmt(a.amount, 6), tip: fmt(a.tip, 6),
     hfBefore: fmt(a.hfBefore, 18, 4), hfAfter: fmt(a.hfAfter, 18, 4), debtBefore: fmt(a.debtBefore, 6), debtAfter: fmt(a.debtAfter, 6),
     gasUsed: ex.receipt.gasUsed.toString(), effectiveGasPriceGwei: fmt(ex.receipt.effectiveGasPrice, 9, 3), gasCostUsdc: fmt(gasCost, 18, 7),
-    tipOverGas: (Number((tipWei * 10_000n) / gasCost) / 10_000).toFixed(4), blocksAfterPriceStep: (ex.block.number - s1.block.number).toString(), secondsAfterPriceStep: ex.block.time - s1.block.time,
+    tipOverGas: (Number((tipWei * 10_000n) / gasCost) / 10_000).toFixed(4), tipOverRepayPct: pct(a.tip, a.amount), blocksAfterPriceStep: (ex.block.number - s1.block.number).toString(), secondsAfterPriceStep: ex.block.time - s1.block.time,
   };
 
   // 3. price step 2: the unprotected loan below HF 1.00
@@ -188,18 +213,11 @@ async function run(sym) {
   rec.steps.push({ step: 'price step 2 (unprotected to HF ~0.95)', tx: s2.hash, block: s2.block.number, time: iso(s2.block.time), price: priceText(P2), protected: { hf: fmt(p2.hf, 18, 4), debt: fmt(p2.debt, 6) }, unprotected: { hf: fmt(u2.hf, 18, 4), debt: fmt(u2.debt, 6) }, how: 'price2 = base × 0.95 / HF_unprotected(base)' });
   if (p2.hf <= TRIGGER) {
     const again = await waitExecuted(id, s2.block.number, 60_000);
-    if (again) rec.secondExecution = { tx: again.log.transactionHash, block: again.block.number, amount: fmt(again.log.args.amount, 6), hfAfter: fmt(again.log.args.hfAfter, 18, 4) };
+    if (again) rec.secondExecution = { tx: again.log.transactionHash, block: again.block.number, amount: fmt(again.log.args.amount, 6), tip: fmt(again.log.args.tip, 6), tipOverRepayPct: pct(again.log.args.tip, again.log.args.amount), hfAfter: fmt(again.log.args.hfAfter, 18, 4) };
   }
 
   // 4. liquidations by a third party: simulate on the protected loan (expected NotLiquidatable), send on the unprotected one
-  const debtP = await read(m.market, abi.market, 'debtOf', [prot.address]);
-  try {
-    await pub.simulateContract({ account: bench.account, address: m.market, abi: abi.market, functionName: 'liquidate', args: [prot.address, debtP / 4n || 1n] });
-    rec.liquidateProtected = { simulated: true, reverted: false };
-  } catch (e) {
-    const block = await pub.getBlockNumber();
-    rec.liquidateProtected = { simulated: true, reverted: true, ...decodeRevert(e), atBlock: block.toString(), hf: fmt((await loanState(c.market, prot.address)).hf, 18, 4), note: 'simulated only; a transaction that reverts is not sent' };
-  }
+  rec.liquidateProtected = await simulateLiquidation(c.market, prot.address, bench, await pub.getBlockNumber({ cacheTime: 0 }));
   const debtU = await read(m.market, abi.market, 'debtOf', [unprot.address]);
   const [, hfU, maxRepay] = await read(m.market, abi.market, 'previewLiquidation', [unprot.address, debtU]);
   if (maxRepay === 0n) throw new Error(`Unprotected loan is not liquidatable (HF ${fmt(hfU, 18, 4)}).`);
@@ -222,6 +240,10 @@ async function run(sym) {
 }
 
 const vaultAbi = [{ type: 'function', name: 'allocation', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint256' }] }];
+// tip as a percentage of the repayment, 3 decimals; the contract's minimum tip (0.01) makes it larger on small repayments
+const pct = (tip, amount) => (amount ? (Number((tip * 1_000_000n) / amount) / 10_000).toFixed(3) : '0.000');
+const STATUS = ['none', 'active', 'paused', 'revoked'];
+const tipNote = (amount, tipPct) => `tip / repay ${tipPct} %${Number(amount) < 2 ? ` (repayment below 2.00, so the tip is ${Number(tipPct) > 0.5 ? 'above' : 'not above'} 0.5 %: the 0.01 minimum tip dominates)` : ''}`;
 
 async function verify() {
   const data = await load();
@@ -236,6 +258,15 @@ async function verify() {
     for (const s of rec.steps) await check(`${rec.token} ${s.step}`, s.tx, s.step.startsWith('create') ? PM : rec.feed, s.step.startsWith('create') ? abi.manager : abi.feed, s.step.startsWith('create') ? 'PolicyCreated' : null);
     await check(`${rec.token} execute`, rec.execution.tx, PM, abi.manager, 'ProtectionExecuted');
     await check(`${rec.token} liquidate unprotected`, rec.liquidateUnprotected.tx, rec.marketAddress, abi.market, 'Liquidated');
+  }
+  const unprot = Object.values(data.runs)[0]?.unprotectedWallet;
+  if (unprot) {
+    const ids = await read(PM, abi.manager, 'policiesOf', [unprot]);
+    const history = [];
+    for (const id of ids) history.push({ id: id.toString(), status: STATUS[Number((await read(PM, abi.manager, 'policy', [id])).status)], allocation: fmt(await read(VAULT, vaultAbi, 'allocation', [id]), 6, 2) });
+    const live = [];
+    for (const m of Object.values(MARKETS)) live.push((await read(PM, abi.manager, 'livePolicyOf', [m.adapter, await read(m.adapter, abi.adapter, 'positionIdOf', [unprot])])).toString());
+    data.unprotectedHistory = { wallet: unprot, policies: history, livePolicies: live.filter((x) => x !== '0').length, readAt: (await pub.getBlockNumber()).toString() };
   }
   data.verified = { at: new Date().toISOString(), allOk: checks.every((c) => c.ok), checks };
   await save(data);
@@ -253,11 +284,13 @@ function render(data) {
     lines.push('| Step | Tx | Block | Time (UTC) | Price | Protected HF / debt | Unprotected HF / debt |', '|---|---|---:|---|---:|---|---|');
     for (const s of rec.steps) lines.push(`| ${s.step} | ${link(s.tx)} | ${s.block} | ${s.time} | ${s.price ?? ''} | ${s.protected ? `${s.protected.hf} / ${s.protected.debt}` : s.policyId ? `policy #${s.policyId}, funds ${s.allocation}` : ''} | ${s.unprotected ? `${s.unprotected.hf} / ${s.unprotected.debt}` : ''} |`);
     const who = e.executor.toLowerCase() === manifest.keeper.address.toLowerCase() ? `the Hedgora keeper (${e.executor})` : `${e.executor}`;
-    lines.push('', `- Execution by ${who} ${link(e.tx)} at block ${e.block}, ${e.blocksAfterPriceStep} blocks (${e.secondsAfterPriceStep} s) after price step 1: repaid ${e.amount} ${rec.token}, tip ${e.tip}, HF ${e.hfBefore} → ${e.hfAfter}, debt ${e.debtBefore} → ${e.debtAfter}. Gas ${e.gasUsed} × ${e.effectiveGasPriceGwei} gwei = ${e.gasCostUsdc} USDC; tip / gas ${e.tipOverGas}.`);
-    if (rec.secondExecution) lines.push(`- Second execution after price step 2: ${link(rec.secondExecution.tx)}, repaid ${rec.secondExecution.amount}, HF → ${rec.secondExecution.hfAfter}.`);
+    lines.push('', `- Execution by ${who} ${link(e.tx)} at block ${e.block}, ${e.blocksAfterPriceStep} blocks (${e.secondsAfterPriceStep} s) after price step 1: repaid ${e.amount} ${rec.token}, tip ${e.tip}, HF ${e.hfBefore} → ${e.hfAfter}, debt ${e.debtBefore} → ${e.debtAfter}. Gas ${e.gasUsed} × ${e.effectiveGasPriceGwei} gwei = ${e.gasCostUsdc} USDC; tip / gas ${e.tipOverGas}${rec.token === 'USDC' ? '' : ` (tip in ${rec.token}, gas in USDC: a ratio of token units, not converted at an exchange rate)`}; ${tipNote(e.amount, e.tipOverRepayPct)}.`);
+    if (rec.secondExecution) lines.push(`- Second execution after price step 2: ${link(rec.secondExecution.tx)}, repaid ${rec.secondExecution.amount}, tip ${rec.secondExecution.tip}, ${tipNote(rec.secondExecution.amount, rec.secondExecution.tipOverRepayPct)}, HF → ${rec.secondExecution.hfAfter}.`);
     lines.push(`- Liquidating the protected loan (simulated at block ${lp.atBlock}, HF ${lp.hf}): ${lp.reverted ? `reverts \`${lp.error}(${lp.args.join(', ')})\`` : 'did NOT revert'}. Not sent.`);
     lines.push(`- Liquidating the unprotected loan: ${link(l.tx)} at block ${l.block}, HF before ${l.hfBefore}, repaid ${l.repaid} ${rec.token}, seized ${l.seizedCirBTC} cirBTC.`, '');
   }
+  const h = data.unprotectedHistory;
+  if (h) lines.push(`Unprotected wallet \`${h.wallet}\` (read at block ${h.readAt}): ${h.livePolicies} live policies. Its earlier policies ${h.policies.map((x) => `#${x.id} (${x.status}, allocation ${x.allocation})`).join(', ')} were revoked during the UX test, before this proof, and do not cover the loans used here.`, '');
   if (data.verified) lines.push(`Receipts re-read with eth_getTransactionReceipt at ${data.verified.at}: ${data.verified.allOk ? 'all status 1, right contract, expected event' : 'SOME CHECKS FAILED'} (${data.verified.checks.length} transactions).`, '');
   return lines.join('\n');
 }
@@ -266,4 +299,5 @@ const cmd = process.argv[2];
 if (cmd === 'setup') await setup(process.argv[3] ?? 'both');
 else if (cmd === 'run') await run(process.argv[3]);
 else if (cmd === 'verify') await verify();
+else if (cmd === 'recheck') await recheck(process.argv[3]);
 else { console.error('usage: proof-v3.mjs setup | run USDC|EURC | verify'); process.exit(2); }

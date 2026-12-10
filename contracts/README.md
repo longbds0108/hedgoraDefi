@@ -32,7 +32,7 @@ asset (no FX).
 ```bash
 npm install          # OpenZeppelin + forge-std (no git submodules)
 forge build
-forge test           # 216 passed, 4 skipped (fork tests); script/test-summary.sh [all] prints the counts
+forge test           # 216 passed, 4 skipped (fork tests) on Foundry 1.8.4, which counts the 5 invariants as 1; script/test-summary.sh [all] prints 220/0/4, 224 in total
 FORK_TESTS=true forge test --match-path 'test/fork/*'   # needs network access to public RPCs
 ```
 

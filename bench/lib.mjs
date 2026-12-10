@@ -78,7 +78,18 @@ export const read = (address, contractAbi, functionName, args = [], blockNumber)
 /** Simulate, send, wait. Returns { hash, receipt, block } and throws on a reverted receipt. */
 export async function send(w, address, contractAbi, functionName, args = [], label = functionName) {
   const { request } = await pub.simulateContract({ account: w.account, address, abi: contractAbi, functionName, args });
-  const hash = await w.client.writeContract(request);
+  // Arc estimates can come out a few hundred gas short (a borrow paying native USDC ran out at 121,588 of 121,873):
+  // send with estimate + 20 %, as the web app does. Only the limit changes; gas used is what the receipt shows.
+  const gas = (await pub.estimateContractGas({ account: w.account, address, abi: contractAbi, functionName, args })) * 12n / 10n;
+  // The public RPC sometimes answers eth_sendRawTransaction with "method does not exist": nothing was sent, so
+  // retrying is safe (same nonce, same request): up to 3 more tries, 3, 6 and 9 s apart.
+  let hash;
+  for (let attempt = 0; ; attempt++) {
+    try { hash = await w.client.writeContract({ ...request, gas }); break; } catch (e) {
+      if (attempt >= 3 || !/eth_sendRawTransaction" does not exist/.test(e.shortMessage ?? e.message ?? '')) throw e;
+      await sleep(3000 * (attempt + 1));
+    }
+  }
   const receipt = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
   if (receipt.status !== 'success') throw new Error(`${label} reverted: ${hash}`);
   const block = await pub.getBlock({ blockNumber: receipt.blockNumber });
