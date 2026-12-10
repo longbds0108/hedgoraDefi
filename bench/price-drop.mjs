@@ -33,6 +33,9 @@ const stopOnTimeout = env('BENCH_STOP_ON_TIMEOUT', 'yes') === 'yes';
 // Permissionless phase: the Hedgora keeper must be stopped. Its nonce is read before and after every run; any keeper
 // transaction marks the run failed and stops the benchmark (on 2026-12-10 a keeper instance came back mid-phase).
 const keeperAddress = env('BENCH_KEEPER_ADDRESS', '0xeB547BF08F04bcF8911dCCD0989175513a9E0089');
+// BENCH_REQUIRE_KEEPER_EMPTY=yes: the keeper's gas was taken away (bench/keeper-gas.mjs drain), so its balance must stay 0.
+const BENCH_REQUIRE_KEEPER_EMPTY = env('BENCH_REQUIRE_KEEPER_EMPTY', 'no') === 'yes';
+const keeperGuard = [];
 const casesFile = resolve(env('BENCH_CASES_FILE', resolve(here, 'cases.json')));
 const phase = mode === 'auto' ? 'automatic' : mode === 'permissionless' ? 'permissionless' : '';
 if (!phase) throw new Error('BENCH_MODE must be auto or permissionless.');
@@ -153,7 +156,7 @@ try {
   for (let i = 0; i < required; i++) {
     const c = cases[i], policyId = BigInt(c.policyId), feed = c.feed;
     const runId = `${nowDate}-${phase}-${String(i + 1).padStart(2, '0')}`;
-    const keeperNonceBefore = phase === 'permissionless' ? await pub.getTransactionCount({ address: keeperAddress, blockTag: 'latest' }) : 0;
+    const keeperBefore = phase === 'permissionless' ? await keeperState() : null;
     let symbol = c.expectedSymbol, decimals = 6, trigger = null, feedTxHash = '', capBindingObserved = false, recorded = false;
     try {
     if (!/^0x[0-9a-fA-F]{40}$/.test(feed) || !/^\d+$/.test(String(c.basePrice)) || (c.dropToHf === undefined && !/^\d+$/.test(String(c.dropPrice)))) throw new Error(`Invalid case configuration at index ${i}.`);
@@ -239,18 +242,22 @@ try {
     let keeperRan = false;
     if (phase === 'permissionless') {
       await sleep(3000); // a competing keeper transaction lands a block or two after the execution
-      const after = await pub.getTransactionCount({ address: keeperAddress, blockTag: 'latest' });
-      if (after !== keeperNonceBefore) {
+      const keeperAfter = await keeperState();
+      keeperGuard.push({ runId, before: keeperBefore, after: keeperAfter });
+      await writeFile(resolve(outputDir, 'keeper-guard.json'), JSON.stringify({ keeper: keeperAddress, note: 'keeper wallet balance (USDC gas, wei) and nonce read before and 3 s after each permissionless run', runs: keeperGuard }, null, 2) + '\n');
+      const moved = keeperAfter.nonce !== keeperBefore.nonce;
+      const funded = BENCH_REQUIRE_KEEPER_EMPTY && (keeperBefore.balanceWei !== '0' || keeperAfter.balanceWei !== '0');
+      if (moved || funded) {
         keeperRan = true;
         const row = outputRows.at(-1);
         row.status = 'failure';
-        row.failureReason = `keeper-was-running (keeper nonce ${keeperNonceBefore} -> ${after})${row.failureReason ? `; ${row.failureReason}` : ''}`;
+        row.failureReason = `${moved ? `keeper-was-running (keeper nonce ${keeperBefore.nonce} -> ${keeperAfter.nonce})` : `keeper-had-gas (${keeperBefore.balanceWei} / ${keeperAfter.balanceWei} wei)`}${row.failureReason ? `; ${row.failureReason}` : ''}`;
       }
     }
     await writeCsv();
     console.log(JSON.stringify({ run: i + 1, mode: phase, policyId: policyId.toString(), status: outputRows.at(-1).status, txHash: outputRows.at(-1).txHash, csvPath }));
     if (keeperRan) {
-      console.log(JSON.stringify({ stopped: true, run: i + 1, reason: 'the Hedgora keeper sent a transaction during a permissionless run; stop every keeper instance and run again' }));
+      console.log(JSON.stringify({ stopped: true, run: i + 1, reason: 'the Hedgora keeper sent a transaction or held gas during a permissionless run; stop every keeper instance (or drain its gas) and run again' }));
       break;
     }
     if (stopOnTimeout && String(outputRows.at(-1).failureReason ?? '').startsWith('execution-timeout')) {
@@ -280,6 +287,13 @@ async function setPrice(feed, price) {
       await sleep(3000 * (attempt + 1));
     }
   }
+}
+
+/** Keeper wallet balance and nonce read at one block. */
+async function keeperState() {
+  const block = await pub.getBlockNumber({ cacheTime: 0 });
+  const [balance, nonce] = await Promise.all([pub.getBalance({ address: keeperAddress, blockNumber: block }), pub.getTransactionCount({ address: keeperAddress, blockNumber: block })]);
+  return { block: block.toString(), balanceWei: balance.toString(), nonce };
 }
 
 /** SIGTERM, then SIGKILL after 5 s, so a child that ignores the signal cannot hold the benchmark. */
