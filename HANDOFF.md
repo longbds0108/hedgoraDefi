@@ -27,11 +27,12 @@ FIX 1 → 2 → 4 → 5 → 6 → 7 → UX-1 (phần contract, nằm trong bản
 | FIX 7: Slither, coverage, CI fork-test, THREAT_MODEL | xong, đã push | `ed96cf9` |
 | UX-1: createPolicyWithDeposit, topUpPolicy, depositAndAllocate, previewPolicy, permit (đã xác minh EIP-2612 trên USDC/EURC testnet) | xong, đã push | `643ea85` |
 | FIX 8: deploy v3 + đồng bộ web/keeper/bench/docs, tab "Hedgora test markets" trên /markets, `lib/integration-status.ts` | xong, đã push 2026-12-09 (Vercel + Railway chạy v3) | `aaf5413` |
-| Đợt "PROOF TRÊN V3, SỬA LỖI NHỎ, LÀM UX" (2026-12-10), phần A: sàn 2.00 cho max per repayment, câu pause, known limits, số test do script đo | xong, chưa push | `1d2e7b8` |
-| Phần B (FIX 3): công cụ proof/bench v3 (B0 preflight, B1 proof, B2/B3 case), diễn tập trên fork | công cụ xong, chưa push | `b6f616e` |
-| B1 + B2 chạy thật trên Arc Testnet 2026-12-10: proof USDC/EURC (keeper execute sau 3 s / 2 s, unprotected bị thanh lý, protected `NotLiquidatable`), bench 12/12 p50 5 s p95 9 s; JUDGE.md "60-second proof"; `test-summary.sh` đếm mỗi invariant là 1 test (220/0/4, 224) | xong, chưa push; **B3 (permissionless) chờ checklist dừng keeper** | commit "Bench: run the v3 proof (B1) and keeper benchmark (B2)" |
-| Phần C (UX-2..5): `/protect`, Home, nav 4 mục + thanh dưới trên mobile, onboarding khoản vay thử, câu chữ dễ hiểu | xong, chưa push | `cbba2de` |
-| Phần C (UX-6): `docs/USABILITY_TEST.md`, script Playwright trong `apps/web/e2e/` | xong, chưa push | `fc3e7a6` |
+| Đợt "PROOF TRÊN V3, SỬA LỖI NHỎ, LÀM UX" (2026-12-10), phần A: sàn 2.00 cho max per repayment, câu pause, known limits, số test do script đo | xong, đã push 2026-12-10 | `1d2e7b8` |
+| Phần B (FIX 3): công cụ proof/bench v3 (B0 preflight, B1 proof, B2/B3 case), diễn tập trên fork | công cụ xong, đã push 2026-12-10 | `b6f616e` |
+| B1 + B2 chạy thật trên Arc Testnet 2026-12-10: proof USDC/EURC (keeper execute sau 3 s / 2 s, unprotected bị thanh lý, protected `NotLiquidatable`), bench 12/12 p50 5 s p95 9 s; JUDGE.md "60-second proof"; `test-summary.sh` đếm mỗi invariant là 1 test (220/0/4, 224) | xong, đã push 2026-12-10 (`fbc7eda`) | commit "Bench: run the v3 proof (B1) and keeper benchmark (B2)" |
+| B3 permissionless (2026-12-10): 5/5 execute bởi ví bench không role, tip 0.01; nhưng keeper Railway chạy lại giữa chừng (run 3–5 keeper gửi tx revert `AboveTrigger`) → **phải chạy lại** khi mọi instance keeper đã dừng. Driver giờ kiểm tra nonce keeper quanh mỗi run. Policy proof #3, #4 đã revoke trước B3. Docs: tip 9.33 % vào Known limits + TODO ưu tiên 1 (Skip khi amount < 2 đơn vị và < nợ còn lại); bench/README: revoke/pause policy proof trước khi bench | chưa push | commit "Bench: permissionless phase attempt (B3)" |
+| Phần C (UX-2..5): `/protect`, Home, nav 4 mục + thanh dưới trên mobile, onboarding khoản vay thử, câu chữ dễ hiểu | xong, đã push 2026-12-10 | `cbba2de` |
+| Phần C (UX-6): `docs/USABILITY_TEST.md`, script Playwright trong `apps/web/e2e/` | xong, đã push 2026-12-10 | `fc3e7a6` |
 
 Ghi chú đợt 2026-12-10:
 - `/dashboard` → `/home`, `/protection` → `/protect` (redirect trong `next.config.mjs`). Quản lý policy (thẻ, sửa, top up) nằm ở `components/policy-manage.tsx`; onboarding ở `components/test-loan.tsx`; permit ở `lib/permit.ts`; `portfolio.send` nhận bước ký (`sign`) và `sendBatch` (EIP-5792, không có thì chạy lần lượt); mọi giao dịch tự đặt gas = estimate + 20 %.

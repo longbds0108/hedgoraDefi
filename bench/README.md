@@ -17,6 +17,14 @@ All scripts read keys from `keeper/.env` and `contracts/.env` (git-ignored) and 
 
 A case may give `"dropToHf": "1.25"` instead of a fixed `dropPrice`: after posting the base price, the driver reads the position from the policy's adapter and posts the price that brings it to that HF (HF is linear in the collateral price). `BENCH_RUNS` sets the number of cases (default 12 in the keeper phase, 5 in the permissionless phase). For rehearsals on a local fork, `BENCH_OUT_DIR` and `PROOF_OUT_DIR` keep the output out of `bench/results`. A fork cannot emulate Arc's native USDC, so only the EURC side can be rehearsed there.
 
+## Before a benchmark: revoke or pause the proof policies
+
+The mock markets share their price feeds with the cirBTC markets (USD feed: `mock-usdc` and `cirbtc-usdc`; EUR feed:
+`mock-eurc` and `cirbtc-eurc`). Every benchmark drop also moves the price of the proof loans, and each run drops further
+than the last. Revoke or pause every proof policy (`bench/proof-v3.mjs`) before `prepare-bench.mjs` and `price-drop.mjs`,
+or the keeper protects those loans too. On 2026-12-10 this happened: policies #3 and #4 were executed 6 more times until their funds ran
+out (`docs/TESTNET_EVIDENCE.md`), and they were revoked before the permissionless phase.
+
 ## Case file format
 
 ```json
@@ -40,7 +48,7 @@ The driver starts a local keeper unless `BENCH_START_KEEPER=no` (a local keeper 
 
 ## Permissionless phase details
 
-Stop every hosted and local keeper instance first. The driver starts `bench/independent-executor.mjs` for each policy. A run whose receipt shows another executor, or a tip below `MIN_TIP`, is a failure. If any keeper is still active, these cases cannot establish fallback behavior.
+Stop every hosted and local keeper instance first. The driver reads the keeper wallet's nonce (`BENCH_KEEPER_ADDRESS`, default `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`) before and 3 s after each run; if the keeper sent anything, the run is a failure (`keeper-was-running`) and the benchmark stops. The driver starts `bench/independent-executor.mjs` for each policy. A run whose receipt shows another executor, or a tip below `MIN_TIP`, is a failure. If any keeper is still active, these cases cannot establish fallback behavior.
 
 ## Results
 

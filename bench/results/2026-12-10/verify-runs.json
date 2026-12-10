@@ -1,8 +1,8 @@
 {
-  "at": "2026-12-10T02:40:33.860Z",
+  "at": "2026-12-10T02:55:38.132Z",
   "dir": "/Users/lelong/Downloads/Hedgoladefi/bench/results/2026-12-10",
   "manager": "0xd21bc27Fce74BEc374F9454e4e79af1D522b2642",
-  "transactions": 24,
+  "transactions": 34,
   "allOk": true,
   "checks": [
     {
@@ -219,6 +219,96 @@
       "status": "success",
       "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
       "block": "76525396",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-01",
+      "kind": "execution",
+      "hash": "0x18b4e3b95c8b47d744e185428b7fb8e3f557d55be75a3f165c36b0a661113848",
+      "status": "success",
+      "to": "0xd21bc27fce74bec374f9454e4e79af1d522b2642",
+      "block": "76527063",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-01",
+      "kind": "price update",
+      "hash": "0xb39cb75284c5a9250701158cfde32a3b5384bf1f6d0f7882a342c00da23437bd",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76527060",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-02",
+      "kind": "execution",
+      "hash": "0xeb7ae7d1571339efbd40a2402367793730add179a03559300aef0f8113b3a474",
+      "status": "success",
+      "to": "0xd21bc27fce74bec374f9454e4e79af1d522b2642",
+      "block": "76527088",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-02",
+      "kind": "price update",
+      "hash": "0x61ee573b86d1ce6a42e061fe940b5164c256a4527b5090bb4c3addfe85771f6e",
+      "status": "success",
+      "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+      "block": "76527085",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-03",
+      "kind": "execution",
+      "hash": "0x03bc61635e373853315bb18e826ddd3e5a7268e4a39478b51343decc9896295b",
+      "status": "success",
+      "to": "0xd21bc27fce74bec374f9454e4e79af1d522b2642",
+      "block": "76527120",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-03",
+      "kind": "price update",
+      "hash": "0x35f139d020a4a94133058e96479dc6f538346e3a213e5124f750cdeef69f4c6a",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76527117",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-04",
+      "kind": "execution",
+      "hash": "0x4e429ffdd90f28c5a3074affecf08fd58f68864ac6aeeca89bdd9bdff9fc8104",
+      "status": "success",
+      "to": "0xd21bc27fce74bec374f9454e4e79af1d522b2642",
+      "block": "76527158",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-04",
+      "kind": "price update",
+      "hash": "0x20382fb928b82b38456924537bb1b6bea96175e861dd00d43e1b98360a2ffbfd",
+      "status": "success",
+      "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+      "block": "76527155",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-05",
+      "kind": "execution",
+      "hash": "0x5d634bf602b83b4f8ee467493540c60dc6c3e30f5d46500086637d47b74d96c8",
+      "status": "success",
+      "to": "0xd21bc27fce74bec374f9454e4e79af1d522b2642",
+      "block": "76527203",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-05",
+      "kind": "price update",
+      "hash": "0x451e8b4bc7b44793c160b3df26646ccda1321c2f72b3f2599537244b8ec287ce",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76527200",
       "ok": true
     }
   ]

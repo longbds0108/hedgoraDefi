@@ -30,6 +30,9 @@ const scheduleMs = Number(env('BENCH_SCHEDULE_MS', '3000'));
 const timeoutMs = Number(env('BENCH_EXECUTION_TIMEOUT_MS', '60000'));
 // Stop the whole benchmark at the first run nobody executes in time, instead of moving the price again (default yes).
 const stopOnTimeout = env('BENCH_STOP_ON_TIMEOUT', 'yes') === 'yes';
+// Permissionless phase: the Hedgora keeper must be stopped. Its nonce is read before and after every run; any keeper
+// transaction marks the run failed and stops the benchmark (on 2026-12-10 a keeper instance came back mid-phase).
+const keeperAddress = env('BENCH_KEEPER_ADDRESS', '0xeB547BF08F04bcF8911dCCD0989175513a9E0089');
 const casesFile = resolve(env('BENCH_CASES_FILE', resolve(here, 'cases.json')));
 const phase = mode === 'auto' ? 'automatic' : mode === 'permissionless' ? 'permissionless' : '';
 if (!phase) throw new Error('BENCH_MODE must be auto or permissionless.');
@@ -84,7 +87,17 @@ const csv = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
 const outputRows = [];
 try {
   const previous = (await readFile(csvPath, 'utf8')).trim().split(/\r?\n/);
-  const parse = (line) => [...line.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1].replaceAll('""', '"'));
+  // The header is written unquoted and the rows quoted, so parse both forms (a quoted-only parser read the header
+  // as 0 columns and dropped every earlier row of the day on 2026-12-10).
+  const parse = (line) => {
+    const out = []; let cur = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q && ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = !q; else if (ch === ',' && !q) { out.push(cur); cur = ''; } else cur += ch;
+    }
+    out.push(cur);
+    return out;
+  };
   if (previous.length > 1) {
     const keys = parse(previous[0]);
     for (const line of previous.slice(1)) { const values = parse(line); if (values.length === keys.length) outputRows.push(Object.fromEntries(keys.map((k, i) => [k, values[i]]))); }
@@ -140,6 +153,7 @@ try {
   for (let i = 0; i < required; i++) {
     const c = cases[i], policyId = BigInt(c.policyId), feed = c.feed;
     const runId = `${nowDate}-${phase}-${String(i + 1).padStart(2, '0')}`;
+    const keeperNonceBefore = phase === 'permissionless' ? await pub.getTransactionCount({ address: keeperAddress, blockTag: 'latest' }) : 0;
     let symbol = c.expectedSymbol, decimals = 6, trigger = null, feedTxHash = '', capBindingObserved = false, recorded = false;
     try {
     if (!/^0x[0-9a-fA-F]{40}$/.test(feed) || !/^\d+$/.test(String(c.basePrice)) || (c.dropToHf === undefined && !/^\d+$/.test(String(c.dropPrice)))) throw new Error(`Invalid case configuration at index ${i}.`);
@@ -222,8 +236,23 @@ try {
     if (activeExecutor && activeExecutor.exitCode === null) { activeExecutor.kill('SIGTERM'); await new Promise((r) => activeExecutor.once('exit', r)); }
     activeExecutor = null;
     }
+    let keeperRan = false;
+    if (phase === 'permissionless') {
+      await sleep(3000); // a competing keeper transaction lands a block or two after the execution
+      const after = await pub.getTransactionCount({ address: keeperAddress, blockTag: 'latest' });
+      if (after !== keeperNonceBefore) {
+        keeperRan = true;
+        const row = outputRows.at(-1);
+        row.status = 'failure';
+        row.failureReason = `keeper-was-running (keeper nonce ${keeperNonceBefore} -> ${after})${row.failureReason ? `; ${row.failureReason}` : ''}`;
+      }
+    }
     await writeCsv();
     console.log(JSON.stringify({ run: i + 1, mode: phase, policyId: policyId.toString(), status: outputRows.at(-1).status, txHash: outputRows.at(-1).txHash, csvPath }));
+    if (keeperRan) {
+      console.log(JSON.stringify({ stopped: true, run: i + 1, reason: 'the Hedgora keeper sent a transaction during a permissionless run; stop every keeper instance and run again' }));
+      break;
+    }
     if (stopOnTimeout && String(outputRows.at(-1).failureReason ?? '').startsWith('execution-timeout')) {
       console.log(JSON.stringify({ stopped: true, run: i + 1, reason: `no execution within ${timeoutMs / 1000} s; stopping instead of trying again` }));
       break;

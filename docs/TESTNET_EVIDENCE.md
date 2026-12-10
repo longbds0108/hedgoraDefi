@@ -143,9 +143,28 @@ target needed. These small repayments show the known limit on tips (THREAT_MODEL
 of a 0.107 repayment. The app refuses "Max per repayment" under 2.00 and warns when funds fall under 2.00, but a policy
 whose funds run low still pays the floor tip on the remainder; the next contract version checks this in `_validate`.
 
-## Not run yet on v3
+## Permissionless phase on v3 (2026-12-10): keeper not fully stopped
 
-Permissionless execution by a wallet with no role, with the keeper stopped (B3).
+Before the phase, proof policies #3 and #4 were revoked (`0x91a923a12d4c85c22abb3daca0283046be2748e46e712e394fb061a1e6ecaea2`,
+block 76526933; `0x4018e5907e10b4f21225a4ae0849974381b231be0b79a98edbe605a608ea283d`, block 76526956). Then 5 runs on
+policies #5 and #6 with `BENCH_MODE=permissionless`, after the owner reported the Railway keeper stopped. All 5 were
+executed by the bench wallet `0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9` (`isKeeper` false, read on chain), tip 0.01
+each (= `MIN_TIP`), 1–2 s and 3 blocks after the price update; receipts re-read by `bench/verify-runs.mjs`
+(`bench/results/2026-12-10/summary.md`, mode `permissionless`).
+
+The keeper was **not** stopped for the whole phase. In runs 3, 4 and 5 the keeper wallet also sent `executeProtection`,
+one block after the bench wallet, and each reverted `NotExecutable(AboveTrigger)` because the loan was already repaid:
+
+| Keeper transaction | Block | Policy | gasUsed |
+|---|---|---|---:|
+| `0xd691370a604defbdc5cf143ea81dc70718b5bc994ca8f2e027b86c554f4206e6` | 76527122 | #5 | 86,593 |
+| `0x93126ac349bdac18e70317f5b03ac76790239215d206b144ac836c2be819d731` | 76527159 | #6 | 83,953 |
+| `0xfb5863762e8d7c94e9222918d3249b3e2faf69ce8efe61d11c1d380611bbe8cd` | 76527204 | #5 | 86,593 |
+
+Runs 1 and 2 (02:53:17 and 02:53:29 UTC) saw no keeper transaction, so a keeper instance started between 02:53:31 and
+02:53:45 UTC. The phase therefore shows execution by a wallet with no role, but only runs 1 and 2 show it with no keeper
+running. The driver now reads the keeper's nonce around every permissionless run, fails the run and stops if it moved.
+The phase is to be repeated with every keeper instance stopped.
 
 # v2 deployment (replaced by v3 on 2026-12-09), 2026-12-05
 
