@@ -1445,69 +1445,6 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .info-tip-pop[hidden] { display: none; }
 .info-tip-pop strong { display: block; margin-bottom: 2px; }
 
-/* Morpho-style box shapes on Hedgora's dark palette: flat cards with soft corners and a faint line, gaps instead of
-   rules between tiles, pill labels and buttons. Placed last so it wins over the earlier landing rules. */
-:root {
-  --box-radius-lg: 12px;   /* large card */
-  --box-radius-md: 8px;    /* small box, chip, tab */
-  --box-radius-pill: 999px;
-  --box-surface: #0b1016;                  /* flat card, a little lighter than the black page */
-  --box-surface-2: #111821;                /* box nested inside a card */
-  --box-line: rgba(180, 223, 255, 0.10);   /* very faint line, only to separate blocks */
-}
-[data-theme='light'] {
-  --box-surface: #ffffff;
-  --box-surface-2: #f3f5f7;
-  --box-line: rgba(5, 9, 13, 0.10);
-}
-
-/* Large card: flat, soft corners, no strong border */
-.frame,
-.lh-terminal,
-.landing-home .lh-terminal,
-.tour-preview,
-.status-col {
-  background: var(--box-surface);
-  border: 1px solid var(--box-line);
-  border-radius: var(--box-radius-lg);
-  padding: 24px;
-  box-shadow: none;
-}
-/* the square corner brackets do not fit rounded corners */
-.frame::before, .frame::after, .tour-grid::before, .tour-grid::after { content: none; }
-/* the terminal's own blocks already carry its padding; the chart frame inside it scrolls within the rounded box */
-.landing-home .lh-terminal { padding: 0; overflow: hidden; }
-
-/* Tour grid: rounded tiles with a gap between them instead of 1 px rules */
-.tour-grid {
-  background: transparent;
-  border: 0;
-  gap: 12px;
-}
-.tour-tile { background: var(--box-surface); border: 1px solid var(--box-line); border-radius: var(--box-radius-lg); }
-.tour-tile::after { border-radius: inherit; inset: -1px; }
-.tour-tile:hover { background: var(--box-surface-2); }
-
-/* Small box / chip */
-.pflow-chip,
-.tour-bubble {
-  background: var(--box-surface-2);
-  border: 1px solid var(--box-line);
-  border-radius: var(--box-radius-md);
-  padding: 8px 12px;
-}
-
-/* Pill button */
-.luminous-button {
-  border-radius: var(--box-radius-pill);
-  padding: 0 20px;
-  min-height: 40px;
-}
-
-/* Status columns: keep each state's accent on the whole border, drop the light bar on top */
-.status-col.is-built { border-color: rgba(116, 217, 178, 0.45); box-shadow: none; }
-.status-col.is-next  { border-color: rgba(180, 223, 255, 0.45); box-shadow: none; }
-
 /* Page numbers (01, 02 …) only where they replace the label: the collapsed sidebar rail. */
 .nav-item .nav-num { display: none; }
 .app-shell[data-collapsed='true'] .nav-item .nav-num { display: inline; }
