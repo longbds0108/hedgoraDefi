@@ -10,8 +10,8 @@
  * from the deployer (DEPLOYER_PRIVATE_KEY), topped up from BENCH_EXECUTOR_PRIVATE_KEY when short; EURC liquidity, when
  * the bench wallet holds too little EURC, is supplied by the owner from its own EURC (a market deposit, not a transfer).
  * The base price is the live BTC price from Coinbase (BTC-USD; for EUR, BTC-USD / EUR-USD), read here and posted by the
- * feed owner, the same source as keeper/feed-refresher.mjs; pause the refresher first (`node keeper/feed-refresher.mjs
- * off`). Keys stay in keeper/.env and contracts/.env and are never printed.
+ * feed owner, the same source as keeper/feed-refresher.mjs; pause the refresher first (Railway service feed-refresher:
+ * FEED_REFRESHER_PAUSED=true, keeper/README.md). Keys stay in keeper/.env and contracts/.env and are never printed.
  *
  * Each loan is brought back to a 32.00 debt at HF 1.60 at the base price (borrowing back what earlier runs repaid), and
  * its policy funds are topped up to 25.00, so every phase starts from the same place. Policy terms: trigger 1.30,

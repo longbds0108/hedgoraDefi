@@ -108,6 +108,8 @@ const msgs = (r, m) => r.lines.filter((l) => l.msg === m);
   const ups = msgs(r, 'feed updated');
   ok(ups.length === 2 && ups.every((u) => u.status === 'success' && u.why === 'move'), '1: two updates, status success', ups.map((u) => u.tx));
   ok(await nonce() === n0 + 2, '1: exactly two transactions');
+  const check = msgs(r, 'price check')[0];
+  ok(check?.feeds?.length === 2 && check.feeds.every((x) => x.action === 'send' && x.live && x.feedPrice), '1: one "price check" line per pass, with both feeds', check);
 }
 
 // 2. paused by the environment

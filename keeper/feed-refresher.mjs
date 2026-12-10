@@ -200,6 +200,7 @@ export async function main(argv = process.argv.slice(2)) {
     const now = Number((await pub.getBlock({ cacheTime: 0 })).timestamp);
     let live;
     try { live = await livePrices(); } catch (e) { log('warn', 'price source failed; nothing sent', { error: errText(e) }); return; }
+    const seen = []; // one "price check" line per pass: what was read and decided for each feed
     for (const f of FEEDS) {
       try {
         const rd = await pub.readContract({ address: f.address, abi: feedAbi, functionName: 'latestRoundData' });
@@ -208,6 +209,7 @@ export async function main(argv = process.argv.slice(2)) {
         const next = live[f.label];
         const d = decide({ current, next, ageSec, nowSec: now, prev: accepted[f.label], isPaused: paused() });
         if (d.accept) accepted[f.label] = { price: next, at: now };
+        seen.push({ feed: f.label, feedPrice: current, live: next, ageSec, action: d.action });
         if (d.action === 'skip') continue;
         if (d.action === 'abnormal') { log('warn', 'price reading looks abnormal; nothing sent', { feed: f.label, reading: next, lastAccepted: accepted[f.label].price, lastAcceptedAgeSec: now - accepted[f.label].at }); continue; }
         if (d.action === 'paused') { log('info', 'due but paused; nothing sent', { feed: f.label, current, live: next, ageSec, why: d.why }); continue; }
@@ -218,6 +220,7 @@ export async function main(argv = process.argv.slice(2)) {
         log(r.status === 'success' ? 'info' : 'error', 'feed updated', { feed: f.label, from: current, to: next, why: d.why, ageSec, source: f.source, tx: sent.hash, nonce: sent.nonce, block: r.blockNumber, status: r.status });
       } catch (e) { log('warn', 'feed update failed', { feed: f.label, error: errText(e) }); }
     }
+    log('info', 'price check', { blockTime: now, feeds: seen });
   };
 
   if (cmd === 'once') { await pass(); return; }

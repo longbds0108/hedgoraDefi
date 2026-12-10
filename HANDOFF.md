@@ -20,13 +20,18 @@ Chủ dự án gửi hai prompt (một giám khảo kỹ thuật chấm 68 đi�
 - **Railway:** lần này chủ dự án cho phép đọc log/status và đặt đúng biến `PROTECTION_MANAGER` sang v4 (đã làm, log "keeper started … allowlisted=true"). Ngoài lần này, thoả thuận ở 0.2 vẫn áp dụng.
 - **Proof trên v4:** B1 USDC và EURC (keeper execute sau 3 s / 2 s, lần hai sau cooldown, protected `NotLiquidatable`, unprotected bị thanh lý), case RepayTooSmall (policy #3, 0 execute trong 64 s), B2 12/12 (p50 2 s, p95 3 s), B3 5/5 không có keeper (rút gas ví keeper rồi trả đúng số). Kết quả: `bench/results/2026-12-10/proof-v4.*`, `bench/results/2026-12-10-v4/` (các lần thử hỏng nằm trong `attempt-*/` kèm README). Mọi tx chuyển tiền giữa các ví: `docs/TESTNET_EVIDENCE.md` mục v4.
 - **Policy còn sống:** #8 (USDC) và #9 (EURC) của ví bench, dùng cho B2/B3. Policy #1–#7 đã revoke.
-- **Feed refresher** (`keeper/feed-refresher.mjs`, ký bằng ví feed owner) bám giá BTC Coinbase. Nó chỉ chạy trên máy chủ dự án, trong phiên agent: khi máy hoặc phiên tắt, feed cũ sau 60 phút và keeper không execute được (`StalePrice`). Muốn chạy lâu dài thì cần một worker riêng có `FEED_OWNER_PRIVATE_KEY` (`keeper/README.md`). Việc đó cần tạo service mới trên Railway, nên agent chưa làm.
+- **Feed refresher chạy 24/7 trên Railway** (từ 2026-12-10 07:25 UTC), service riêng **`feed-refresher`** cùng project với keeper (service keeper tên `hedgoraDefi`):
+  - cùng image `keeper/`; `start.mjs` chọn chương trình theo `HEDGORA_ROLE` (không đặt hoặc `keeper` → keeper, `feed-refresher` → refresher), nên service keeper không cần đổi biến nào;
+  - biến của service: `HEDGORA_ROLE=feed-refresher`, `FEED_OWNER_PRIVATE_KEY`, `ARC_RPC_URL`, `MOCK_PRICE_SOURCE=coinbase`; build: root `keeper`, Dockerfile `/keeper/Dockerfile`; tự deploy khi push `main`;
+  - tạm dừng trước proof/bench: `railway variable set FEED_REFRESHER_PAUSED=true --service feed-refresher`, chờ log "due but paused", chạy proof với `FEED_REFRESHER_PAUSED_CONFIRMED=yes`; xong thì `railway variable delete FEED_REFRESHER_PAUSED --service feed-refresher`;
+  - **gas:** ví feed owner tốn khoảng 0.001 USDC mỗi lần cập nhật, khoảng 0.3–1.3 USDC mỗi ngày (đo ngày 2026-12-10). Hết gas thì feed cũ sau 1 h và keeper bỏ qua mọi policy (`StalePrice`); log có "feed owner low on gas" (dưới 1 USDC) và "cannot pay" (không đủ cho một giao dịch);
+  - bản chạy trên máy đã dừng; file `keeper/.feed-refresher-paused` được để lại để lần chạy local sau không gửi trùng với Railway. Chi tiết: `keeper/README.md` mục "Feed refresher on Railway".
 - **Keeper:** `KEEPER_RPC_URLS` (nhiều RPC, fallback cho đọc và gửi lại cùng tx đã ký).
 - **Web:** dùng v4. `/protect` qua bài review theo 10 heuristic của Nielsen (`docs/USABILITY_TEST.md` mục 4). Đã sửa: cảnh báo RepayTooSmall và khoá nút Protect, sàn 2.01 (repay 2.00 + tip, `minRepayBudget`), giá cũ, "Acts now" khi giá đã dưới mức kích hoạt.
 - **Còn mở:**
   - contract nên kiểm tra `maxPerExecution >= minRepay + tip` (`docs/NEXT_CONTRACT_VERSION.md`);
   - "Reserve first" trên /protect;
-  - feed refresher chưa có host riêng.
+  - nạp USDC cho ví feed owner trước khi hết (xem mục gas ở trên).
 
 Lệnh proof v4: `node bench/proof-v4.mjs run USDC|EURC`, `revoke …`, `second …`; bench: `bench/README.md` mục "Contract v4 flow". Tắt feed refresher (`node keeper/feed-refresher.mjs off`) trước khi proof/bench, bật lại sau.
 
@@ -198,7 +203,7 @@ Kết quả QA lúc `c392eaf`: forge 178 pass / 0 fail / 4 skip (skip = fork tes
 ### 0.4 Lệnh QA
 
 ```bash
-cd contracts && forge build && FOUNDRY_FUZZ_RUNS=1000 script/test-summary.sh all   # in số pass/fail/skip của forge, web, keeper; lấy số cho docs từ đây, không gõ tay (2026-12-10, v4: forge 235/0/4, 239; forge 1.8.4 tự in 230/0/4 vì gộp invariant; web 66; keeper 19 unit + 29 e2e)
+cd contracts && forge build && FOUNDRY_FUZZ_RUNS=1000 script/test-summary.sh all   # in số pass/fail/skip của forge, web, keeper; lấy số cho docs từ đây, không gõ tay (2026-12-10, v4: forge 235/0/4, 239; forge 1.8.4 tự in 230/0/4 vì gộp invariant; web 66; keeper 26 unit + 29 e2e + 27 e2e feed refresher)
 cd contracts && FORK_TESTS=true forge test --match-path "test/fork/*"   # 12/12, dùng RPC public
 cd keeper && npm test                                       # anvil e2e, phải in "all keeper checks passed"
 cd keeper && npm run bench:test                             # "summary checks passed"

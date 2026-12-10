@@ -59,7 +59,8 @@ Adapter changes and the oracle window wait 24 hours behind a timelock, and an ad
 | Stork signature check and adapter | local harness, and read-only fork of Arc Testnet | `test/StorkPrice.t.sol` (16) and `test/fork/ArcStorkFork.t.sol` (3) |
 | Morpho Blue adapter | fork of Arc Mainnet (live Morpho market; USDC is simulated because Arc's USDC precompile cannot run in forge) | `test/fork/MorphoArcMainnetFork.t.sol` (5, opt-in with `FORK_TESTS=true`) |
 | Aave V4 adapter | fork of Ethereum mainnet | `test/fork/AaveV4MainnetFork.t.sol` (3, opt-in) |
-| Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal, expected policy version, several instances on one key, RPC URL fallback | local anvil | `keeper/test/e2e.mjs`, 29 checks (plus 19 unit tests) |
+| Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal, expected policy version, several instances on one key, RPC URL fallback | local anvil | `keeper/test/e2e.mjs`, 29 checks (plus 26 unit tests) |
+| Feed refresher: one pass, pause switch, gas check, RPC refusal and retry, abnormal price reading, wrong key, role switch in the image | local anvil | `keeper/test/feed-refresher-e2e.mjs`, 27 checks |
 | App maths match the contract; tip default, gas warning and the 2.00 minimum repayment | local Node tests, and against `previewPolicy` on chain | `apps/web/tests/*.test.ts`, 66 tests; `npm run test:onchain` against v4: 48 of 48 previews equal (minimum-repayment skip included) on 8 real loans, block 76552548 (2026-12-10) |
 | Audit | **not done** | none |
 
@@ -123,7 +124,7 @@ The v1 contracts (`contracts/deployments/arc-testnet-v1.json`) are deprecated: t
 cd keeper
 npm ci
 npm run dry          # read-only report
-npm test             # 19 unit tests, then 29 checks on a local anvil chain (needs Foundry)
+npm test             # 26 unit tests, then 29 keeper checks and 27 feed refresher checks on a local anvil chain (needs Foundry)
 npm run bench:test   # summary generator checks on a fixture
 ```
 
@@ -142,7 +143,7 @@ The keeper subscribes to new Arc blocks over WebSocket and falls back to polling
 ## Known limits
 
 - Unaudited. Arc Mainnet contracts are for integration testing, have a single-key owner, and must not be used with real funds. Their pause is set by `contracts/script/mainnet-pause.mjs`; check `paused()` on the explorer before relying on it.
-- Testnet markets and price feeds are Hedgora mocks; Arc Testnet has no live keyless BTC feed ([docs/SOURCES.md](docs/SOURCES.md#price-feed-on-arc-testnet)). The feeds belong to a separate feed-owner wallet; `keeper/feed-refresher.mjs` keeps them on Coinbase's live BTC price from the project owner's machine (not a hosted service yet). Proof runs pause it and move the price on purpose. This is labelled in the app.
+- Testnet markets and price feeds are Hedgora mocks; Arc Testnet has no live keyless BTC feed ([docs/SOURCES.md](docs/SOURCES.md#price-feed-on-arc-testnet)). The feeds belong to a separate feed-owner wallet; `keeper/feed-refresher.mjs` keeps them on Coinbase's live BTC price, 24/7, as its own Railway service (`feed-refresher`) signed by the feed-owner wallet, separate from the keeper wallet. This depends on one central price API (Coinbase) and one key. Proof runs pause it and move the price on purpose. This is labelled in the app.
 - The v4 proof runs on the mcirBTC markets: the proof wallets hold about 0.0006 of Circle's cirBTC, short of two loans whose repayment at the trigger reaches the 2.00 minimum.
 - The Morpho Blue adapter is deployed on Arc Mainnet only (v1, integration testing). The Aave V4 adapter is not deployed on any Arc network. The Stork adapter is built, not deployed (no API key; the on-chain BTCUSD value is 171 days old).
 - The testnet keeper has no alert webhook configured yet.

@@ -11,14 +11,15 @@
  *
  * Markets: the two mcirBTC markets (mock-usdc, mock-eurc). The wallets hold about 0.0006 of Circle's cirBTC in total;
  * a loan whose repayment at the trigger is at least 2.00 (v4 minimum) needs about 0.0005 per loan at today's price.
- * The feed refresher must be paused (`node keeper/feed-refresher.mjs off`): the proof moves the price on purpose.
+ * The feed refresher must be paused: the proof moves the price on purpose. It runs on Railway (service feed-refresher):
+ * set FEED_REFRESHER_PAUSED=true there, wait for "due but paused" in its log, then run this with
+ * FEED_REFRESHER_PAUSED_CONFIRMED=yes. Resume it afterwards (keeper/README.md, "Feed refresher on Railway").
  *
  * Wallets (keys in keeper/.env or contracts/.env, never printed): PROOF_PROTECTED_PRIVATE_KEY, PROOF_UNPROTECTED_PRIVATE_KEY,
  * FEED_OWNER_PRIVATE_KEY (moves the mock price), BENCH_EXECUTOR_PRIVATE_KEY (third party: funds, liquidates),
  * DEPLOYER_PRIVATE_KEY (supplies market liquidity). The hosted Hedgora keeper executes the protection.
  * Output: bench/results/<date>/proof-v4.json (raw) and proof-v4.md (generated from the JSON).
  */
-import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { BaseError, ContractFunctionRevertedError, parseSignature } from 'viem';
@@ -47,9 +48,9 @@ const STEP2_HF = 95n * WAD / 100n; // the unprotected loan falls below 1.00
 const TRIGGER = 13n * WAD / 10n, TARGET = 16n * WAD / 10n;
 const MIN_MAX_PER = 2_000_000n; // 2.00: minRepay(token) on v4, also the app's floor
 const MIN_REPAY = 2_000_000n;
-const PAUSE_FILE = resolve(ROOT, 'keeper', '.feed-refresher-paused');
+// The refresher runs on Railway, so this script cannot see whether it is paused: the operator confirms it.
 const assertRefresherPaused = () => {
-  if (!existsSync(PAUSE_FILE)) throw new Error('The feed refresher is not paused: run `node keeper/feed-refresher.mjs off` first (the proof moves the price on purpose).');
+  if (process.env.FEED_REFRESHER_PAUSED_CONFIRMED !== 'yes') throw new Error('Pause the feed refresher first (Railway service feed-refresher: FEED_REFRESHER_PAUSED=true, then "due but paused" in its log), and run again with FEED_REFRESHER_PAUSED_CONFIRMED=yes. The proof moves the price on purpose.');
 };
 
 // PROOF_OUT_DIR is for rehearsals on a local fork, so they never write into bench/results.

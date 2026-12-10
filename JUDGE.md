@@ -91,7 +91,7 @@ The v3 proof (2026-12-10, Circle cirBTC markets, keeper 3 s / 2 s, protected HF 
 | Foundry fork tests (`FORK_TESTS=true`, network needed) | 12 passed (Stork on Arc Testnet; Morpho Blue on Arc Mainnet and Ethereum; Aave V4 on Ethereum) |
 | Coverage (lines / branches) | ProtectionManager 100 % / 98.75 %, RepayExecutor and ReserveVault 100 % / 100 % ([docs/STATIC_ANALYSIS.md](docs/STATIC_ANALYSIS.md)) |
 | Slither 0.11.6 | no Medium or High finding; every finding triaged in [docs/STATIC_ANALYSIS.md](docs/STATIC_ANALYSIS.md) |
-| Keeper tests | 19 unit tests and 29 e2e checks on anvil passed (several instances on one key, RPC fallback) |
+| Keeper tests | 26 unit tests, 29 keeper e2e checks and 27 feed refresher e2e checks on anvil passed (several instances on one key, RPC fallback; refresher: pause, gas, RPC retry, abnormal reading) |
 | Bench summary generator (fixture) | 8 checks passed |
 | Web unit tests (`npm test`) | 66 passed |
 | Web typecheck and production build | passed |
@@ -99,7 +99,7 @@ The v3 proof (2026-12-10, Circle cirBTC markets, keeper 3 s / 2 s, protected HF 
 ## Known limits
 
 - Unaudited. Arc Mainnet runs the v1 contracts for integration testing, paused, with a single-key owner.
-- The lending market and price feeds on testnet are Hedgora mocks. Arc Testnet has no live keyless BTC/USD or EUR/USD feed: Chainlink and Pyth Core list Arc mainnet only, and Stork's on-chain BTCUSD is 171 days old ([docs/SOURCES.md](docs/SOURCES.md#price-feed-on-arc-testnet)). `keeper/feed-refresher.mjs`, signed by the feed-owner wallet, keeps both feeds on Coinbase's live BTC-USD (and BTC-USD / EUR-USD); it runs from the project owner's machine, not as a hosted service. Proof runs pause it and move the price on purpose.
+- The lending market and price feeds on testnet are Hedgora mocks. Arc Testnet has no live keyless BTC/USD or EUR/USD feed: Chainlink and Pyth Core list Arc mainnet only, and Stork's on-chain BTCUSD is 171 days old ([docs/SOURCES.md](docs/SOURCES.md#price-feed-on-arc-testnet)). Testnet feed tracks the live BTC price from Coinbase; proof runs move it on purpose. The feeds are updated 24/7 by a separate Railway service (`feed-refresher`, `keeper/feed-refresher.mjs`) signed by the feed-owner wallet, not the keeper wallet. So the testnet price depends on one central price API (Coinbase) and one key, and the feeds go stale (the keeper then skips with `StalePrice`) if that service stops or its wallet runs out of USDC for gas.
 - The v4 proof runs on the mcirBTC markets: a v4 loan whose repayment at the trigger is at least 2.00 needs about 0.0005 cirBTC, and the proof wallets hold about 0.0006 of Circle's cirBTC in total.
 - The Morpho Blue adapter is deployed on Arc Mainnet only (v1, integration testing). The Aave V4 adapter is not deployed on any Arc network. The Stork adapter is built, not deployed (no API key).
 - Refund bug of `executeProtectionWithPrice` (unused `msg.value` not refunded): fixed since v3 (`contracts/test/PriceRefund.t.sol`); the testnet v2 and mainnet v1 code still has it, and the Stork path that triggers it is not deployed.

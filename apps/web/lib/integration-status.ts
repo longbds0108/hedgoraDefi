@@ -5,6 +5,8 @@
  */
 /** How the testnet mock feeds are priced: one sentence, shown wherever a mock price appears. */
 export const FEED_NOTE = 'Testnet feed tracks the live BTC price from Coinbase; proof runs move it on purpose.';
+/** Who updates the testnet feeds, shown next to FEED_NOTE. */
+export const FEED_UPDATER_NOTE = 'A separate service updates the feeds 24/7, signed by the feed-owner wallet, not the keeper wallet.';
 
 export type IntegrationKey = 'hedgoraTestMarkets' | 'morpho' | 'aaveV4' | 'stork' | 'cctp' | 'gatewayStableFx';
 
@@ -23,7 +25,7 @@ export const INTEGRATIONS: Record<IntegrationKey, Integration> = {
     name: 'Hedgora test markets',
     network: 'Arc Testnet',
     short: 'Arc Testnet · live · Hedgora mocks',
-    detail: 'Four lending markets deployed by Hedgora with contract v3 (2026-12-09) and used by contract v4 (2026-12-10): two take Circle testnet cirBTC, two take the mintable mcirBTC fallback. The markets and their price feeds are mocks, because Arc Testnet has no lending protocol and no live keyless BTC feed. The feeds belong to a separate feed-owner wallet, not the keeper, which keeps them on the live BTC price from Coinbase; proof runs move it on purpose.',
+    detail: 'Four lending markets deployed by Hedgora with contract v3 (2026-12-09) and used by contract v4 (2026-12-10): two take Circle testnet cirBTC, two take the mintable mcirBTC fallback. The markets and their price feeds are mocks, because Arc Testnet has no lending protocol and no live keyless BTC feed. The feeds belong to a separate feed-owner wallet, not the keeper; a separate service signed by that wallet keeps them on the live BTC price from Coinbase, 24/7. Proof runs move it on purpose.',
   },
   morpho: {
     name: 'Morpho Blue',

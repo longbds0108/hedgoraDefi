@@ -58,8 +58,9 @@ and withdrew their funds from the v3 vault (`bench/results/2026-12-10/recover-v3
 ## Feed refresher (2026-12-10)
 
 `keeper/feed-refresher.mjs`, signed by the feed owner `0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4`, run on the project
-owner's machine. Full log: `bench/results/2026-12-10/feed-refresher.log` (at 06:59 UTC: 44 updates, all status 1;
-13 sends refused by the public RPC with "eth_sendRawTransaction does not exist", each feed updated on a later pass). Paused from 05:19 to 06:01 UTC
+owner's machine until 07:25:48 UTC, then on Railway (section "Feed refresher moved to Railway" below). Full local log:
+`bench/results/2026-12-10/feed-refresher.log` (56 updates, all status 1; 13 sends refused by the public RPC with
+"eth_sendRawTransaction does not exist", each feed updated on a later pass; paused from 07:18:25 UTC, last update 07:18:08). Paused from 05:19 to 06:01 UTC
 for the proof and the benchmark: no update in that window; the proof scripts posted their own prices.
 
 | Time (UTC) | Feed | From → to | Why | Block | Transaction |
@@ -77,7 +78,47 @@ for the proof and the benchmark: no update in that window; the proof scripts pos
 | 06:02:59 | cirBTC/USD | 48,764.70 → 48,818.52 | move | 76549825 | `0xb5b212ee3c663e4c30944fe8884d04cd400910332a9f4e8843cf99377ac22c1c` |
 | 06:05:36 | cirBTC/USD | 48,818.52 → 48,746.41 | move | 76550138 | `0x013bbf2f3909fb125907b047f7d6512814ed1152d1b3bf1b195109a3dc1d03f7` |
 
-The refresher keeps running after these rows; later updates are appended to the same log.
+Later local updates are in the same log.
+
+## Feed refresher moved to Railway (2026-12-10)
+
+Since 07:25 UTC the feed refresher runs as its own Railway service, `feed-refresher`, in the keeper's project. It uses the same
+image as the keeper, with `HEDGORA_ROLE=feed-refresher`, and signs with the same feed owner
+`0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4`. Setup: [keeper/README.md](../keeper/README.md#feed-refresher-on-railway).
+
+Switch-over, with no window where two copies could send:
+- 07:18:25: local copy paused (pause file); it logged "due but paused; nothing sent" from then on;
+- 07:18:27: Railway deployment `0178351d` started; start line at 07:18:52 (feed owner, both feeds, Coinbase, 0.1 %, 10 min);
+- 07:25:27: first update sent by Railway (nonce 271, block 76559684, tx `0x4244b2f54e91f1c8ab135a1531acfafc30d09935d1fa852e49209d2d7c7d3756`);
+- 07:25:48: local copy stopped; no `feed-refresher.mjs` process left on the machine.
+
+Every `PriceSet` on both feeds from block 76559600 to 76561566, read on chain with `eth_getLogs`:
+
+| Time (UTC) | Feed | Nonce | Price | Block | Transaction |
+|---|---|---:|---:|---:|---|
+| 07:25:27 | cirBTC/USD | 271 | 48,528.83 | 76559684 | `0x4244b2f54e91f1c8ab135a1531acfafc30d09935d1fa852e49209d2d7c7d3756` |
+| 07:25:31 | cirBTC/EUR | 272 | 44,635.67 | 76559692 | `0xf69767aed18529d785eb0adb02eaa35b416345d58bbfc0d57ca59674717e684f` |
+| 07:26:02 | cirBTC/USD | 273 | 48,615.64 | 76559754 | `0xabf82e5d44d0bd521749fda0ca8d3e204edcd0d3e9640bd0b89de0bcca6d93fe` |
+| 07:26:06 | cirBTC/EUR | 274 | 44,714.20 | 76559762 | `0xba5801c3502ec94ecd156454ff342a14b2c3f7eaf6f24b9a61766777546fc744` |
+| 07:27:07 | cirBTC/USD | 275 | 48,552.38 | 76559884 | `0x8ab7bcbc4c4fbd3c1d0670d252157c0332024b12a8740538ab6735117c441c57` |
+| 07:27:11 | cirBTC/EUR | 276 | 44,659.30 | 76559893 | `0x4f37bbe0560fc92a166b916d816b9770e55c52a06f57a84d2865ea8560275e7c` |
+| 07:30:47 | cirBTC/EUR | 277 | 44,613.90 | 76560324 | `0xfa4da56f917c58848c310e18d8d4c31e1621678d9f7a61430fdaa115edbf17f2` |
+| 07:31:21 | cirBTC/USD | 278 | 48,472.36 | 76560393 | `0x3b6a35469ce58c40482e76d200dbd06a3797bc10a79ff2edd2721f09e227a762` |
+| 07:32:56 | cirBTC/EUR | 279 | 44,565.27 | 76560583 | `0xbbffcec15a9b94a78ef3f4ed0093dc5b2ba5e5227391a6915f981f9748e81eaf` |
+| 07:34:28 | cirBTC/EUR | 280 | 44,618.36 | 76560766 | `0xce79c42fece0eef4ba67c785ac2a49fab66155b9d22236b4d4f0401953451a5e` |
+| 07:35:59 | cirBTC/USD | 281 | 48,540.62 | 76560949 | `0x31b5fa0f21f58e1a75d6f440cbb016ca503497934371df9e9470d9584dd11c98` |
+| 07:37:31 | cirBTC/USD | 282 | 48,481.36 | 76561132 | `0x57a4169d1746d7cecd3dbd6e253f3871e8750397a9eeac20dafc3c9f224ba499` |
+| 07:39:36 | cirBTC/EUR | 283 | 44,565.07 | 76561383 | `0xfff1281af9026adbb0afd086c3b77b0abb50b8ec83982e11bcf4220a5bfe5c5e` |
+
+All 13 were sent by the feed owner. Nonces 271–283 are contiguous with no repeats, and the account's next nonce was 284, so
+the feed owner sent nothing else. Each update used 40,453 gas at 25 gwei (0.00101 USDC). The service log for those
+13 transactions shows no failed send; each send also logged "feed owner low on gas", because the balance was under
+1 USDC (0.7250574 USDC at block 76559879, 0.715955475 USDC at block 76561566).
+
+Keeper check, 07:25:48–07:40:48 UTC (15 minutes after the local copy stopped): 450 keeper rounds on Railway
+(deployment `b5e122de`, started through `start.mjs` with the same keeper address and `allowlisted=true`). There was no
+`StalePrice` and no warning or error; every round read `NotActive` for policies #1–#7 and `AboveTrigger` for the live
+policies #8 and #9. `quote()` at block 76561566 gave the same, and the feeds were 222 s (USD) and 97 s (EUR) old.
 
 ## Transfers between project wallets (2026-12-10, v4 work)
 

@@ -103,26 +103,81 @@ No oracle publishes a live, public, keyless BTC/USD or EUR/USD price on Arc Test
 | cirBTC/EUR `0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5` | Coinbase `BTC-USD` ÷ `EUR-USD` spot |
 
 A feed is updated only when the live price moved more than 0.1 % (`FEED_MIN_MOVE_BPS=10`) or the feed is 10 minutes old
-(`FEED_MAX_AGE_SEC=600`); the contract treats a price older than 1 hour as stale. One update never moves the price more
-than 50 %, and a failed price read sends nothing. It checks every 30 s (`FEED_INTERVAL_MS`).
+(`FEED_MAX_AGE_SEC=600`); the contract treats a price older than 1 hour as stale. It checks every 30 s
+(`FEED_INTERVAL_MS`) and logs one `price check` line per pass. Nothing is sent, and a log line says why, when:
+- the price source fails (`price source failed`);
+- a reading is more than 20 % away from the last accepted reading of the past 10 minutes (`price reading looks
+  abnormal`); a lasting new level is accepted once that window has passed;
+- one update would move the feed more than 50 %;
+- the feed owner cannot pay for one transaction (`feed owner cannot pay for one transaction`, an error). Under 1 USDC it
+  still sends and warns `feed owner low on gas`.
+
+Each transaction is signed once with gas = estimate + 20 %; on an RPC error the same signed bytes are sent once more
+(through the second `KEEPER_RPC_URLS` entry when there is one), so a retry never becomes a second update.
 
 ```bash
 node --env-file-if-exists=.env feed-refresher.mjs status   # feeds, live prices, whether it is paused (no key needed)
 node --env-file-if-exists=.env feed-refresher.mjs once     # one pass
 node --env-file-if-exists=.env feed-refresher.mjs          # loop
-node feed-refresher.mjs off    # pause: creates keeper/.feed-refresher-paused; nothing is sent until `on`
+node feed-refresher.mjs off    # pause (local): creates keeper/.feed-refresher-paused; nothing is sent until `on`
 node feed-refresher.mjs on
 ```
 
-Proof and benchmark runs move the price on purpose, so the refresher must be paused (`off`) or stopped before them and
-resumed afterwards. It ran locally on 2026-12-10; its transactions are listed in `docs/TESTNET_EVIDENCE.md`.
+Proof and benchmark runs move the price on purpose, so the refresher must be paused before them and resumed afterwards
+(on Railway: `FEED_REFRESHER_PAUSED=true`, below). It ran on the project owner's machine on 2026-12-10 until 07:25 UTC
+(transactions in `docs/TESTNET_EVIDENCE.md`); since then it runs on Railway. Run only one copy: two copies with the same
+key compete for nonces. A local run after that date starts paused (the pause file was left in place).
 
-**Running it long term.** It is a separate process from the keeper and needs only the feed-owner key and an RPC URL. Run
-it as its own worker next to the keeper (for example a second Railway service with start command
-`node feed-refresher.mjs` and `FEED_OWNER_PRIVATE_KEY` in that service's secret variables), or with any process manager
-(systemd, pm2) on a small machine. Give the feed-owner wallet a little USDC for gas (each update is one `setPrice`,
-about 30,000 gas). Do not give the keeper the feed-owner key: the keeper only executes. No such service is deployed yet;
-the testnet feeds stay at their last price while it is not running, and go stale after an hour without an update.
+### Feed refresher on Railway
+
+Since 2026-12-10 the refresher runs 24/7 as its own Railway service, **`feed-refresher`**, in the same project as the
+keeper service (`hedgoraDefi`). Both services build the same image from this folder:
+
+| | Keeper service (`hedgoraDefi`) | `feed-refresher` service |
+|---|---|---|
+| Source | GitHub `longbds0108/hedgoraDefi`, branch `main`, deploys on every push | the same |
+| Build | root directory `keeper`, `Dockerfile` | root directory `keeper`, Dockerfile `/keeper/Dockerfile` |
+| Start | image `CMD`: `node start.mjs` | the same; `start.mjs` reads `HEDGORA_ROLE` |
+| Signs with | `KEEPER_PRIVATE_KEY` (keeper `0xeB54…0089`) | `FEED_OWNER_PRIVATE_KEY` (feed owner `0x0B95…4c4`) |
+| Restart | on failure, 10 retries | the same |
+
+`start.mjs` runs `keeper.mjs` when `HEDGORA_ROLE` is unset or `keeper`, and `feed-refresher.mjs` when it is
+`feed-refresher`; any other value stops at start. The keeper service sets nothing new.
+
+Variables of the `feed-refresher` service (names only; values live in Railway):
+- `HEDGORA_ROLE=feed-refresher`
+- `FEED_OWNER_PRIVATE_KEY` (secret; the feed-owner key, never the keeper key)
+- `ARC_RPC_URL` (the keeper uses the same default, `https://rpc.testnet.arc.io`); `KEEPER_RPC_URLS` optional
+- `MOCK_PRICE_SOURCE=coinbase` (the only source accepted)
+- optional: `FEED_REFRESHER_PAUSED`, `FEED_MIN_MOVE_BPS`, `FEED_MAX_AGE_SEC`, `FEED_INTERVAL_MS`; no `HEALTH_PORT`
+
+How it was set up, all with the Railway CLI (no dashboard step):
+```bash
+railway add --service feed-refresher                       # empty service, no source yet, so nothing deploys
+grep '^FEED_OWNER_PRIVATE_KEY=' .env | cut -d= -f2- | railway variable set FEED_OWNER_PRIVATE_KEY --stdin --service feed-refresher --skip-deploys
+railway variable set HEDGORA_ROLE=feed-refresher --service feed-refresher --skip-deploys   # and MOCK_PRICE_SOURCE, ARC_RPC_URL
+railway api 'mutation($sid: String!, $eid: String, $input: ServiceInstanceUpdateInput!) { serviceInstanceUpdate(serviceId: $sid, environmentId: $eid, input: $input) }' \
+  --raw-var sid=<service id> --raw-var eid=<environment id> \
+  --var 'input={"rootDirectory":"keeper","dockerfilePath":"/keeper/Dockerfile","restartPolicyType":"ON_FAILURE","restartPolicyMaxRetries":10,"numReplicas":1}'
+railway service source connect --repo longbds0108/hedgoraDefi --branch main --service feed-refresher   # first deploy
+```
+
+**Pause and resume** (before and after a proof or benchmark):
+```bash
+railway variable set FEED_REFRESHER_PAUSED=true --service feed-refresher    # redeploys; logs "due but paused; nothing sent"
+railway variable delete FEED_REFRESHER_PAUSED --service feed-refresher      # or set it to false
+```
+Stopping the service's deployment also works; a later push or redeploy starts it again.
+
+**Logs.** `railway logs --service feed-refresher`: a `feed refresher started` line (feed owner, both feeds, source,
+0.1 %, 10 min), one `price check` line per pass, and `feed updated` with the transaction for each update.
+
+**Gas.** Fund the feed-owner wallet with USDC on Arc Testnet (for example from the Circle faucet). One update used
+40,453 gas at 25 gwei, 0.00101 USDC (2026-12-10). On 2026-12-10 the two feeds needed 37 updates an hour over 1.3 hours on
+the local copy, and 55 an hour in the first 14 minutes on Railway (0.9 to 1.3 USDC a day); with a quiet price the
+10-minute refresh alone is 12 an hour (about 0.3 USDC a day).
+Below about 0.0012 USDC (one transaction with its gas limit) nothing can be sent: the feeds go stale after an hour and
+the keeper then skips every policy (`StalePrice`). Never give the keeper the feed-owner key, or the reverse.
 
 ### Mock price feeds (testnet), keeper-side option
 
