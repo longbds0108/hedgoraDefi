@@ -1479,10 +1479,10 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .stage-tree > .is-next { grid-column: 1 / span 2; grid-row: 3; }
 .stage-tree > .is-planned { grid-column: 3 / span 2; grid-row: 3; }
 .stage-link { grid-column: 1 / -1; grid-row: 2; align-self: stretch; position: relative; pointer-events: none; }
-.stage-link span { position: absolute; border: 0 dotted rgba(255, 255, 255, 0.26); }
-.stage-link .is-stem { left: calc(50% - 1px); top: 0; height: 50%; border-left-width: 2px; }
-.stage-link .is-arm { top: calc(50% - 1px); bottom: 0; left: calc((100% - var(--gx)) / 4 - 1px); right: calc((100% - var(--gx)) / 4 - 1px);
-  border-width: 2px 2px 0; border-radius: 10px 10px 0 0; }
+.stage-link svg { position: absolute; inset: 0; display: block; overflow: visible; }
+.stage-link path { fill: none; stroke: rgba(255, 255, 255, 0.3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 0.01 6; animation: stage-flow 0.9s linear infinite; }
+@keyframes stage-flow { to { stroke-dashoffset: -6.01; } }
 
 /* Card */
 .stage-card { --ink: #fff; --ink-soft: rgba(255, 255, 255, 0.74); --line: rgba(255, 255, 255, 0.2); --grid: rgba(255, 255, 255, 0.22);
@@ -1566,4 +1566,5 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .stage-card *, .stage-card *::before, .stage-card *::after { animation: none !important; transition: none !important; }
   .stage-card { transition: none; }
+  .stage-link path { animation: none; }
 }

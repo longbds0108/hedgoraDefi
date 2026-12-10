@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NETWORKS, NETWORK_IDS } from '@/lib/chain';
 import { fmtBlock, useNetworkStatus } from '@/lib/network';
 import { compute, fmtAmt, fmtHf, hfAtPrice, toNum, w } from '@/lib/risk';
@@ -209,6 +209,41 @@ function StageCard({ state, title, items }: { state: Stage; title: string; items
   );
 }
 
+/** Dotted connector in the row between the cards. Drawn as SVG at the row's measured size so the dots can move:
+ *  both branches start at the top centre, so the dots run down from built and split toward next and planned.
+ *  The ends sit at (width - column gap) / 4 from each side, the centres of the two lower cards. */
+function StageLink() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<{ w: number; h: number; gx: number } | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => {
+      const r = el.getBoundingClientRect();
+      const gx = parseFloat(getComputedStyle(el).getPropertyValue('--gx')) || 24;
+      setBox({ w: Math.round(r.width), h: Math.round(r.height), gx });
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  let paths: string[] = [];
+  if (box && box.w > 0 && box.h > 0) {
+    const { w, h, gx } = box;
+    const c = w / 2, l = (w - gx) / 4, r = w - l, mid = Math.round(h / 2), k = 10;
+    paths = [
+      `M${c} 0V${mid}H${l + k}Q${l} ${mid} ${l} ${mid + k}V${h}`,
+      `M${c} 0V${mid}H${r - k}Q${r} ${mid} ${r} ${mid + k}V${h}`,
+    ];
+  }
+  return (
+    <div ref={ref} className="stage-link" aria-hidden>
+      {paths.length > 0 && <svg width={box!.w} height={box!.h}>{paths.map((d) => <path key={d} d={d} />)}</svg>}
+    </div>
+  );
+}
+
 /** Built on top in the middle, next and planned below. A four-column grid: each card spans two columns and the
  *  dotted connector sits in the row between, so its ends stay on the card centres at any width. */
 export function BuildStatus() {
@@ -216,7 +251,7 @@ export function BuildStatus() {
   return (
     <div className="stage-tree">
       <StageCard {...built} />
-      <div className="stage-link" aria-hidden><span className="is-stem" /><span className="is-arm" /></div>
+      <StageLink />
       <StageCard {...next} />
       <StageCard {...planned} />
     </div>
