@@ -1493,10 +1493,30 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .stage-cross::before { left: 5px; top: 0; width: 1px; height: 11px; }
 .stage-cross::after { top: 5px; left: 0; width: 11px; height: 1px; }
 .stage-cross.is-l { left: 26px; } .stage-cross.is-r { right: 26px; }
-.stage-glyph { justify-self: center; width: 152px; height: 152px; margin: 18px 0 26px; overflow: visible; }
-.stage-grid path { stroke: var(--line); stroke-width: 0.6; fill: none; }
-.stage-ink { fill: none; stroke: var(--ink); stroke-width: 1.6; }
-.stage-fill { fill: var(--ink); }
+.stage-glyph { justify-self: center; width: 160px; height: 160px; margin: 14px 0 22px; overflow: visible; }
+.stage-grid path { stroke: var(--grid); stroke-width: 1; fill: none; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
+.stage-card.is-built { --grid: rgba(29, 95, 140, 0.16); }
+.stage-card.is-next { --grid: rgba(220, 235, 255, 0.34); }
+.stage-card.is-planned { --grid: rgba(150, 185, 255, 0.3); }
+.stage-ink { fill: none; stroke: var(--ink); }
+.stage-ink > *, .stage-ink circle { stroke-width: 1.3; transform-box: fill-box; transform-origin: center; }
+.stage-fill { fill: var(--ink); stroke: none; }
+/* Built: the ring breathes and the dot pulses inside the square. */
+.stage-glyph .g-ring { animation: g-breathe 4.8s ease-in-out infinite; }
+.stage-glyph .g-dot { animation: g-pulse 4.8s ease-in-out infinite; }
+@keyframes g-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
+@keyframes g-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.55); } }
+/* Next: two rings drift apart and back; the upper one hides the part of the lower one behind it (mask). */
+.stage-glyph .g-up { animation: g-up 5.2s ease-in-out infinite; }
+.stage-glyph .g-down { animation: g-down 5.2s ease-in-out infinite; }
+@keyframes g-up { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes g-down { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(5px); } }
+/* Planned: the dashed ring turns slowly, and now and then flips edge-on like a coin, its rim showing for a moment. */
+.stage-glyph .g-coin { stroke-dasharray: 5.5 5.5; animation: g-dash 9s linear infinite, g-flip 6s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.stage-glyph .g-rim { opacity: 0; animation: g-rim 6s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+@keyframes g-dash { to { stroke-dashoffset: -176; } }
+@keyframes g-flip { 0%, 62%, 100% { transform: scaleX(1); } 78% { transform: scaleX(0.82); } }
+@keyframes g-rim { 0%, 62%, 100% { opacity: 0; transform: translateX(0) scaleX(1); } 78% { opacity: 0.7; transform: translateX(3px) scaleX(0.9); } }
 .stage-body { position: relative; z-index: 1; }
 .stage-head { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; width: 100%; height: 66px; padding: 0;
   border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); cursor: pointer; text-align: left;
@@ -1523,7 +1543,7 @@ input[type='range']:focus-visible { outline-offset: 2px; }
    the glyph fades, the row slides to the top and the list fades in under it. */
 @media (hover: hover) and (min-width: 761px) {
   .stage-card { --stage-h: 360px; --pad: 22px; display: block; height: var(--stage-h); padding: 0; }
-  .stage-glyph { position: absolute; top: 54px; left: 50%; margin: 0 0 0 -76px; transition: opacity 400ms var(--ease), transform var(--slide); }
+  .stage-glyph { position: absolute; top: 50px; left: 50%; margin: 0 0 0 -80px; transition: opacity 400ms var(--ease), transform var(--slide); }
   .stage-body { position: absolute; top: var(--pad); left: 32px; right: 32px; bottom: 0;
     transform: translateY(calc(var(--stage-h) - var(--pad) - 66px)); transition: transform var(--slide); }
   .stage-list { display: grid; opacity: 0; transition: opacity 300ms var(--ease); }
@@ -1541,9 +1561,9 @@ input[type='range']:focus-visible { outline-offset: 2px; }
   .stage-link .is-split { display: none; }
   .stage-link .is-stem { display: inline; }
   .stage-card { padding: 22px 22px 4px; }
-  .stage-glyph { width: 120px; height: 120px; margin: 12px 0 18px; }
+  .stage-glyph { width: 128px; height: 128px; margin: 10px 0 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .stage-link path { animation: none; }
+  .stage-link path, .stage-glyph * { animation: none !important; }
   .stage-card *, .stage-card *::before { transition: none !important; }
 }

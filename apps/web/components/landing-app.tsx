@@ -174,15 +174,30 @@ const STAGES: { state: Stage; title: string; items: string[] }[] = [
   { state: 'planned', title: 'Planned', items: ['Circle Borrow market', 'Permit2 approvals', 'Gateway deposits'] },
 ];
 
-/** A small drawing on an 8 × 8 grid: a filled ring for built, a ring half drawn for next, a dashed ring for planned. */
+/** A fine 9 × 9 grid with a thin line drawing that moves on a slow loop: a ring and dot breathing in a square for built,
+ *  two rings passing in front of each other for next, a dashed ring turning like a coin for planned. */
 function StageGlyph({ state }: { state: Stage }) {
-  const lines = Array.from({ length: 9 }, (_, i) => i * 16);
+  const lines = Array.from({ length: 10 }, (_, i) => i * 16);
+  const mask = `stage-mask-${state}`;
   return (
-    <svg className="stage-glyph" viewBox="0 0 128 128" aria-hidden>
-      <g className="stage-grid">{lines.map((x) => <path key={`v${x}`} d={`M${x} 0V128`} />)}{lines.map((y) => <path key={`h${y}`} d={`M0 ${y}H128`} />)}</g>
-      {state === 'built' && <><rect x="38" y="38" width="52" height="52" className="stage-ink" /><circle cx="64" cy="64" r="15" className="stage-ink" /><circle cx="64" cy="64" r="5" className="stage-fill" /></>}
-      {state === 'next' && <><circle cx="64" cy="58" r="18" className="stage-ink" /><circle cx="64" cy="72" r="18" className="stage-ink" /></>}
-      {state === 'planned' && <circle cx="64" cy="64" r="24" className="stage-ink" strokeDasharray="4 5" />}
+    <svg className={`stage-glyph is-${state}`} viewBox="-0.5 -0.5 145 145" aria-hidden>
+      <g className="stage-grid">{lines.map((x) => <path key={`v${x}`} d={`M${x} 0V144`} />)}{lines.map((y) => <path key={`h${y}`} d={`M0 ${y}H144`} />)}</g>
+      {state === 'built' && <g className="stage-ink">
+        <rect x="44" y="44" width="56" height="56" />
+        <circle className="g-ring" cx="72" cy="72" r="16" />
+        <circle className="g-dot stage-fill" cx="72" cy="72" r="5" />
+      </g>}
+      {state === 'next' && <g className="stage-ink">
+        <defs><mask id={mask} maskUnits="userSpaceOnUse" x="0" y="0" width="144" height="144">
+          <rect width="144" height="144" fill="#fff" /><circle className="g-up" cx="72" cy="63" r="21" fill="#000" />
+        </mask></defs>
+        <circle className="g-down" cx="72" cy="81" r="20" mask={`url(#${mask})`} />
+        <circle className="g-up" cx="72" cy="63" r="20" />
+      </g>}
+      {state === 'planned' && <g className="stage-ink">
+        <circle className="g-rim" cx="72" cy="72" r="28" />
+        <circle className="g-coin" cx="72" cy="72" r="28" />
+      </g>}
     </svg>
   );
 }
