@@ -13,3 +13,6 @@ next-env.d.ts
 !.env.example
 # bench policy list: addresses and ids for the local run, no keys
 bench/cases.json
+
+# keeper/feed-refresher.mjs off switch (local state)
+keeper/.feed-refresher-paused

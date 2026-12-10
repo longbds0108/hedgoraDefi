@@ -19,12 +19,13 @@
  */
 import { createServer } from 'node:http';
 import {
-  createPublicClient, createWalletClient, decodeErrorResult, defineChain, encodeFunctionData, formatUnits, http, webSocket,
+  createPublicClient, createWalletClient, decodeErrorResult, defineChain, encodeFunctionData, fallback, formatUnits, http, webSocket,
   keccak256, parseAbi, parseEventLogs, toFunctionSelector,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { fetchStorkUpdate, STORK_REST } from './stork.mjs';
 import { assertNoJump, fetchPrice, parsePairs } from './price-source.mjs';
+import { parseRpcUrls, rpcHosts } from './rpc-urls.mjs';
 
 const args = new Set(process.argv.slice(2));
 const ONCE = args.has('--once');
@@ -32,7 +33,13 @@ const DRY = args.has('--dry-run');
 
 const env = (k, d) => (process.env[k] ?? '').trim() || d;
 const RPC = env('ARC_RPC_URL', 'https://rpc.testnet.arc.io');
-const MANAGER = env('PROTECTION_MANAGER', '0xd21bc27Fce74BEc374F9454e4e79af1D522b2642');
+// Optional: several HTTP RPC URLs, comma-separated, tried in order. Reads go through viem's fallback transport; a
+// signed transaction that fails on a network error is re-sent, same bytes, through the next URL. Unset: ARC_RPC_URL
+// alone, exactly as before.
+const { urls: URLS, fallback: RPC_FALLBACK } = parseRpcUrls(env('KEEPER_RPC_URLS', ''), RPC);
+/** Read transport: one URL as before, or a fallback over KEEPER_RPC_URLS (next URL on any error, no ranking). */
+const readTransport = (opts) => (RPC_FALLBACK ? fallback(URLS.map((u) => http(u, { ...opts, retryCount: 1 })), { rank: false }) : http(URLS[0], opts));
+const MANAGER = env('PROTECTION_MANAGER', '0x477f454357B245A74FBae66b62D9d4CC671F65b2');
 const INTERVAL_MS = Number(env('INTERVAL_MS', '1000')); // fallback polling only; normal mode follows new blocks
 // Minimum time between two rounds. Arc's public RPC refuses bursts of reads; 2 s keeps a round at about 10 reads.
 const ROUND_MIN_INTERVAL_MS = Number(env('ROUND_MIN_INTERVAL_MS', '2000'));
@@ -62,7 +69,7 @@ const STORK_FEE_WEI = BigInt(env('STORK_FEE_WEI', '1')); // Stork singleUpdateFe
 const STORK_ADAPTERS = new Map(env('STORK_ADAPTERS', '').split(',').map((s) => s.trim()).filter(Boolean)
   .map((s) => { const [a, asset] = s.split(':'); return [a.toLowerCase(), asset]; }));
 
-const SKIP = ['None', 'NotActive', 'Expired', 'Cooldown', 'AdapterDisabled', 'OwnerChanged', 'WrongToken', 'NoDebt', 'StalePrice', 'AboveTrigger', 'NothingToRepay'];
+const SKIP = ['None', 'NotActive', 'Expired', 'Cooldown', 'AdapterDisabled', 'OwnerChanged', 'WrongToken', 'NoDebt', 'StalePrice', 'AboveTrigger', 'NothingToRepay', 'RepayTooSmall'];
 const pmAbi = parseAbi([
   'function nextPolicyId() view returns (uint256)',
   'function isKeeper(address) view returns (bool)',
@@ -100,7 +107,7 @@ const log = (level, msg, extra = {}) => console.log(JSON.stringify({ t: new Date
 const DEPRECATED_V1_MANAGER = '0x9e9e5594e93eb5df6b1055ad0dca43180bd1dce8';
 if (!/^0x[0-9a-fA-F]{40}$/.test(MANAGER)) { log('error', 'PROTECTION_MANAGER is not an address', { manager: MANAGER }); process.exit(2); }
 if (MANAGER.toLowerCase() === DEPRECATED_V1_MANAGER) {
-  log('error', 'Refusing to run: PROTECTION_MANAGER is the deprecated v1 manager (exposed admin key). Use ProtectionManager v3 0xd21bc27Fce74BEc374F9454e4e79af1D522b2642.', { manager: MANAGER });
+  log('error', 'Refusing to run: PROTECTION_MANAGER is the deprecated v1 manager (exposed admin key). Use ProtectionManager v4 0x477f454357B245A74FBae66b62D9d4CC671F65b2.', { manager: MANAGER });
   process.exit(2);
 }
 const hf = (x) => (x === undefined || x === null ? null : x > 10n ** 30n ? 'inf' : Number(formatUnits(x, 18)).toFixed(4));
@@ -132,7 +139,7 @@ function revertOf(e) {
 const PM_ERROR_SELECTORS = Object.fromEntries(pmAbi.filter((x) => x.type === 'error')
   .map((x) => [toFunctionSelector(`${x.name}(${x.inputs.map((i) => i.type).join(',')})`), x.name]));
 
-let pub = createPublicClient({ transport: http(RPC, { timeout: 15_000, retryCount: 3 }) });
+let pub = createPublicClient({ transport: readTransport({ timeout: 15_000, retryCount: 3 }) });
 let chainId;
 for (let i = 0; ; i++) {
   try { chainId = await pub.getChainId(); break; }
@@ -145,10 +152,10 @@ for (let i = 0; ; i++) {
 }
 const chain = defineChain({
   id: chainId, name: `Arc ${chainId}`, nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 },
-  rpcUrls: { default: { http: [RPC], webSocket: [WS_RPC] } },
+  rpcUrls: { default: { http: URLS, webSocket: [WS_RPC] } },
   contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
 });
-pub = createPublicClient({ chain, transport: http(RPC, { timeout: 15_000, retryCount: 3 }) });
+pub = createPublicClient({ chain, transport: readTransport({ timeout: 15_000, retryCount: 3 }) });
 
 if (chainId !== TESTNET_ID && env('ALLOW_NON_TESTNET', '') !== 'yes') {
   log('error', 'Refusing to run: Hedgora is only deployed (unaudited) on Arc Testnet. Set ALLOW_NON_TESTNET=yes only for an audited deployment.', { chainId });
@@ -157,6 +164,7 @@ if (chainId !== TESTNET_ID && env('ALLOW_NON_TESTNET', '') !== 'yes') {
 
 let account = null;
 let wallet = null;
+let rawSenders = [];
 let keeperAddress = null;
 let allowlisted = false;
 if (!DRY) {
@@ -166,7 +174,9 @@ if (!DRY) {
   keeperAddress = account.address;
   // retryCount 0 on writes. A transaction is signed once and the same signed bytes are re-sent on a
   // transient RPC error, so a retry can never become a second transaction.
-  wallet = createWalletClient({ account, chain, transport: http(RPC, { timeout: 20_000, retryCount: 0 }) });
+  wallet = createWalletClient({ account, chain, transport: readTransport({ timeout: 20_000, retryCount: 0 }) });
+  // one raw sender per URL: eth_sendRawTransaction is never retried by a transport, only here, with the same bytes
+  rawSenders = URLS.map((u) => createWalletClient({ account, chain, transport: http(u, { timeout: 20_000, retryCount: 0 }) }));
   allowlisted = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'isKeeper', args: [account.address] });
   if (!allowlisted) log('warn', 'This address is not an allowlisted keeper: it executes open policies only and skips keeperOnly ones.', { keeper: account.address });
 } else if (/^0x[0-9a-fA-F]{40}$/.test(env('KEEPER_ADDRESS', ''))) {
@@ -180,7 +190,7 @@ const execArgs = (id, version, priceUpdate) => (VERSIONED
   ? (priceUpdate ? [id, version, priceUpdate] : [id, version])
   : (priceUpdate ? [id, priceUpdate] : [id]));
 log('info', 'keeper started', {
-  chainId, rpc: RPC, manager: MANAGER, executeInterface: VERSIONED ? 'v3: executeProtection(id, expectedVersion)' : 'v2: executeProtection(id)', keeper: keeperAddress, allowlisted, mode: DRY ? 'dry-run' : ONCE ? 'once' : 'loop',
+  chainId, rpc: env('KEEPER_RPC_URLS', '') ? undefined : RPC, rpcUrls: env('KEEPER_RPC_URLS', '') ? rpcHosts(URLS) : undefined, manager: MANAGER, executeInterface: VERSIONED ? 'v3+: executeProtection(id, expectedVersion)' : 'v2: executeProtection(id)', keeper: keeperAddress, allowlisted, mode: DRY ? 'dry-run' : ONCE ? 'once' : 'loop',
   interval: INTERVAL_MS, roundMinInterval: ROUND_MIN_INTERVAL_MS, maxTxPerRound: MAX_TX_PER_ROUND, minGasUsdc: MIN_GAS_USDC,
   priceSource: MOCK_FEEDS.length ? 'mock feeds refreshed by this keeper (testnet)' : 'external (read only)', mockFeeds: MOCK_FEEDS,
   stork: STORK_ADAPTERS.size ? { adapters: [...STORK_ADAPTERS].map(([a, s]) => `${a}:${s}`), apiKey: STORK_API_KEY ? 'set' : 'missing' } : 'off',
@@ -252,9 +262,10 @@ async function send(req, id, fromBlock) {
     const raw = await wallet.signTransaction(prepared);
     const hash = keccak256(raw);
     let conflict = false;
+    let urlIdx = 0;
     for (let i = 0; ; i++) {
-      // The wallet transport has retryCount 0: every re-send is decided (and logged) here.
-      try { await wallet.request({ method: 'eth_sendRawTransaction', params: [raw] }); return { hash, nonce: prepared.nonce }; }
+      // The raw senders have retryCount 0: every re-send is decided (and logged) here.
+      try { await rawSenders[urlIdx].request({ method: 'eth_sendRawTransaction', params: [raw] }); return { hash, nonce: prepared.nonce, ...(urlIdx ? { rpcIndex: urlIdx } : {}) }; }
       catch (e) {
         const parts = [];
         for (let c = e; c; c = c.cause) parts.push(errText(c), c.details ?? '', c.status ?? '');
@@ -268,7 +279,15 @@ async function send(req, id, fromBlock) {
           break;
         }
         // The public Arc RPC sometimes answers "method not supported"; timeouts and 5xx are transient too.
-        if (i < 5 && /not supported|timeout|timed out|fetch failed|ECONNRESET|ECONNREFUSED|socket|50[234]|rate limit|429/i.test(m)) {
+        if (i < 5 + URLS.length && /not supported|does not exist|timeout|timed out|fetch failed|ECONNRESET|ECONNREFUSED|socket|50[234]|rate limit|429/i.test(m)) {
+          if (urlIdx + 1 < URLS.length) {
+            // KEEPER_RPC_URLS: the same signed bytes through the next URL, at once (a node that already has them answers
+            // "already known", which counts as sent)
+            urlIdx++;
+            log('warn', 'send retry through the next RPC URL with the same signed transaction', { hash, attempt: i + 1, rpcIndex: urlIdx, error: errText(e) });
+            continue;
+          }
+          urlIdx = 0;
           log('warn', 'send retry with the same signed transaction', { hash, attempt: i + 1, error: errText(e) });
           await sleep(1500 * (i + 1));
           continue;

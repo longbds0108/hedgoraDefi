@@ -4,7 +4,7 @@ A small Node service that watches every Hedgora policy and calls `executeProtect
 
 The keeper only picks the moment. The contract re-checks everything on each call: policy status, expiry, cooldown, oracle freshness, the trigger, and the allocation, per-execution and daily limits. The contract also fixes the amount and pays only the position's own debt.
 
-Execution is permissionless (ProtectionManager v2): anyone may run this keeper, so a policy keeps working if the Hedgora keeper is down. A policy that opted into `keeperOnly` is skipped unless the admin allowlisted this address with `setKeeper`. A policy may pay the caller a small tip (at most 0.5 % of the repayment, capped by the policy's `tipMax`), taken from its own allocation and counted in every limit, and paid only after the repayment is verified. The keeper logs it as `tipEarned`.
+Execution is permissionless: anyone may run this keeper, so a policy keeps working if the Hedgora keeper is down. A policy that opted into `keeperOnly` is skipped unless the admin allowlisted this address with `setKeeper`. A policy may pay the caller a small tip (at most 0.5 % of the repayment, capped by the policy's `tipMax`), taken from its own allocation and counted in every limit, and paid only after the repayment is verified. The keeper logs it as `tipEarned`.
 
 > Arc Testnet only. The contracts are unaudited. The keeper refuses any other chain unless `ALLOW_NON_TESTNET=yes` is set, and that should only happen for an audited deployment.
 
@@ -34,12 +34,12 @@ The keeper is a background worker: it needs no domain and no open port, only the
    | Name | Value | Secret |
    |---|---|---|
    | `KEEPER_PRIVATE_KEY` | the keeper wallet's key | yes |
-   | `PROTECTION_MANAGER` | `0xd21bc27Fce74BEc374F9454e4e79af1D522b2642` (ProtectionManager v3) | no |
-   | `REFRESH_MOCK_FEEDS` | empty on v3: the mock feeds belong to a separate feed-owner wallet, not the keeper | no |
+   | `PROTECTION_MANAGER` | `0x477f454357B245A74FBae66b62D9d4CC671F65b2` (ProtectionManager v4) | no |
+   | `REFRESH_MOCK_FEEDS` | empty: the mock feeds belong to a separate feed-owner wallet, not the keeper | no |
    | `ALERT_WEBHOOK_URL` | the alert receiver's URL (it carries a token) | yes |
    | `ALERT_MIN_INTERVAL_MS` | optional, default `60000` | no |
 
-   Set `PROTECTION_MANAGER` to v3. The keeper refuses to start with the deprecated v1 address (`0x9E9E…dCe8`), and logs `keeper started` with `chainId` and `manager` on every start. Do not set `HEALTH_PORT` on Railway: the service has no inbound port.
+   Set `PROTECTION_MANAGER` to v4. The keeper refuses to start with the deprecated v1 address (`0x9E9E…dCe8`), and logs `keeper started` with `chainId` and `manager` on every start. Do not set `HEALTH_PORT` on Railway: the service has no inbound port.
 4. Deploy. The JSON log lines appear under Deployments → Logs.
 
 Deploy from the CLI (from `keeper/`, a linked Railway project): `railway up --detach`.
@@ -67,7 +67,8 @@ After it starts, check for the `keeper started` line (chainId 5042002 and the v2
 |---|---|---|
 | `KEEPER_PRIVATE_KEY` | none | Key of the wallet that sends executions (any address; allowlisted only matters for keeperOnly policies). Not needed for `--dry-run`. |
 | `ARC_RPC_URL` | `https://rpc.testnet.arc.io` | RPC endpoint |
-| `PROTECTION_MANAGER` | testnet deployment | Manager address |
+| `KEEPER_RPC_URLS` | empty | Optional comma-separated HTTP RPC URLs, tried in order (replaces `ARC_RPC_URL` for HTTP when set). Reads use viem's fallback transport: on an error the next URL answers. A signed transaction that fails on a network error is re-sent, with the same bytes, through the next URL, so a failover can never become a second transaction. Logs show only the hosts. Empty: one URL, exactly as before. Not set on the Railway keeper |
+| `PROTECTION_MANAGER` | testnet deployment (v4 `0x477f454357B245A74FBae66b62D9d4CC671F65b2`) | Manager address |
 | `ARC_WS_URL` | derived from `ARC_RPC_URL` | WebSocket endpoint for new-block subscriptions |
 | `INTERVAL_MS` | `1000` | Polling fallback interval; normal mode subscribes to blocks |
 | `ROUND_MIN_INTERVAL_MS` | `2000` | Minimum time between rounds. Blocks that arrive during the wait are skipped; the next round reads the newest block. Arc's public RPC refuses bursts of reads (about 10 to 20 `eth_call` a second) |
@@ -90,7 +91,40 @@ After it starts, check for the `keeper started` line (chainId 5042002 and the v2
 
 No Stork-priced market is deployed on Arc Testnet yet (no API key; see `docs/SOURCES.md`), so the Stork variables stay empty for now.
 
-### Mock price feeds (testnet)
+### Feed refresher: live BTC price on the testnet feeds
+
+No oracle publishes a live, public, keyless BTC/USD or EUR/USD price on Arc Testnet (checked 2026-12-10, `docs/SOURCES.md`).
+`feed-refresher.mjs` keeps Hedgora's two mock feeds on the live price instead. It signs with the **feed owner**
+(`FEED_OWNER_PRIVATE_KEY`), never with the keeper key:
+
+| Feed | Source (public, no key) |
+|---|---|
+| cirBTC/USD `0x5B234eFa8e6A9A2De78C123B4db39c147711263C` | Coinbase `BTC-USD` spot |
+| cirBTC/EUR `0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5` | Coinbase `BTC-USD` ÷ `EUR-USD` spot |
+
+A feed is updated only when the live price moved more than 0.1 % (`FEED_MIN_MOVE_BPS=10`) or the feed is 10 minutes old
+(`FEED_MAX_AGE_SEC=600`); the contract treats a price older than 1 hour as stale. One update never moves the price more
+than 50 %, and a failed price read sends nothing. It checks every 30 s (`FEED_INTERVAL_MS`).
+
+```bash
+node --env-file-if-exists=.env feed-refresher.mjs status   # feeds, live prices, whether it is paused (no key needed)
+node --env-file-if-exists=.env feed-refresher.mjs once     # one pass
+node --env-file-if-exists=.env feed-refresher.mjs          # loop
+node feed-refresher.mjs off    # pause: creates keeper/.feed-refresher-paused; nothing is sent until `on`
+node feed-refresher.mjs on
+```
+
+Proof and benchmark runs move the price on purpose, so the refresher must be paused (`off`) or stopped before them and
+resumed afterwards. It ran locally on 2026-12-10; its transactions are listed in `docs/TESTNET_EVIDENCE.md`.
+
+**Running it long term.** It is a separate process from the keeper and needs only the feed-owner key and an RPC URL. Run
+it as its own worker next to the keeper (for example a second Railway service with start command
+`node feed-refresher.mjs` and `FEED_OWNER_PRIVATE_KEY` in that service's secret variables), or with any process manager
+(systemd, pm2) on a small machine. Give the feed-owner wallet a little USDC for gas (each update is one `setPrice`,
+about 30,000 gas). Do not give the keeper the feed-owner key: the keeper only executes. No such service is deployed yet;
+the testnet feeds stay at their last price while it is not running, and go stale after an hour without an update.
+
+### Mock price feeds (testnet), keeper-side option
 
 The testnet market uses mock price feeds that go stale after `maxOracleAge` (1 hour). While a price is stale the contract skips the policy (`StalePrice`). With `REFRESH_MOCK_FEEDS` set, the keeper refreshes each feed once half of that age has passed. By default it re-posts the **unchanged** price, so the mock stays at its last value (80,000 USD for cirBTC/USD on the current deployment, verified on chain). With `MOCK_PRICE_SOURCE=coinbase` and `MOCK_PRICE_PAIRS` (for example `0xE7…=BTC-USD,0x7a4b…=BTC-EUR`), the refresh publishes the public price named for that feed instead: Coinbase spot or the Hyperliquid BTC mid (USD only, Hyperliquid has no EUR quote). Neither needs an API key. `HYPERLIQUID_API_URL` (default `https://api.hyperliquid.xyz`) sets the Hyperliquid endpoint. A refresh that moves the price by more than 50 % is refused, and a failed price read publishes nothing, so the feed then goes stale. This only works when the keeper wallet owns the feeds. Leave the variable empty with real oracles.
 
@@ -113,7 +147,8 @@ One JSON object per line. Messages are stable so a log drain can alert on them:
 ## Safety of retries
 
 Each transaction is simulated, signed once, and the same signed bytes are re-sent on a transient RPC error (`method not
-supported`, timeout, 5xx). A retry can therefore never become a second transaction. Each round starts again from chain state,
+supported`, timeout, 5xx). A retry can therefore never become a second transaction. With `KEEPER_RPC_URLS`, the first
+re-send goes through the next URL at once; after the last URL it starts again from the first, with a pause. Each round starts again from chain state,
 so a restart needs no local state. The gas limit is the estimate + 20 %: a bare estimate can fall a few hundred gas short of
 what an execution needs (an execution on anvil reverted at exactly its 306,006 limit).
 
@@ -146,7 +181,7 @@ Tested in `test/e2e.mjs` scenario 18.
 `npm test` starts a local anvil chain (Foundry), deploys the contracts from `../contracts/out` (`forge build` first) and
 runs the keeper as a child process: dry-run, `--once`, cooldown, two keepers in one block, daily limit, an RPC outage with
 recovery, a restart, a non-allowlisted key skipping a keeperOnly policy, a lost send response, and a non-allowlisted
-executor earning the capped tip on an open policy, a Stork price update fetched from a local stand-in for the Stork REST API and verified on chain, alert webhook delivery (low gas, round failure, URL never logged), and a refused WebSocket falling back to polling, a refusal to start with the deprecated v1 manager, rounds throttled to one per `ROUND_MIN_INTERVAL_MS` with block numbers that only increase, an owner edit pending during execution (`VersionChanged`), and several instances sharing one key (nonce conflicts, no re-send after another execution, two processes repaying once). The e2e script prints one `PASS` line per check; the unit tests cover the price sources.
+executor earning the capped tip on an open policy, a Stork price update fetched from a local stand-in for the Stork REST API and verified on chain, alert webhook delivery (low gas, round failure, URL never logged), and a refused WebSocket falling back to polling, a refusal to start with the deprecated v1 manager, rounds throttled to one per `ROUND_MIN_INTERVAL_MS` with block numbers that only increase, an owner edit pending during execution (`VersionChanged`), and several instances sharing one key (nonce conflicts, no re-send after another execution, two processes repaying once), and `KEEPER_RPC_URLS` with one dead and one live URL (reads fall back, the same signed transaction goes through the live URL). The e2e script prints one `PASS` line per check (29); the unit tests (18) cover the price sources, the feed refresher's thresholds and EUR price, and the RPC URL list.
 
 ## Price-drop benchmark
 

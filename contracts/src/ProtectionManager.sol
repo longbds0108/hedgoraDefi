@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {IERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Permit.sol";
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ILendingAdapter} from "./interfaces/ILendingAdapter.sol";
 import {IPriceUpdatable} from "./interfaces/IPriceUpdatable.sol";
@@ -34,9 +35,10 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///           pausePolicy / revokePolicy at once if they disagree. The adapters passed to the constructor are
 ///           enabled at deployment, before any policy can exist.
 ///           pause() blocks only what adds exposure (createPolicy*, topUpPolicy*, resumePolicy,
-///           increaseAllocation). Each pause lasts at most PAUSE_DURATION (7 days); the admin can pause again,
-///           at once after unpause() or when the previous pause ends, so pauses can follow one another.
-///           It never blocks executeProtection, revokePolicy, decreaseAllocation or a withdrawal from the vault.
+///           increaseAllocation). Each pause lasts at most PAUSE_DURATION (7 days). After a pause ends (it
+///           expires or the admin calls unpause()), the next pause is possible only PAUSE_COOLDOWN (7 days) later,
+///           so new exposure is blocked at most half of the time. It never blocks executeProtection, revokePolicy,
+///           decreaseAllocation or a withdrawal from the vault.
 ///
 /// Repayment amount (all in the debt token, WAD maths for ratios):
 ///   hf      = collateralValue * lt / debt
@@ -46,8 +48,10 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///   tip     = min(max(amount * tipBps / 10_000, MIN_TIP), tipMax, amount)   (0 when tipBps == 0)
 ///   if amount + tip > budget: amount = budget - tip(budget), tip = tip(amount)   (tip never breaks a cap)
 ///   The tip grows with the amount, so tip(amount) <= tip(budget) and amount + tip <= budget always holds.
-///   From 2 units of 6-dp stablecoin up, MIN_TIP is below 0.5 % and the tip is at most MAX_TIP_BPS of the repayment;
-///   below that the floor applies, never above the repayment itself.
+///   A repayment below minRepay(token) (2 whole units of the debt token) is refused (Skip.RepayTooSmall) unless it
+///   pays off the whole remaining debt, and maxPerExecution must be at least minRepay(token). From 2 units of a
+///   6-dp stablecoin up, MIN_TIP is at most 0.5 % of the repayment, so the tip is at most MAX_TIP_BPS of any
+///   repayment except a final payoff smaller than 2 units.
 contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     uint256 internal constant WAD = 1e18;
     uint256 public constant MAX_TARGET = 10e18;
@@ -64,6 +68,11 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     uint256 public constant ADMIN_GRACE = 14 days;
     /// @notice Each admin pause ends by itself after this long. The admin can pause again afterwards.
     uint256 public constant PAUSE_DURATION = 7 days;
+    /// @notice Smallest gap between the end of a pause (expiry or unpause) and the next pause.
+    uint256 public constant PAUSE_COOLDOWN = 7 days;
+    /// @notice Smallest repayment, in whole units of the debt token (minRepay(token) = 2 * 10**decimals). A smaller
+    ///         repayment is allowed only when it clears the whole remaining debt.
+    uint256 public constant MIN_REPAY_UNITS = 2;
 
     enum Status {
         None,
@@ -84,7 +93,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         NoDebt,
         StalePrice,
         AboveTrigger,
-        NothingToRepay
+        NothingToRepay,
+        RepayTooSmall
     }
 
     struct Params {
@@ -135,13 +145,15 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         uint256 tipAtTrigger; // tip paid on top of that repayment
         uint256 hfAfter; // health factor right after that repayment
         uint256 liquidationPriceRatioAfter; // collateral price at which the HF reaches 1.0 after that repayment
+        Skip skipAtTrigger; // None, NothingToRepay or RepayTooSmall: why nothing would be repaid at the trigger
     }
 
     ReserveVault public immutable vault;
     RepayExecutor public executor;
     uint256 public maxOracleAge;
     uint256 public nextPolicyId = 1;
-    /// @notice The admin pause is in force while block.timestamp < pausedUntil (0 = not paused).
+    /// @notice The admin pause is in force while block.timestamp < pausedUntil. After a pause it holds the time the
+    ///         pause ended (its expiry, or the unpause() time); 0 = never paused.
     uint64 public pausedUntil;
     /// @notice Queued admin change => timestamp from which it may execute (0 = not queued).
     mapping(bytes32 => uint256) public readyAt;
@@ -203,6 +215,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     error NotQueued(bytes32 opId);
     error TooEarly(bytes32 opId, uint256 readyAt);
     error ChangeExpired(bytes32 opId);
+    error PauseCooldown(uint256 nextPauseAt);
 
     modifier whenNotPaused() {
         if (paused()) revert EnforcedPause();
@@ -299,18 +312,27 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     }
 
     /// @notice Stops new exposure (createPolicy*, topUpPolicy*, resumePolicy, increaseAllocation) for PAUSE_DURATION
-    ///         at most. Cannot be extended while in force, but the admin can pause again after unpause() or once it
-    ///         has ended. Protection, revokes, decreases and withdrawals keep working.
+    ///         at most. Cannot be extended while in force. The next pause is possible PAUSE_COOLDOWN after this one
+    ///         ends (expiry or unpause()). Protection, revokes, decreases and withdrawals keep working.
     function pause() external onlyOwner {
         if (paused()) revert EnforcedPause();
+        uint256 next = nextPauseAt();
+        if (block.timestamp < next) revert PauseCooldown(next);
         pausedUntil = uint64(block.timestamp + PAUSE_DURATION);
         emit Paused(msg.sender, pausedUntil);
     }
 
+    /// @notice Ends the pause now. The cooldown before the next pause starts now.
     function unpause() external onlyOwner {
         if (!paused()) revert ExpectedPause();
-        pausedUntil = 0;
+        pausedUntil = uint64(block.timestamp);
         emit Unpaused(msg.sender);
+    }
+
+    /// @notice Earliest time of the next pause (0 = never paused, so at any time).
+    function nextPauseAt() public view returns (uint256) {
+        // slither-disable-next-line incorrect-equality (0 is the "never paused" sentinel)
+        return pausedUntil == 0 ? 0 : uint256(pausedUntil) + PAUSE_COOLDOWN;
     }
 
     function paused() public view returns (bool) {
@@ -398,6 +420,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         ILendingAdapter.PositionState memory s = ILendingAdapter(p.adapter).positionState(p.positionId);
         if (s.owner != msg.sender) revert NotPositionOwner();
         if (!vault.supportedToken(s.debtToken)) revert UnsupportedToken();
+        _validateAmounts(p, s.debtToken);
         uint256 existing = livePolicyOf[p.adapter][p.positionId];
         if (existing != 0) revert PositionAlreadyProtected(existing);
 
@@ -435,6 +458,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
             revert InvalidParams("position");
         }
         _validate(p);
+        _validateAmounts(p, pol.token);
         pol.params = p;
         pol.version += 1;
         emit PolicyUpdated(id, pol.version);
@@ -472,9 +496,13 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         emit AllocationChanged(id, vault.allocation(id));
     }
 
+    /// @notice Returns part of the allocation to the owner's free balance. Bumps the policy version, so an executor
+    ///         that quoted before the decrease gets VersionChanged instead of a smaller or refused repayment.
     function decreaseAllocation(uint256 id, uint256 amount) external nonReentrant {
         Policy storage pol = _ownedLive(id);
         vault.release(pol.owner, pol.token, id, amount);
+        pol.version += 1;
+        emit PolicyUpdated(id, pol.version);
         emit AllocationChanged(id, vault.allocation(id));
     }
 
@@ -559,10 +587,14 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     ///         existing policy's terms and allocation). Uses the same sizing as execution (_size), on the position
     ///         state at the trigger: today's state if the HF is already at or below the trigger, otherwise today's
     ///         debt with the collateral value at which the HF equals the trigger. The budget assumes nothing was
-    ///         spent today. Reverts InvalidParams on terms createPolicy would refuse.
+    ///         spent today. Reverts InvalidParams on terms createPolicy would refuse. When the repayment at the trigger
+    ///         would be refused (zero, or below minRepay without clearing the debt), repayAtTrigger and tipAtTrigger
+    ///         are 0 and skipAtTrigger says why.
     function previewPolicy(Params calldata p, uint256 allocationAmount) external view returns (Preview memory r) {
         _validate(p);
         ILendingAdapter.PositionState memory s = ILendingAdapter(p.adapter).positionState(p.positionId);
+        if (!vault.supportedToken(s.debtToken)) revert UnsupportedToken();
+        _validateAmounts(p, s.debtToken);
         r.debt = s.debt;
         r.collateralValue = s.collateralValue;
         r.priceUpdatedAt = s.priceUpdatedAt;
@@ -575,6 +607,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         uint256 cvAt = r.hf <= p.trigger ? s.collateralValue : Math.mulDiv(s.debt, p.trigger, s.lt);
         uint256 budget = _min(_min(allocationAmount, p.maxPerExecution), p.dailyLimit);
         (, r.repayAtTrigger, r.tipAtTrigger) = _size(s.debt, cvAt, s.lt, p.target, budget, p.tipBps, p.tipMax);
+        r.skipAtTrigger = _sizeSkip(r.repayAtTrigger, s.debt, s.debtToken);
+        if (r.skipAtTrigger != Skip.None) (r.repayAtTrigger, r.tipAtTrigger) = (0, 0);
         uint256 debtAfter = s.debt - r.repayAtTrigger;
         // slither-disable-next-line incorrect-equality (debtAfter is computed here: no debt left means no HF to compute)
         r.hfAfter = debtAfter == 0 ? type(uint256).max : (cvAt * s.lt) / debtAfter;
@@ -587,6 +621,11 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
 
     function policiesOf(address owner_) external view returns (uint256[] memory) {
         return _ownerPolicies[owner_];
+    }
+
+    /// @notice Smallest repayment for `token`: MIN_REPAY_UNITS whole units (2.00 USDC, 2.00 EURC).
+    function minRepay(address token) public view returns (uint256) {
+        return MIN_REPAY_UNITS * 10 ** IERC20Metadata(token).decimals();
     }
 
     function remainingDaily(uint256 id) public view returns (uint256) {
@@ -624,8 +663,15 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         uint256 budget = _min(_min(vault.allocation(id), p.maxPerExecution), remainingDaily(id));
         (q.desired, q.amount, q.tip) =
             _size(s.debt, s.collateralValue, s.lt, p.target, budget, p.tipBps, p.tipMax);
+        q.skip = _sizeSkip(q.amount, s.debt, pol.token);
+    }
+
+    /// @dev NothingToRepay for 0; RepayTooSmall below minRepay unless the amount clears the whole debt.
+    function _sizeSkip(uint256 amount, uint256 debt, address token) internal view returns (Skip) {
         // slither-disable-next-line incorrect-equality (amount is computed here, not caller-supplied)
-        if (q.amount == 0) q.skip = Skip.NothingToRepay;
+        if (amount == 0) return Skip.NothingToRepay;
+        if (amount < debt && amount < minRepay(token)) return Skip.RepayTooSmall;
+        return Skip.None;
     }
 
     /// @dev Repayment and tip for a position state and a budget. Shared by _quote (execution) and previewPolicy.
@@ -679,6 +725,11 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         if (p.expiry <= block.timestamp) revert InvalidParams("expiry");
         if (p.tipBps > MAX_TIP_BPS) revert InvalidParams("tip");
         if (p.tipBps > 0 && p.tipMax < MIN_TIP) revert InvalidParams("tipMax");
+    }
+
+    /// @dev Checks that need the debt token: a repayment cap below minRepay could never execute except as a payoff.
+    function _validateAmounts(Params calldata p, address token) internal view {
+        if (p.maxPerExecution < minRepay(token)) revert InvalidParams("maxPerExecution");
     }
 
     function _owned(uint256 id) internal view returns (Policy storage pol) {

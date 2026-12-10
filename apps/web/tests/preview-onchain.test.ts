@@ -54,11 +54,12 @@ test('previewLocal equals on-chain previewPolicy on real Arc Testnet loans (3 pr
       for (const [terms, alloc] of [[open, 10n ** BigInt(d + 12)], [defaultTerms(PRESETS[k], previewLocal(state, open, 10n ** BigInt(d + 12)).repayAtTrigger, funds, d)!, funds]] as const) {
         const params = { adapter: l.adapter, positionId: l.positionId, ...terms, cooldown: 60, expiry: block.timestamp + 86400n, keeperOnly: false };
         const r = await c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'previewPolicy', args: [params, alloc] }) as any;
-        const mine = previewLocal(state, terms, alloc);
+        const mine = previewLocal(state, terms, alloc, d);
         const label = `${l.key} ${l.owner.slice(0, 8)} ${k} alloc=${alloc}`;
         for (const f of ['hf', 'triggerPriceRatio', 'liquidationPriceRatio', 'repayAtTrigger', 'tipAtTrigger', 'hfAfter', 'liquidationPriceRatioAfter'] as const) {
           assert.equal(mine[f], r[f], `${label}: ${f}`);
         }
+        assert.equal(mine.skipAtTrigger, ['None', 'NothingToRepay', 'RepayTooSmall'][[0, 10, 11].indexOf(Number(r.skipAtTrigger))], `${label}: skipAtTrigger`);
         compared++;
       }
     }

@@ -64,6 +64,8 @@ From contract v3 (on testnet since 2026-12-09), adapter changes and the oracle w
 
 ## Run it
 
+Node 24 (npm 11) is required: `.nvmrc` pins it (`nvm use`) and every `package.json` declares `"engines": {"node": ">=24"}`. CI runs on Node 24. Before 2026-12-10, `npm ci` in `apps/web` failed on Node 22 / npm 10 with `Missing: zod@3.25.76 from lock file`, because npm 11 does not write optional peer dependencies that npm 10 expects. The lockfile now lists them (no dependency version changed), so `npm ci` also succeeds with npm 10, but only Node 24 is tested.
+
 ```bash
 cd apps/web
 npm ci

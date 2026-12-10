@@ -26,7 +26,7 @@ export interface MarketRef {
   feed: Address;
   /** `mintable`: a test token anyone can mint (mcirBTC). Circle's testnet cirBTC is not: it comes from the faucet. */
   collateral: { symbol: string; address: Address; decimals: number; mintable: boolean };
-  /** True for a testnet-only Hedgora mock market (v3: simple interest and liquidation below HF 1; v2: neither). */
+  /** True for a testnet-only Hedgora mock market (since v3: simple interest and liquidation below HF 1; v2: neither). */
   mock: boolean;
   /** Morpho Blue market id (bytes32). Required when `mock` is false: positions are read from Morpho through the adapter. */
   marketId?: `0x${string}`;
@@ -87,12 +87,20 @@ const deployment = (pm?: string, rv?: string) => ({ protectionManager: (pm || ''
 
 const TESTNET_RPC = process.env.NEXT_PUBLIC_ARC_RPC_URL || 'https://rpc.testnet.arc.io';
 const MAINNET_RPC = process.env.NEXT_PUBLIC_ARC_MAINNET_RPC_URL || 'https://rpc.mainnet.arc.io';
-/** Arc Testnet deployment v3 (2026-12-09), source-verified on Blockscout (contracts/deployments/arc-testnet.json). Unaudited.
- *  Code at every address and the feed owners were checked by eth_getCode / eth_call on 2026-12-09. Env vars override. */
+/** Arc Testnet deployment v4 (2026-12-10), source-verified on Blockscout (contracts/deployments/arc-testnet.json). Unaudited.
+ *  Core only: the v3 test markets, feeds and adapters are reused and were enabled in the v4 constructor. Env vars override. */
 export const TESTNET_CORE = {
+  protectionManager: '0x477f454357B245A74FBae66b62D9d4CC671F65b2',
+  reserveVault: '0xfBf76f90a15229e6c1De55286067c7E5BA85C1db',
+  repayExecutor: '0x8c82333fa9ACbC88131a1fa09E89ac7A50e2508d',
+} as const;
+/** The replaced v3 core (contracts/deployments/arc-testnet-v3.json). The app only reads it, so owners of live v3 policies
+ *  can stop them and take their funds back (revokePolicy + withdraw). No new policy is created there. */
+export const TESTNET_PREVIOUS_CORE = {
+  version: 3,
   protectionManager: '0xd21bc27Fce74BEc374F9454e4e79af1D522b2642',
   reserveVault: '0xfFE873cDaAF1755268FC130E8d61fc7d79c9B903',
-  repayExecutor: '0xebF155711b2668e533fbb45130961550b3e44183',
+  deployBlock: 76443788n,
 } as const;
 /** Circle's official Arc Testnet cirBTC (docs.arc.io contract-addresses), obtained from faucet.circle.com. */
 const CIRCLE_CIRBTC = { symbol: 'cirBTC', address: '0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF', decimals: 8, mintable: false } as const;
@@ -148,7 +156,7 @@ export const NETWORKS: Record<NetworkId, ArcNetwork> = {
     },
     infra: infra({ tm: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA', mt: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275', gw: '0x0077777d7EBA4688BDeF3E311b846F25870A19B9', gm: '0x0022222ABE238Cc2C7Bb1f21003F0a260052475B', fx: '0xd68256f4D69C6BbEcB873D8588AE0Dc6B8E22E10' }),
     deployment: testnetDeployment, deployed: Boolean(testnetDeployment.protectionManager && testnetDeployment.reserveVault),
-    deployBlock: bundledTestnet ? 76443788n : null,
+    deployBlock: bundledTestnet ? 76541139n : null,
     markets: bundledTestnet ? TESTNET_MARKETS : [],
     readOnly: false,
   },
@@ -185,7 +193,7 @@ export const notDeployedReason = (net: ArcNetwork) =>
 export type IntegrationStatus = 'live' | 'testnet' | 'planned' | 'unknown';
 /** Notes come from lib/integration-status.ts, the single source for what is integrated where. */
 export const ECOSYSTEM: { name: string; role: string; status: IntegrationStatus; note: string; logo: string; desc: string }[] = [
-  { name: 'Arc Network', role: 'Settlement network', status: 'live', note: 'Testnet 5042002: Hedgora v3 live · Mainnet 5042: read-only', logo: '/eco/arc.png', desc: 'USDC as gas. Blocks measured at about 0.5 s; finality per docs.arc.io.' },
+  { name: 'Arc Network', role: 'Settlement network', status: 'live', note: 'Testnet 5042002: Hedgora v4 live · Mainnet 5042: read-only', logo: '/eco/arc.png', desc: 'USDC as gas. Blocks measured at about 0.5 s; finality per docs.arc.io.' },
   { name: 'Circle', role: 'Stablecoin issuer', status: 'live', note: 'Issuer of USDC and EURC; testnet cirBTC collateral', logo: '/eco/circle.png', desc: 'Issues the USDC and EURC used for debt and reserves, and the testnet cirBTC collateral.' },
   { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: `Adapter built, not deployed · ${INTEGRATIONS.aaveV4.short}`, logo: '/eco/aave.png', desc: 'Loan, collateral and health factor data; repays debt through an approved position manager.' },
   { name: 'Chainlink', role: 'Oracle', status: 'unknown', note: 'Data Feeds on Arc Mainnet; no testnet feed found', logo: '/eco/chainlink.png', desc: 'Price data behind health factors and triggers, where a feed exists.' },

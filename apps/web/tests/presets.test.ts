@@ -46,7 +46,7 @@ test('funds are almost empty below 2.00, including zero', () => {
 /* ---------- presets, defaults and price figures ---------- */
 import {
   PRESETS, WAD, coversFallTo, defaultTerms, distanceToLiquidationPct, fmtMoney, liquidationPrice, maxFunds, openTerms, previewLocal, priceAt,
-  repaymentsCovered, suggestedFunds,
+  repaymentsCovered, sizeRepayment, sizeSkip, suggestedFunds,
 } from '../lib/presets.ts';
 
 // previewPolicy as returned on chain (Arc Testnet fork, contract v3, EURC loan of the proof setup at a 74,000 price):
@@ -55,15 +55,33 @@ const S = { debt: 5_550_001n, collateralValue: 11_100_000n, lt: 8n * WAD / 10n }
 const T = { trigger: PRESETS.balanced.trigger, target: PRESETS.balanced.target, maxPerExecution: 2_000_000n, dailyLimit: 4_000_000n, tipBps: 10, tipMax: 1_000_000n };
 const PRICE = 74_000n * 10n ** 8n; // feed units, 8 dp
 
-test('previewLocal reproduces the on-chain previewPolicy figures', () => {
+test('previewLocal reproduces the on-chain previewPolicy figures (v3 sizing; v4 refuses the same repayment)', () => {
+  // v3 previewPolicy returned a repayment of 1.040626 with a 0.01 tip here (0.96 %)
+  const sized = sizeRepayment(S.debt, (S.debt * T.trigger) / S.lt, S.lt, T.target, 2_000_000n, T.tipBps, T.tipMax);
+  assert.equal(sized.amount, 1_040_626n);
+  assert.equal(sized.tip, 10_000n);
+  // v4: under 2.00 and not a payoff of the 5.55 debt, so nothing would be repaid at the trigger
   const p = previewLocal(S, T, 4_000_000n);
-  assert.equal(p.repayAtTrigger, 1_040_626n);
-  assert.equal(p.tipAtTrigger, 10_000n);
+  assert.equal(p.skipAtTrigger, 'RepayTooSmall');
+  assert.equal(p.repayAtTrigger, 0n);
+  assert.equal(p.tipAtTrigger, 0n);
   const two = (x: bigint) => (Number(x) / 1e8).toFixed(2); // 8-dp price to 2 dp, rounded like the proof script
   assert.equal(two(priceAt(PRICE, p.triggerPriceRatio)), '60125.01');
   assert.equal(two(priceAt(PRICE, p.liquidationPriceRatio)), '46250.01');
-  assert.equal(two(priceAt(PRICE, p.liquidationPriceRatioAfter)), '37578.13');
-  assert.equal((Number(p.hfAfter / 10n ** 14n) / 10_000).toFixed(4), '1.6000');
+  assert.equal(two(priceAt(PRICE, p.liquidationPriceRatioAfter)), '46250.01', 'nothing repaid: the liquidation price does not move');
+});
+
+test('v4 sizeSkip: refuses under 2.00 unless the repayment clears the debt', () => {
+  assert.equal(sizeSkip(0n, 5_000_000n, 6), 'NothingToRepay');
+  assert.equal(sizeSkip(1_999_999n, 5_000_000n, 6), 'RepayTooSmall');
+  assert.equal(sizeSkip(2_000_000n, 5_000_000n, 6), 'None');
+  assert.equal(sizeSkip(1_500_000n, 1_500_000n, 6), 'None', 'a final payoff under 2.00 is allowed');
+  // a larger loan: the same terms repay >= 2.00 at the trigger and are executable
+  const big = { debt: 55_500_010n, collateralValue: 111_000_000n, lt: S.lt };
+  const p = previewLocal(big, { ...T, maxPerExecution: 20_000_000n, dailyLimit: 40_000_000n }, 40_000_000n);
+  assert.equal(p.skipAtTrigger, 'None');
+  assert.ok(p.repayAtTrigger >= 2_000_000n);
+  assert.ok(p.tipAtTrigger * 10_000n <= p.repayAtTrigger * 50n, 'tip <= 0.5 %');
 });
 
 test('presets: Safe 1.50/1.80, Balanced 1.30/1.60, Minimal 1.15/1.40', () => {

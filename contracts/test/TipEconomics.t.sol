@@ -116,19 +116,35 @@ contract TipEconomicsTest is BaseTest {
         assertEq(q.tip, 1 * USD);
     }
 
-    /// Budget of 0.015: tip(budget) is the 0.01 floor; amount 0.005; the tip is then capped at the amount itself.
-    function test_TipNeverAboveTheRepayment() public {
-        _policy(50, 1 * USD, 15_000);
+    function _allocation(uint256 amount) internal {
+        vm.startPrank(alice);
+        manager.decreaseAllocation(id, vault.allocation(id) - amount);
+        vm.stopPrank();
+    }
+
+    /// v3 repaid 0.005 with a 0.005 tip here (tip = 100 % of the repayment). v4: an allocation of 0.015 gives a
+    /// repayment below 2.00 that does not clear the debt, so the policy is skipped (RepayTooSmall) and nothing is paid.
+    function test_TinyAllocationIsRefused_NoTipAboveHalfAPercent() public {
+        _policy(50, 1 * USD, 5 * USD);
+        _allocation(15_000);
         feedUsd.setPrice(60_000e8);
         ProtectionManager.Quote memory q = manager.quote(id);
-        assertEq(q.amount, 5_000);
-        assertEq(q.tip, 5_000);
+        assertEq(uint8(q.skip), uint8(ProtectionManager.Skip.RepayTooSmall));
+        assertEq(q.amount, 5_000, "the quote still shows the repayment it refused");
         assertLe(q.amount + q.tip, 15_000);
+        uint32 ver = manager.policy(id).version;
+        vm.prank(carol);
+        vm.expectRevert(
+            abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.RepayTooSmall)
+        );
+        manager.executeProtection(id, ver);
+        assertEq(usdc.balanceOf(carol), 0);
     }
 
     /// A budget at or below the floor cannot fund a repayment and a tip: nothing executes, nothing is paid.
     function test_BudgetAtTheFloorRepaysNothing() public {
-        _policy(50, 1 * USD, 10_000);
+        _policy(50, 1 * USD, 5 * USD);
+        _allocation(10_000);
         feedUsd.setPrice(60_000e8);
         ProtectionManager.Quote memory q = manager.quote(id);
         assertEq(uint8(q.skip), uint8(ProtectionManager.Skip.NothingToRepay));
@@ -152,9 +168,9 @@ contract TipEconomicsTest is BaseTest {
         uint256 price,
         bool tiny
     ) public {
-        maxPer = tiny ? bound(maxPer, 1, 100_000) : bound(maxPer, 1, 2_000 * USD);
+        maxPer = bound(maxPer, 2 * USD, 2_000 * USD);
         daily = bound(daily, maxPer, maxPer * 3);
-        alloc = bound(alloc, 0, 3_000 * USD);
+        alloc = tiny ? bound(alloc, 0, 3 * USD) : bound(alloc, 0, 3_000 * USD);
         bps = uint16(bound(bps, 0, 50));
         tipMax = bps > 0 ? bound(tipMax, manager.MIN_TIP(), 500 * USD) : bound(tipMax, 0, 500 * USD);
         price = bound(price, 30_000e8, 64_999e8);
@@ -178,9 +194,16 @@ contract TipEconomicsTest is BaseTest {
         assertLe(q.tip, q.amount, "tip <= repayment");
         assertLe(q.tip, tipMax, "tip <= tipMax");
         if (q.skip != ProtectionManager.Skip.None) {
-            assertEq(q.tip, 0, "no tip on a skip");
+            uint256 allocSkipped = vault.allocation(id);
+            uint32 v = manager.policy(id).version;
+            vm.prank(carol);
+            vm.expectPartialRevert(ProtectionManager.NotExecutable.selector);
+            manager.executeProtection(id, v);
+            assertEq(usdc.balanceOf(carol), 0, "no tip on a skip");
+            assertEq(vault.allocation(id), allocSkipped);
             return;
         }
+        assertTrue(q.amount >= 2 * USD || q.amount == q.debt, "an executable repayment is >= 2.00 or a payoff");
         uint256 allocBefore = vault.allocation(id);
         uint32 ver = manager.policy(id).version;
         vm.prank(carol);
@@ -195,7 +218,7 @@ contract TipEconomicsTest is BaseTest {
         mode = uint8(bound(mode, 0, 3));
         bps = uint16(bound(bps, 1, 50));
         tipMax = bound(tipMax, manager.MIN_TIP(), 50 * USD);
-        maxPer = bound(maxPer, 1 * USD, 100 * USD);
+        maxPer = bound(maxPer, 3 * USD, 100 * USD); // repayment after the tip stays >= 2.00 (v4 RepayTooSmall)
 
         LyingAdapter a = new LyingAdapter();
         a.set(

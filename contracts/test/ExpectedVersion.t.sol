@@ -60,16 +60,21 @@ contract ExpectedVersionTest is BaseTest {
     }
 
     /// Pause and resume change the status, not the terms: the version stays and an earlier read still executes.
-    function test_PauseResumeAndAllocationKeepTheVersion() public {
+    /// Pause, resume and adding funds keep the version (none of them can make an executor's call repay less than
+    /// it quoted); a decrease bumps it (v4).
+    function test_PauseResumeAndIncreaseKeepTheVersion_DecreaseBumpsIt() public {
+        _fundReserve(alice, usdc, 50 * USD);
         vm.startPrank(alice);
         manager.pausePolicy(id);
         manager.resumePolicy(id);
-        manager.decreaseAllocation(id, 100 * USD);
         manager.increaseAllocation(id, 50 * USD);
         vm.stopPrank();
         assertEq(manager.policy(id).version, 1);
+        vm.prank(alice);
+        manager.decreaseAllocation(id, 100 * USD);
+        assertEq(manager.policy(id).version, 2);
         vm.prank(carol);
-        assertEq(manager.executeProtection(id, 1), 1_000 * USD);
+        assertEq(manager.executeProtection(id, 2), 1_000 * USD);
     }
 
     /// The version is checked before anything else about the policy: a stale read never reaches the adapter.
@@ -103,32 +108,32 @@ contract ExpectedVersionTest is BaseTest {
         }
     }
 
-    /// KNOWN LIMIT (docs/THREAT_MODEL.md T18, docs/NEXT_CONTRACT_VERSION.md): decreaseAllocation does not bump the
-    /// version, so an owner can empty the allocation after an executor's quote. The executor's call still passes the
-    /// version check and reverts NotExecutable(NothingToRepay): it loses its gas, nothing moves. When the next
-    /// contract version bumps the version here (or adds expectedAllocation), this test must change with it.
-    function test_DecreaseAllocation_DoesNotBumpVersion_KnownLimit() public {
+    /// v4 (docs/THREAT_MODEL.md T18, docs/NEXT_CONTRACT_VERSION.md #3): decreaseAllocation bumps the version, so an
+    /// owner who empties the allocation after an executor's quote makes the executor's call revert VersionChanged in
+    /// the version check, before any external call, instead of NothingToRepay after the market reads.
+    function test_DecreaseAllocation_BumpsVersion() public {
         uint32 seen = manager.policy(id).version;
         ProtectionManager.Quote memory q = manager.quote(id);
         assertEq(q.amount, 1_000 * USD, "the executor quoted a repayment");
 
         uint256 all = vault.allocation(id);
+        vm.expectEmit(address(manager));
+        emit ProtectionManager.PolicyUpdated(id, seen + 1);
         vm.prank(alice);
         manager.decreaseAllocation(id, all);
-        assertEq(manager.policy(id).version, seen, "known limit: the version did not move");
+        assertEq(manager.policy(id).version, seen + 1, "the version moved");
 
         uint256 debtBefore = marketUsd.debtOf(alice);
         uint256 carolBefore = usdc.balanceOf(carol);
         vm.prank(carol);
-        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.NothingToRepay));
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.VersionChanged.selector, seen, seen + 1));
         manager.executeProtection(id, seen);
         assertEq(marketUsd.debtOf(alice), debtBefore, "nothing repaid");
         assertEq(usdc.balanceOf(carol), carolBefore, "no tip");
     }
 
-    /// Same limit, partial: a smaller allocation is not a version change, so the executor's call runs with a smaller
-    /// repayment than it quoted. Every cap still holds; only the executor's expectation is off.
-    function test_PartialDecreaseAllocation_ShrinksTheRepaymentAtTheSameVersion_KnownLimit() public {
+    /// Partial decrease: the executor's stale call reverts VersionChanged; with the new version it repays what is left.
+    function test_PartialDecreaseAllocation_StaleQuoteReverts_NewVersionRepaysTheRest() public {
         uint32 seen = manager.policy(id).version;
         assertEq(manager.quote(id).amount, 1_000 * USD);
 
@@ -137,9 +142,12 @@ contract ExpectedVersionTest is BaseTest {
         manager.decreaseAllocation(id, all - 300 * USD);
 
         vm.prank(carol);
-        uint256 repaid = manager.executeProtection(id, seen);
-        assertLt(repaid, 1_000 * USD, "repayment smaller than the quote");
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.VersionChanged.selector, seen, seen + 1));
+        manager.executeProtection(id, seen);
+
+        assertEq(manager.quote(id).amount, 300 * USD, "the new quote shows the smaller repayment");
+        vm.prank(carol);
+        uint256 repaid = manager.executeProtection(id, seen + 1);
         assertEq(repaid, 300 * USD, "it took what was left (these test params offer no tip)");
-        assertLe(repaid + usdc.balanceOf(carol), 300 * USD, "repayment + tip within the allocation left");
     }
 }

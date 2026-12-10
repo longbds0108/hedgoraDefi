@@ -46,6 +46,7 @@ export const abi = {
   adapter: artifact('MockLendingAdapter'),
   feed: artifact('MockPriceFeed'),
   erc20: artifact('MockERC20'),
+  vault: artifact('ReserveVault'),
 };
 export const permitAbi = [
   { type: 'function', name: 'nonces', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'uint256' }] },

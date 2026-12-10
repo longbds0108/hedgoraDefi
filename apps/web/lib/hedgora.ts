@@ -27,7 +27,7 @@ export function readClient(net: ArcNetwork): PublicClient {
 /* ---------- on-chain enums ---------- */
 export type PolicyStatusOnChain = 'none' | 'active' | 'paused' | 'revoked';
 const STATUS: PolicyStatusOnChain[] = ['none', 'active', 'paused', 'revoked'];
-export const SKIP = ['None', 'NotActive', 'Expired', 'Cooldown', 'AdapterDisabled', 'OwnerChanged', 'WrongToken', 'NoDebt', 'StalePrice', 'AboveTrigger', 'NothingToRepay'] as const;
+export const SKIP = ['None', 'NotActive', 'Expired', 'Cooldown', 'AdapterDisabled', 'OwnerChanged', 'WrongToken', 'NoDebt', 'StalePrice', 'AboveTrigger', 'NothingToRepay', 'RepayTooSmall'] as const;
 export type Skip = (typeof SKIP)[number];
 /** Why a repayment cannot be sent right now, in one plain sentence with what to do. The on-chain name is the key. */
 export const SKIP_TEXT: Record<Skip, string> = {
@@ -42,6 +42,7 @@ export const SKIP_TEXT: Record<Skip, string> = {
   StalePrice: 'The BTC price is out of date; repayments wait until it updates. Nothing to do.',
   AboveTrigger: 'Your loan is safe; nothing to do.',
   NothingToRepay: 'The protection funds or today\'s limit are used up. Top up, or wait for the next day (UTC).',
+  RepayTooSmall: 'The repayment would be under 2.00 and would not clear the loan, so it is not sent. Top up the protection funds, or wait for the next day (UTC) if today\'s limit is nearly used.',
 };
 
 /* ---------- shapes ---------- */

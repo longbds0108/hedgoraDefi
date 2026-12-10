@@ -26,6 +26,10 @@ contract Handler is Test {
     /// strangers who execute policies; they own nothing in Hedgora, so their balance is tips only
     address[] public callers;
     uint256 public tipsQuoted;
+    /// executed repayments below 2.00 that left debt behind (v4: must stay 0)
+    uint256 public smallPartialRepayments;
+    /// executed repayments whose tip is above 0.5 % of the repayment, final payoffs excluded (v4: must stay 0)
+    uint256 public tipsAboveHalfPercent;
 
     constructor(
         ReserveVault vault_,
@@ -86,7 +90,7 @@ contract Handler is Test {
         bytes32 pos = adapter.positionIdOf(a);
         if (manager.livePolicyOf(address(adapter), pos) != 0) return;
         uint256 free = vault.freeBalance(a, address(usdc));
-        maxPer = bound(maxPer, 1 * USD, 2_000 * USD);
+        maxPer = bound(maxPer, 2 * USD, 2_000 * USD);
         ProtectionManager.Params memory p = ProtectionManager.Params({
             adapter: address(adapter),
             positionId: pos,
@@ -127,8 +131,11 @@ contract Handler is Test {
         uint32 ver = manager.policy(pid).version;
         if (pick == 0) vm.prank(keeper);
         else vm.prank(callers[pick - 1]);
-        manager.executeProtection(pid, ver);
+        uint256 paid = manager.executeProtection(pid, ver);
         if (pick != 0) tipsQuoted += q.tip;
+        bool payoff = paid == q.debt;
+        if (paid < 2 * USD && !payoff) smallPartialRepayments++;
+        if (q.tip * 10_000 > paid * 50 && !payoff) tipsAboveHalfPercent++;
         executions++;
     }
 
@@ -193,6 +200,13 @@ contract InvariantTest is BaseTest {
             ProtectionManager.Policy memory pol = manager.policy(handler.policyIds(i));
             if (pol.spentDay == block.timestamp / 1 days) assertLe(pol.spentToday, pol.params.dailyLimit);
         }
+    }
+
+    /// v4: no execution repays less than 2.00 without clearing the debt, and the tip (tipBps <= 50) is at most
+    /// 0.5 % of every repayment except a final payoff.
+    function invariant_NoSmallRepaymentAndTipAtMostHalfPercent() public view {
+        assertEq(handler.smallPartialRepayments(), 0, "repayment below 2.00 that left debt");
+        assertEq(handler.tipsAboveHalfPercent(), 0, "tip above 0.5 %");
     }
 
     /// The executor never keeps funds between calls.

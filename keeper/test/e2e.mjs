@@ -567,6 +567,28 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
   }
 }
 
+// 19. KEEPER_RPC_URLS with one dead URL first and one live URL: reads fall back to the live URL, and each signed
+//     transaction that fails on the dead URL is re-sent, same bytes, through the live one. ARC_RPC_URL is dead too, so
+//     everything goes through the list.
+{
+  await warpFresh(86_400, 55_000n * 10n ** 8n); // a new UTC day: carol's daily limit is back; HF about 1.24
+  const pid = (await read(manager, 'nextPolicyId')) - 1n;
+  const from = await pub.getBlockNumber({ cacheTime: 0 });
+  const n0 = await pub.getTransactionCount({ address: k1.address });
+  const dead = 'http://127.0.0.1:1';
+  const k = runKeeper(['--once'], { key: KEYS[1], rpc: dead, envExtra: { KEEPER_RPC_URLS: `${dead},${RPC}`, ARC_WS_URL: 'ws://127.0.0.1:1' } });
+  const code = await k.done;
+  const executed = k.find('executed');
+  const failover = k.find('send retry through the next RPC URL with the same signed transaction');
+  const started = k.find('keeper started')[0];
+  const carol = (await pub.getContractEvents({ address: manager.address, abi: manager.abi, eventName: 'ProtectionExecuted', args: { id: pid }, fromBlock: from + 1n })).length;
+  ok(code === 0 && executed.length >= 1 && carol === 1 && failover.length === executed.length
+    && failover.every((f) => executed.some((e) => e.tx === f.hash)) && (await pub.getTransactionCount({ address: k1.address })) === n0 + executed.length
+    && JSON.stringify(started?.rpcUrls) === JSON.stringify(['127.0.0.1:1', `127.0.0.1:${PORT}`]) && started?.rpc === undefined,
+  '19 KEEPER_RPC_URLS dead + live: reads fall back, each tx re-sent once through the live URL with the same hash, one nonce per execution',
+  { code, executed: executed.map((e) => e.tx), failover: failover.map((f) => f.hash), carol, rpcUrls: started?.rpcUrls });
+}
+
 console.log(failures ? `\n${failures} check(s) failed` : '\nall keeper checks passed');
 anvil.kill();
 process.exit(failures ? 1 : 0);

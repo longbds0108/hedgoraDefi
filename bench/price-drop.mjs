@@ -25,7 +25,7 @@ const env = (key, fallback = '') => (process.env[key] ?? fallback).trim();
 const mode = env('BENCH_MODE', process.argv[2] ?? 'auto');
 const rpc = env('ARC_RPC_URL', 'https://rpc.testnet.arc.io');
 const ws = env('ARC_WS_URL', rpc.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:'));
-const manager = env('PROTECTION_MANAGER', '0xd21bc27Fce74BEc374F9454e4e79af1D522b2642');
+const manager = env('PROTECTION_MANAGER', '0x477f454357B245A74FBae66b62D9d4CC671F65b2');
 const scheduleMs = Number(env('BENCH_SCHEDULE_MS', '3000'));
 const timeoutMs = Number(env('BENCH_EXECUTION_TIMEOUT_MS', '60000'));
 // Stop the whole benchmark at the first run nobody executes in time, instead of moving the price again (default yes).
@@ -78,7 +78,7 @@ const parseWad = (v) => {
   if (!m) throw new Error(`Invalid dropToHf ${v}`);
   return BigInt(m[1]) * WAD + BigInt((m[2] ?? '').padEnd(18, '0') || '0');
 };
-const SKIPS = ['None', 'NotActive', 'Expired', 'Cooldown', 'AdapterDisabled', 'OwnerChanged', 'WrongToken', 'NoDebt', 'StalePrice', 'AboveTrigger', 'NothingToRepay'];
+const SKIPS = ['None', 'NotActive', 'Expired', 'Cooldown', 'AdapterDisabled', 'OwnerChanged', 'WrongToken', 'NoDebt', 'StalePrice', 'AboveTrigger', 'NothingToRepay', 'RepayTooSmall'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const nowDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 // BENCH_OUT_DIR is for rehearsals on a local fork, so they never write into bench/results.

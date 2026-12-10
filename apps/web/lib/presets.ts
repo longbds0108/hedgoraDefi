@@ -1,13 +1,13 @@
 /**
  * Policy form limits and defaults that the UI enforces on top of the contract.
  *
- * Why a floor on "Max per repayment": contract v3 pays the executor
+ * Why a floor on "Max per repayment": the contract pays the executor
  *   tip = min(max(amount × tipBps / 10_000, MIN_TIP), tipMax, amount)
  * with MIN_TIP = 0.01 (lib/tip.ts). Below 2.00 the 0.01 floor is more than 0.5 % of the repayment, and for a
- * repayment of 0.01 or less the tip equals the whole repayment. v3 is deployed and does not check this, so the
- * form refuses a smaller limit and the app warns when a policy's funds fall under the floor (the last repayments
- * of an almost empty policy are small). The next contract version adds the same check to _validate
- * (docs/NEXT_CONTRACT_VERSION.md).
+ * repayment of 0.01 or less the tip equals the whole repayment. Contract v4 enforces the floor: createPolicy and
+ * updatePolicy refuse maxPerExecution < 2.00 (minRepay), and a repayment under 2.00 that would not clear the debt is
+ * skipped (Skip.RepayTooSmall). The form refuses a smaller limit first, and the app warns when a policy's funds fall
+ * under the floor, because such a policy can no longer repay.
  *
  * Imports carry the .ts extension so `node --test` can load this file (tests/presets.test.ts).
  */
@@ -83,6 +83,8 @@ export interface Terms { trigger: bigint; target: bigint; maxPerExecution: bigin
 export interface PreviewFigures {
   hf: bigint; triggerPriceRatio: bigint; liquidationPriceRatio: bigint; repayAtTrigger: bigint; tipAtTrigger: bigint;
   hfAfter: bigint; liquidationPriceRatioAfter: bigint;
+  /** v4: why nothing would be repaid at the trigger ('None' when a repayment would be sent). */
+  skipAtTrigger: 'None' | 'NothingToRepay' | 'RepayTooSmall';
 }
 export const MAX_UINT = 2n ** 256n - 1n;
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
@@ -102,20 +104,29 @@ export function sizeRepayment(debt: bigint, collateralValue: bigint, lt: bigint,
   return { desired, amount, tip };
 }
 
-/** ProtectionManager.previewPolicy, without the parameter validation (the form validates first). */
-export function previewLocal(s: LoanState, t: Terms, allocation: bigint): PreviewFigures {
+/** ProtectionManager._sizeSkip (v4): NothingToRepay for 0; RepayTooSmall under 2 whole units unless it clears the debt. */
+export function sizeSkip(amount: bigint, debt: bigint, decimals: number): PreviewFigures['skipAtTrigger'] {
+  if (amount === 0n) return 'NothingToRepay';
+  if (amount < debt && amount < minMaxPerExecution(decimals)) return 'RepayTooSmall';
+  return 'None';
+}
+
+/** ProtectionManager.previewPolicy (v4), without the parameter validation (the form validates first). */
+export function previewLocal(s: LoanState, t: Terms, allocation: bigint, decimals = 6): PreviewFigures {
   const hf = s.debt === 0n ? MAX_UINT : (s.collateralValue * s.lt) / s.debt;
   const cvLt = s.collateralValue * s.lt;
-  const zero = { hf, triggerPriceRatio: 0n, liquidationPriceRatio: 0n, repayAtTrigger: 0n, tipAtTrigger: 0n, hfAfter: 0n, liquidationPriceRatioAfter: 0n };
+  const zero = { hf, triggerPriceRatio: 0n, liquidationPriceRatio: 0n, repayAtTrigger: 0n, tipAtTrigger: 0n, hfAfter: 0n, liquidationPriceRatioAfter: 0n, skipAtTrigger: 'None' as const };
   if (s.debt === 0n || cvLt === 0n) return zero;
   const triggerPriceRatio = mulDiv(t.trigger, s.debt * WAD, cvLt);
   const liquidationPriceRatio = mulDiv(s.debt, WAD * WAD, cvLt);
   const cvAt = hf <= t.trigger ? s.collateralValue : mulDiv(s.debt, t.trigger, s.lt);
   const budget = min(min(allocation, t.maxPerExecution), t.dailyLimit);
-  const { amount, tip } = sizeRepayment(s.debt, cvAt, s.lt, t.target, budget, t.tipBps, t.tipMax);
+  const sized = sizeRepayment(s.debt, cvAt, s.lt, t.target, budget, t.tipBps, t.tipMax);
+  const skipAtTrigger = sizeSkip(sized.amount, s.debt, decimals);
+  const [amount, tip] = skipAtTrigger === 'None' ? [sized.amount, sized.tip] : [0n, 0n];
   const debtAfter = s.debt - amount;
   return {
-    hf, triggerPriceRatio, liquidationPriceRatio, repayAtTrigger: amount, tipAtTrigger: tip,
+    hf, triggerPriceRatio, liquidationPriceRatio, repayAtTrigger: amount, tipAtTrigger: tip, skipAtTrigger,
     hfAfter: debtAfter === 0n ? MAX_UINT : (cvAt * s.lt) / debtAfter,
     liquidationPriceRatioAfter: mulDiv(debtAfter, WAD * WAD, cvLt),
   };

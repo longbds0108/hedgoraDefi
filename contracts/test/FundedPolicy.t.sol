@@ -549,12 +549,20 @@ contract FundedPolicyTest is BaseTest {
         }
         ProtectionManager.Quote memory q = manager.quote(id);
         assertTrue(q.hf <= trigger, "the previewed trigger price reaches the trigger");
-        assertApproxEqAbs(q.amount, r.repayAtTrigger, 3);
-        assertApproxEqAbs(q.tip, r.tipAtTrigger, 1);
-        // at that price the preview is the quote exactly
+        // at that price the preview is the quote exactly, refusal included (v4: RepayTooSmall)
         ProtectionManager.Preview memory r2 = manager.previewPolicy(p, alloc);
+        assertEq(uint8(r2.skipAtTrigger), uint8(q.skip));
+        if (q.skip != ProtectionManager.Skip.None) {
+            assertEq(r2.repayAtTrigger, 0, "a refused repayment previews as 0");
+            assertEq(r2.tipAtTrigger, 0);
+            return;
+        }
         assertEq(r2.repayAtTrigger, q.amount);
         assertEq(r2.tipAtTrigger, q.tip);
+        if (r.skipAtTrigger == ProtectionManager.Skip.None) {
+            assertApproxEqAbs(q.amount, r.repayAtTrigger, 3);
+            assertApproxEqAbs(q.tip, r.tipAtTrigger, 1);
+        }
     }
 
     /// @dev 1 unit of debt: at the trigger, rounding leaves no debt the target allows, so all of it is repaid.

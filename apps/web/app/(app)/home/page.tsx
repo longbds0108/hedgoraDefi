@@ -10,6 +10,7 @@ import { HfValue, Notice, Pair, PolicyBadge } from '@/components/ui';
 import { IGauge, IPause, IPlay, IPlus, IShield, IWallet } from '@/components/icons';
 import { TopUpModal } from '@/components/policy-manage';
 import { TestLoan } from '@/components/test-loan';
+import { PreviousVersion } from '@/components/previous-version';
 import { protectionManagerAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
 import { READ_ONLY_REASON, explorerTx } from '@/lib/chain';
@@ -71,6 +72,7 @@ function HomeLive() {
           The admin paused new protection and top-ups. Existing protection keeps repaying, and you can still stop it and take funds back.
         </Notice>
       )}
+      <PreviousVersion />
       {loans.length === 0 ? <TestLoan /> : (
         <div className="grid-2">
           {loans.map((p) => {

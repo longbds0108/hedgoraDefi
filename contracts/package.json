@@ -2,6 +2,9 @@
   "name": "hedgora-contracts",
   "private": true,
   "description": "Hedgora protection contracts (Foundry). Solidity libraries are installed with npm instead of git submodules.",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "build": "forge build",
     "test": "forge test -vv",

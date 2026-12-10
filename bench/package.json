@@ -5,7 +5,7 @@
   "description": "Price-drop benchmark for Hedgora on Arc Testnet. Run through keeper/ (npm run bench).",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "scripts": {
     "test": "node test/summary.test.mjs"

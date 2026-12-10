@@ -10,7 +10,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 const val = (key, fallback = '') => (process.env[key] ?? fallback).trim();
 const rpc = val('ARC_RPC_URL', 'https://rpc.testnet.arc.io');
 const ws = val('ARC_WS_URL', rpc.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:'));
-const manager = val('PROTECTION_MANAGER', '0xd21bc27Fce74BEc374F9454e4e79af1D522b2642');
+const manager = val('PROTECTION_MANAGER', '0x477f454357B245A74FBae66b62D9d4CC671F65b2');
 const key = val('BENCH_EXECUTOR_PRIVATE_KEY');
 const ids = val('BENCH_POLICY_IDS').split(',').map((s) => s.trim()).filter(Boolean).map(BigInt);
 if (!/^0x[0-9a-fA-F]{64}$/.test(key) || ids.length !== 1) throw new Error('Set BENCH_EXECUTOR_PRIVATE_KEY and one BENCH_POLICY_IDS id.');
@@ -33,7 +33,7 @@ const emit = (msg, data = {}) => console.log(JSON.stringify({ at: new Date().toI
 if (await pub.getChainId() !== 5042002) throw new Error('Refusing non-Arc-Testnet execution.');
 // v3 (timelock and expectedVersion ship together) exposes ADMIN_DELAY(); v2 does not.
 const versioned = await pub.readContract({ address: manager, abi, functionName: 'ADMIN_DELAY' }).then(() => true, () => false);
-emit('independent executor started', { interface: versioned ? 'v3: executeProtection(id, expectedVersion)' : 'v2: executeProtection(id)' });
+emit('independent executor started', { interface: versioned ? 'v3+: executeProtection(id, expectedVersion)' : 'v2: executeProtection(id)' });
 let stopped = false;
 // Exit on a stop signal: the driver waits for this process to end, and an open block subscription would keep it alive
 // (on 2026-12-10 another executor won the race, this one kept watching and the driver waited 24 minutes).

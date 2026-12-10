@@ -107,7 +107,7 @@ contract MorphoBlueAdapterTest is BaseTest {
         debt = bound(debt, 100 * USD, 5_000 * USD);
         otherDebt = bound(otherDebt, 1, 3_000 * USD);
         elapsed = bound(elapsed, 0, 80 days); // policy expiry is 90 days
-        maxPer = bound(maxPer, 1, debt);
+        maxPer = bound(maxPer, 2 * USD, debt);
         _borrow(alice, 0.1e8, debt);
         _borrow(bob, 0.1e8, otherDebt);
         uint256 id = _policy(alice, maxPer, debt);

@@ -296,7 +296,7 @@ contract ProtectionManagerTest is BaseTest {
     function testFuzz_AmountWithinEveryBound(uint256 price, uint256 alloc, uint256 maxPer, uint256 daily) public {
         price = bound(price, 41_000e8, 65_000e8); // HF between ~0.82 and 1.30
         alloc = bound(alloc, 1 * USD, 2_500 * USD);
-        maxPer = bound(maxPer, 1 * USD, 5_000 * USD);
+        maxPer = bound(maxPer, 2 * USD, 5_000 * USD);
         daily = bound(daily, maxPer, 10_000 * USD);
 
         vm.startPrank(alice);

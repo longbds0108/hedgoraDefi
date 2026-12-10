@@ -288,9 +288,10 @@ contract AdminTimelockTest is BaseTest {
         manager.pause();
         vm.stopPrank();
 
-        // after it ends, a new pause is a new, visible on-chain action
+        // after it ends, a new pause is a new, visible on-chain action, PAUSE_COOLDOWN later
         vm.warp(block.timestamp + 1 days);
         assertFalse(manager.paused());
+        vm.warp(block.timestamp + 7 days);
         vm.prank(admin);
         manager.pause();
         assertEq(manager.pausedUntil(), block.timestamp + 7 days);
@@ -308,8 +309,9 @@ contract AdminTimelockTest is BaseTest {
         vm.prank(admin);
         manager.unpause();
         assertFalse(manager.paused());
-        assertEq(manager.pausedUntil(), 0);
+        assertEq(manager.pausedUntil(), block.timestamp, "pausedUntil records when the pause ended");
 
+        vm.warp(block.timestamp + 7 days);
         vm.prank(admin);
         manager.pause();
         vm.warp(block.timestamp + 7 days);
@@ -318,23 +320,61 @@ contract AdminTimelockTest is BaseTest {
         manager.unpause(); // already over
     }
 
-    /// KNOWN LIMIT (docs/NEXT_CONTRACT_VERSION.md #2): pauses can follow one another without a gap, by unpause()
-    /// then pause(), or by pausing again the moment a pause ends. New exposure stays blocked past 7 days; execution
-    /// and exits do not. If the next version adds a gap between pauses, this test must change with it.
-    function test_Pause_CanFollowAnotherWithoutGap_KnownLimit() public {
+    /// v4 (docs/NEXT_CONTRACT_VERSION.md #2): a pause can follow another only PAUSE_COOLDOWN (7 days) after the
+    /// previous one ended, whether it ended by unpause() or by expiry. New exposure is blocked at most half the time.
+    function test_Pause_NeedsCooldownAfterUnpause() public {
         uint256 start = block.timestamp;
+        assertEq(manager.PAUSE_COOLDOWN(), 7 days);
+        assertEq(manager.nextPauseAt(), 0, "never paused: may pause at once");
         vm.startPrank(admin);
         manager.pause();
         vm.warp(start + 6 days);
         manager.unpause();
+        assertEq(manager.nextPauseAt(), start + 13 days);
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.PauseCooldown.selector, start + 13 days));
         manager.pause(); // same block
-        assertEq(manager.pausedUntil(), start + 13 days);
+        vm.warp(start + 13 days - 1);
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.PauseCooldown.selector, start + 13 days));
+        manager.pause();
         vm.warp(start + 13 days);
-        assertFalse(manager.paused());
-        manager.pause(); // the moment it ended
+        manager.pause(); // the moment the cooldown ends
         vm.stopPrank();
         assertEq(manager.pausedUntil(), start + 20 days);
         assertTrue(manager.paused());
+    }
+
+    function test_Pause_NeedsCooldownAfterExpiry() public {
+        uint256 start = block.timestamp;
+        vm.startPrank(admin);
+        manager.pause();
+        vm.warp(start + 7 days);
+        assertFalse(manager.paused(), "ended by itself");
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.PauseCooldown.selector, start + 14 days));
+        manager.pause(); // the moment it ended
+        vm.warp(start + 14 days);
+        manager.pause();
+        vm.stopPrank();
+        assertEq(manager.pausedUntil(), start + 21 days);
+    }
+
+    /// Over any window, the pause is in force at most PAUSE_DURATION out of every PAUSE_DURATION + PAUSE_COOLDOWN.
+    function testFuzz_PausedAtMostHalfTheTime(uint8 rounds, uint32 seed) public {
+        rounds = uint8(bound(rounds, 1, 12));
+        uint256 start = block.timestamp;
+        uint256 pausedFor;
+        vm.startPrank(admin);
+        for (uint256 i; i < rounds; ++i) {
+            uint256 wait = manager.nextPauseAt() > block.timestamp ? manager.nextPauseAt() - block.timestamp : 0;
+            vm.warp(block.timestamp + wait);
+            manager.pause();
+            uint256 len = 1 + (uint256(keccak256(abi.encode(seed, i))) % 7 days);
+            vm.warp(block.timestamp + len);
+            if (manager.paused()) manager.unpause();
+            pausedFor += len;
+        }
+        vm.stopPrank();
+        uint256 elapsed = block.timestamp - start;
+        assertLe(pausedFor * 2, elapsed + manager.PAUSE_COOLDOWN(), "paused at most half the time, plus one cooldown");
     }
 
     // ------------------------------------------------------------------ free balance
