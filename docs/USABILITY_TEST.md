@@ -72,12 +72,36 @@ One reviewer (the agent that built the page) went through `/protect` against [Ni
 | 4 | Visibility of system status | `/protect` did not say when the price feed was older than the contract's 60-minute limit. Home said so, but `/protect` did not, and no repayment can be sent with an old price. | Medium | **Fixed.** A notice under the loan card shows when the price was last updated and that no repayment can be sent until it is updated. |
 | 5 | Match between system and the real world | For a loan already under a preset's level, the card still said "Acts if BTC falls below $58,253" while BTC was at $48,726. | Medium | **Fixed.** The card says "Acts now: BTC is already below $58,253", and the summary says the repayment comes right after protecting. |
 | 6 | Help users recognise, diagnose and recover from errors | The low-funds notice (on Home and the policy panel) said only "under 2.00", but 2.00 left still repays 1.99 once the fee is taken out. | Medium | **Fixed.** The notice appears below 2.01 with the policy's own fee terms, and explains that the fee comes out first. |
-| 7 | Flexibility and efficiency of use | The form always takes new funds from the wallet, even when the user has free funds in the Hedgora reserve (for example after stopping a protection). | Medium | Open: see "Reserve first" below. |
-| 8 | User control and freedom | Choosing another preset silently discards edits made under Advanced (levels, limits, fee cap). | Low | Open. The preset sets those fields, so the reset is intended, but the page does not say so. |
+| 7 | Flexibility and efficiency of use | The form always takes new funds from the wallet, even when the user has free funds in the Hedgora reserve (for example after stopping a protection). | Medium | **Fixed** (2026-12-10). See section 5. |
+| 8 | User control and freedom | Choosing another preset silently discards edits made under Advanced (levels, limits, fee cap). | Low | **Fixed** (2026-12-10). With Advanced edits, a preset click asks first: "Switching to Safe resets your Advanced changes", with **Keep my changes** and **Use preset values**. Each edited field is marked with the preset's value, Advanced shows how many fields changed, and **Reset to preset** clears them. |
 | 9 | Match between system and the real world | Advanced shows the fee rate in basis points. | Low | Mitigated: the field hint says "10 bps = 0.1 %". It is inside the collapsed Advanced section. |
-| 10 | Help and documentation | The health factor is explained in a `title` tooltip, which touch screens and keyboards cannot open. | Low | Open. The line is secondary (prices come first) and `/docs` explains it. |
+| 10 | Help and documentation | The health factor is explained in a `title` tooltip, which touch screens and keyboards cannot open. | Low | **Fixed** (2026-12-10). An info button (44 × 44 px hit area, `aria-expanded`, `aria-controls`) opens a popover by tap, click or keyboard; an outside tap or Esc closes it, and Esc returns focus to the button. Used for every term explanation on /protect, Home and the policy card; the hover-only `title` tooltips are gone. |
 
 No issue found for: **consistency and standards** (plain labels everywhere in the normal UI; no allocation, cooldown, tip, keeperOnly, executor or WAD; checked by a text scan), **recognition rather than recall** (the summary repeats price, funds and limits next to the button), **aesthetic and minimalist design** (one decision, "How early should it act?", with the raw limits folded under Advanced), and **visibility of status during signing** (each step shows waiting, confirm in wallet, confirmed or failed, with the transaction link). Both sizes: no horizontal overflow and no console errors.
+
+## 5. Reserve first, preset switch and term help (2026-12-10)
+
+**Reserve first.** When the wallet has a free balance in the Hedgora reserve (for example after stopping a protection), the form offers "Use X already in your reserve", on by default. The reserve pays first; only the rest comes from the wallet. Max is the usable wallet balance plus the free reserve. "What you are signing" says how much comes from each, and the page shows the number of wallet prompts before the button is pressed.
+
+Contract v4 funds a new protection either from the reserve (`createPolicy` with an allocation) or from the wallet (`createPolicyWithDeposit`, with an approval or a permit), never both in one call. So the prompts are:
+
+| Funds come from | Prompts |
+|---|---|
+| reserve only | 1: `createPolicy` |
+| wallet only (unchanged) | 2: permit signature + `createPolicyWithDepositPermit` (or approve + `createPolicyWithDeposit`); 1 when the allowance already covers it |
+| reserve and wallet | the wallet-only prompts for the wallet part, then `increaseAllocation` for the reserve part: one more |
+
+With an empty reserve, or the option off, the steps are exactly the ones before. A mix takes one prompt more than the wallet-only flow; the page says why. A single call that takes both is listed for the next contract version ([NEXT_CONTRACT_VERSION.md](NEXT_CONTRACT_VERSION.md)). Unit tests: `apps/web/tests/funding.test.ts`.
+
+**Arc Testnet run** (`apps/web/e2e/protect-reserve-testnet.cjs`, through the UI with real prompts). Wallet: the proof "protected" wallet `0x4261…31D4`, mock BTC / USDC loan (17.20 owed, health factor 2.96), 19.245978 USDC free in the reserve after stopping policy #8. Funds typed: 22.25 USDC.
+
+- The page showed: "$22.25 is set aside for this loan only: $19.24 from your Hedgora reserve and $3.00 from your wallet", and "3 wallet prompts: a free signature, then protect, then add the reserve part".
+- Prompts counted: 3, as shown: the permit signature, [`createPolicyWithDepositPermit`](https://explorer.testnet.arc.io/tx/0x4668a58792cf3ec9b2ba329ba79a1224e59fc611f024e74694a4a438ccd734df) (block 76565234, 472,060 gas) and [`increaseAllocation`](https://explorer.testnet.arc.io/tx/0x711f199b408162bc419c3c84c8b343c113244ec42f49f4e526039972b0fc3d40) (block 76565238, 52,378 gas).
+- On chain: policy #10, allocation 22.250000 USDC, free reserve 0, quote `AboveTrigger` (so nothing was repaid).
+- The first attempt stopped at step 2: the Arc RPC refused the transaction, after the permit was signed; nothing was sent, and the page said so. The second attempt went through.
+- Then policy #10 was revoked and the reserve withdrawn to the same wallet (TESTNET_EVIDENCE.md, "Cleanup 2026-12-10").
+
+**Phone checks** (`apps/web/e2e/protect-ui.cjs`, 390×844 with touch, read-only wallet): 28 of 28 checks passed. They cover the term help (opens by tap, outside tap and Esc close it, focus returns, 44 × 44 px, stays on screen, also on Home), reserve first (offered and on, the split in the summary, the prompt count, reserve-only and option off), and the preset switch (asks, keeps, resets, switches at once without edits, Reset to preset). No horizontal scroll and no page errors.
 
 ## Found and fixed during these runs
 
@@ -89,8 +113,44 @@ No issue found for: **consistency and standards** (plain labels everywhere in th
 ## Still open
 
 - **Liquidity.** The test markets run dry when nobody supplies them; then "Open test loan" says so and stops. Someone has to top them up.
-- **Reserve first.** Stopping protection returns the funds to the Hedgora reserve, not to the wallet, and the Protect form always takes new funds from the wallet. It could use the free reserve first (one transaction, no permit).
-- **Preset switch.** Choosing another preset resets Advanced without saying so (section 4, #8).
-- **Health factor help.** The explanation is a tooltip that touch screens cannot open (section 4, #10).
+- **Reserve and wallet together.** A mix of both takes one prompt more than either alone, until a contract call takes both (section 5).
 - **EIP-5792.** The one-prompt test loan (`wallet_sendCalls`) is built but was not exercised with a wallet that supports it.
-- **People.** No session with real users yet.
+- **People.** No session with real users yet. The kit for it is below.
+
+## Session kit (sessions with people)
+
+For moderated sessions of about 30 minutes, one participant at a time, in person or by video with screen sharing. Five participants find most of the problems of a flow this size.
+
+### Before each session (the moderator)
+
+1. **Wallet.** A new browser profile with a wallet extension (MetaMask or Rabby), and a new account made for the session only; never a participant's own wallet. Write down its address.
+2. **Network.** Add Arc Testnet: chain ID 5042002, RPC `https://rpc.testnet.arc.io`, currency USDC, explorer `https://explorer.testnet.arc.io`. Or let the participant add it from the network chip in Hedgora, and note whether they manage.
+3. **Funds.** Get test USDC (and EURC for the euro market) for the account from the Circle faucet (`https://faucet.circle.com`, Arc Testnet). USDC also pays the network fees. About 20 USDC is enough.
+4. **Loan.** Leave the account without a loan: the first task opens one from /protect ("Mint test BTC", then "Open test loan"). Check beforehand that the test market can still lend (section "Still open", Liquidity); top it up if it cannot.
+5. **Price.** The BTC price follows Coinbase through the feed refresher on Railway; check that /home shows a recent price. Do not move the price during a session.
+6. **Recording.** Ask for consent to record the screen and voice (form below). Keep the recording and the notes under a participant number, never a name.
+7. **Reset.** After the session: stop the protection, withdraw, and do not reuse the account.
+
+### Tasks (read aloud, one at a time; do not show the page names)
+
+1. "You have just borrowed against your bitcoin. Find out how close the loan is to being liquidated." (Home, health factor; does the participant open the help?)
+2. "Protect the loan so it is repaid a little if bitcoin falls. Use the setting you think suits you." (/protect: preset, funds, prompts.)
+3. "Before you confirm, tell me what will happen to your money." (Reads "What you are signing"?)
+4. "Make the protection act a bit earlier than the preset, then go back to the preset." (Advanced, the preset confirm, Reset to preset.)
+5. "Stop the protection and get your money back." (Stop, then withdraw from the reserve.)
+6. "Protect the loan again." (Reserve first: does the participant notice that the money comes from the reserve, and the prompt count?)
+
+### During the session
+
+- Think-aloud: "Please say what you are looking for and what you expect to happen." Do not help unless the participant is stuck for 2 minutes; then note it as a failed task.
+- For each task, record: success (yes / with help / no), time, wallet prompts, errors, and what the participant said they expected before each prompt.
+- After each task: "How easy was that, from 1 (very hard) to 7 (very easy)?" (Single Ease Question).
+- At the end: the 10 questions of the System Usability Scale, then "What would you change first?"
+
+### Consent (read and ask before recording)
+
+"This is a test of the website, not of you. We record the screen and your voice to review later; the recording is kept by the project team only and deleted after the analysis. You can stop at any time. Do you agree?"
+
+### After all sessions
+
+Add a section to this file: the number of participants, the success rate and median time per task, the SEQ and SUS scores, each problem with how many participants hit it and a severity (as in section 4), and what was changed.

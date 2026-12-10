@@ -120,6 +120,61 @@ Keeper check, 07:25:48–07:40:48 UTC (15 minutes after the local copy stopped):
 `StalePrice` and no warning or error; every round read `NotActive` for policies #1–#7 and `AboveTrigger` for the live
 policies #8 and #9. `quote()` at block 76561566 gave the same, and the feeds were 222 s (USD) and 97 s (EUR) old.
 
+## Feed refresher threshold 0.5 % (2026-12-10)
+
+`FEED_DEVIATION_BPS=50` set on the Railway `feed-refresher` service at 08:19:42 UTC (commit 6a3f342). Start line of
+deployment `3b6663fb` at 08:20:03: `minMove="0.5 % (FEED_DEVIATION_BPS=50)"`, `maxAge="10 min"`. The keeper service
+(deployment `72897041`, same commit) started at 08:19:49 and logged no `StalePrice` and no error afterwards.
+
+Window: block 76566369 (08:21:09 UTC) to block 76570099 (about 08:52 UTC), 31 minutes, read by `eth_getLogs` on
+`PriceSet` of both feeds:
+
+| Feed | Time (UTC) | Nonce | Price | Why | Transaction |
+|---|---|---|---|---|---|
+| USD | 08:28:37 | 317 | 48,238.36 | age | [`0x967620ab…`](https://explorer.testnet.arc.io/tx/0x967620ab6c939dc04cc45a8c84d0038e7ffdd78e6aebd46d1efaeb0d5c702d6a) |
+| EUR | 08:29:42 | 318 | 44,456.27 | age | [`0xdef38d9a…`](https://explorer.testnet.arc.io/tx/0xdef38d9a6d838d04db957d2ff050b3c6b24e5807e9a365f515f7fbc1c8613f76) |
+| USD | 08:38:48 | 319 | 48,122.33 | age | [`0x95980788…`](https://explorer.testnet.arc.io/tx/0x95980788d5466b9e4f703acbe9540a9f42f05385649efab6f2749e3087470b96) |
+| EUR | 08:39:53 | 320 | 44,349.51 | age | [`0x92472153…`](https://explorer.testnet.arc.io/tx/0x924721538032fdc6134695b68010613b1cacf0652741a0cb069a476e42e402db) |
+| USD | 08:48:01 | 321 | 47,876.33 | move (−0.51 % after 9 min 13 s) | [`0x31323954…`](https://explorer.testnet.arc.io/tx/0x31323954a2e118d5091781f9e9bb79bb32c08027681657b436c8d3b3f8995460) |
+| EUR | 08:48:35 | 322 | 44,105.79 | age | [`0xa73e398b…`](https://explorer.testnet.arc.io/tx/0xa73e398b0c0c6da0835f4c3a2173840de982a52f428b793363cc7a4a9624e05c) |
+
+6 updates in 31 minutes, all from the feed owner, nonces 317–322 with no gap: about 12 an hour, against 37 an hour
+(local) and 55 an hour (Railway) at 0.1 %. In a quiet market the 10-minute age rule sets the floor (2 feeds × 6 an
+hour); a move above 0.5 % adds updates only when it happens before the feed is 10 minutes old.
+
+Cost: the feed owner's balance went from 40.678537 to 40.676515 USDC over the last two updates, 0.00101 USDC each
+(40,453 gas at 25 gwei, as measured before). At 12 an hour that is about 0.29 USDC a day, so the 40.68 USDC balance
+lasts about 140 days if the market stays quiet; at the 0.1 % rates above it would have lasted 31–46 days.
+
+## Cleanup 2026-12-10: proof policies stopped, funds back to their owner
+
+Policies #8 (USDC) and #9 (EURC) of the B1 proof on v4 belong to the proof "protected" wallet
+`0x42614A8782C36D94125d995f14BD12260e6E31D4` (not the bench wallet: `policy(id).owner` on chain). A scan of every
+policy on v3 (ids 1–6) and v4 (ids 1–10), and of the reserve of every owner, found money only there. Each step was
+signed by that wallet; every withdrawal went to that wallet. No transfer between wallets.
+
+| Step | Policy / token | Amount | Block | Transaction |
+|---|---|---|---|---|
+| `revokePolicy` | v4 #8, USDC | 10.173105 to the reserve | 76564816 | [`0x1e4098ba…`](https://explorer.testnet.arc.io/tx/0x1e4098bac822bec70929204a4b7b6ada8b80a3decc6bc43a9d3f8efce8cf4a22) |
+| `createPolicyWithDepositPermit` (UI, reserve-first run, below) | v4 #10, USDC | 3.004022 from the wallet | 76565234 | [`0x4668a587…`](https://explorer.testnet.arc.io/tx/0x4668a58792cf3ec9b2ba329ba79a1224e59fc611f024e74694a4a438ccd734df) |
+| `increaseAllocation` (UI) | v4 #10, USDC | 19.245978 from the reserve | 76565238 | [`0x711f199b…`](https://explorer.testnet.arc.io/tx/0x711f199b408162bc419c3c84c8b343c113244ec42f49f4e526039972b0fc3d40) |
+| `revokePolicy` | v4 #9, EURC | 15.000000 to the reserve | 76565264 | [`0x7baf4043…`](https://explorer.testnet.arc.io/tx/0x7baf404380aca41c2da1206f11504a90d27bbd7a6c8a8fc751ee509299ba9430) |
+| `revokePolicy` | v4 #10, USDC | 22.250000 to the reserve | 76565267 | [`0x18bb75f0…`](https://explorer.testnet.arc.io/tx/0x18bb75f0b1629048b9fe7636f6c39b6fc6cbc3f18a0f11070145a7d01e3c8fba) |
+| `withdraw` to `0x4261…31D4` | USDC | 22.250000 | 76565270 | [`0x8e844350…`](https://explorer.testnet.arc.io/tx/0x8e844350e0ddb4d21baf11a1dd2a5aee2e746093b58a3ae020edc1a38c5cb3f7) |
+| `withdraw` to `0x4261…31D4` | EURC | 31.172973 | 76565273 | [`0x1f957c70…`](https://explorer.testnet.arc.io/tx/0x1f957c70124b356a3884e3167b28bbb2a91e9966b8311f89aae9a11a9d299e1a) |
+
+After: `quote(8)`, `quote(9)` and `quote(10)` return skip 1 (`NotActive`); a new scan shows no live policy and a
+zero reserve for every owner on v3 and v4. Record: `bench/results/2026-12-10/recover-v4.json`
+(`node bench/recover-funds.mjs run v4`; `status v3` and `status v4` read the state without sending).
+
+**Reserve-first run.** Between the two cleanup steps, policy #10 was made through the UI from the reserve freed by
+#8 plus 3.004022 USDC from the wallet: 3 wallet prompts, as the page showed (permit signature, create, add from the
+reserve). Details: [USABILITY_TEST.md](USABILITY_TEST.md#5-reserve-first-preset-switch-and-term-help-2026-12-10).
+
+**Keeper key.** The `KEEPER_PRIVATE_KEY` line was removed from `keeper/.env` on the project owner's machine; the key
+stays in the Railway keeper service only. `bench/keeper-gas.mjs drain` and a local keeper in `bench/price-drop.mjs`
+now stop with a plain message ("Nothing was sent.") when it is not given in the shell.
+
 ## Transfers between project wallets (2026-12-10, v4 work)
 
 Only the two kinds agreed with the project owner: market liquidity for the proof from the bench wallet, and the keeper's
