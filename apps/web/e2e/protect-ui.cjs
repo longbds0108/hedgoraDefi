@@ -83,7 +83,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // ---- 2. Reserve first ----
   const reserve = p.getByLabel(/^Use .* already in your reserve$/);
   const hasReserve = await reserve.isVisible().catch(() => false);
-  check(hasReserve, 'free reserve offered: "Use X already in your reserve"', null);
+  // the option exists only when the wallet has a free reserve; without one the checks below cannot run
+  if (!hasReserve) console.log('SKIP  reserve first: this wallet has no free reserve now (stop a protection first to free some)');
   if (hasReserve) {
     check(await reserve.isChecked(), 'reserve option is on by default', null);
     const funds = p.getByLabel('Protection funds');
