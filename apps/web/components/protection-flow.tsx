@@ -57,7 +57,6 @@ export function ProtectionFlow() {
       {STEPS.map((s, i) => (
         <li key={s.n} data-active={active === i} onMouseEnter={() => setActive(i)}>
           <div className="pflow-icon">{s.icon}</div>
-          <span className="pflow-n">{s.n}</span>
           <h3>{s.title}</h3>
           <p>{s.text}</p>
           <div className="pflow-chip">{s.chip}</div>

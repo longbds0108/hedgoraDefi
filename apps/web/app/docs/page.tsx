@@ -15,8 +15,8 @@ const FAQ: [string, string][] = [
 ];
 
 const TOC = [
-  ['overview', '01 Overview'], ['risk-model', '02 Risk model'], ['policy', '03 Policy parameters'], ['reserve', '04 Reserve ledger'],
-  ['execution', '05 Execution flow'], ['security', '06 Security model'], ['network', '07 Networks'], ['status', '08 Build status'], ['sources', '09 Sources'], ['architecture', '10 Architecture'], ['faq', '11 FAQ'],
+  ['overview', 'Overview'], ['risk-model', 'Risk model'], ['policy', 'Policy parameters'], ['reserve', 'Reserve ledger'],
+  ['execution', 'Execution flow'], ['security', 'Security model'], ['network', 'Networks'], ['status', 'Build status'], ['sources', 'Sources'], ['architecture', 'Architecture'], ['faq', 'FAQ'],
 ] as const;
 
 export default function Docs() {
@@ -36,13 +36,13 @@ export default function Docs() {
           </header>
 
           <section id="overview">
-            <span className="technical-label">01 / Overview</span>
+            <span className="technical-label">Overview</span>
             <h2>A reserve, a policy, a bounded trigger.</h2>
             <p>You hold a lending position with volatile collateral and USDC or EURC debt. You deposit the same stablecoin into a reserve you own and sign a policy: a trigger health factor, a target health factor and spending limits. When the position’s health factor falls to the trigger, anyone may call executeProtection (Hedgora runs a keeper, and a policy can opt into keeper-only). The executor re-reads state, re-validates every condition, repays the computed amount from your allocation and emits an event with the before and after state.</p>
           </section>
 
           <section id="risk-model">
-            <span className="technical-label">02 / Risk model</span>
+            <span className="technical-label">Risk model</span>
             <h2>Deterministic, integer fixed-point.</h2>
             <p>All values use 18-decimal fixed point (WAD). The same functions drive the app’s previews and the simulator.</p>
             <pre>{`HF       = collateral × price × liquidationThreshold / debt
@@ -52,7 +52,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
           </section>
 
           <section id="policy">
-            <span className="technical-label">03 / Policy parameters</span>
+            <span className="technical-label">Policy parameters</span>
             <h2>Five numbers and a deadline.</h2>
             <dl className="kv">
               <div><dt>Trigger HF</dt><dd>&gt; 1.00 — execution allowed at or below</dd></div>
@@ -66,13 +66,13 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
           </section>
 
           <section id="reserve">
-            <span className="technical-label">04 / Reserve ledger</span>
+            <span className="technical-label">Reserve ledger</span>
             <h2>Free plus allocated, per owner, per stablecoin.</h2>
             <p>The reserve keeps one ledger for USDC and one for EURC. A policy spends only the reserve of its position’s debt asset: USDC debt is repaid with USDC, EURC debt with EURC. No currency conversion happens inside a repayment, so there is no FX slippage or FX oracle in the execution path. Deposits require an exact ERC-20 approval, never unlimited. Free balance is withdrawable at any time. Allocated balance is bound to one policy and can only repay that policy’s position. The reserve earns no yield.</p>
           </section>
 
           <section id="execution">
-            <span className="technical-label">05 / Execution flow</span>
+            <span className="technical-label">Execution flow</span>
             <h2>Atomic or nothing.</h2>
             <ol className="timeline">
               <li data-tone="info"><span className="t-title">Keeper (or anyone) observes HF ≤ trigger</span><span className="t-meta">simulates first, submits executeProtection(id, version), or executeProtectionWithPrice(id, version, update) to push a signed oracle update in the same transaction</span></li>
@@ -84,7 +84,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
           </section>
 
           <section id="security">
-            <span className="technical-label">06 / Security model</span>
+            <span className="technical-label">Security model</span>
             <h2>What each actor can and cannot do.</h2>
             <dl className="kv">
               <div><dt>Owner</dt><dd>deposit, withdraw free, create, edit, pause, revoke</dd></div>
@@ -95,7 +95,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
           </section>
 
           <section id="network">
-            <span className="technical-label">07 / Network</span>
+            <span className="technical-label">Network</span>
             <h2>Arc Mainnet and Testnet.</h2>
             <p>Hedgora can read either network; pick one from the network menu. Both share the same rules: USDC is the gas token (native 18 decimals and the 6-decimal ERC-20 interface are one balance), ~0.5 s blocks, deterministic sub-second finality with no reorgs (Malachite BFT), a 20 Gwei minimum base fee, CCTP domain {CCTP_DOMAIN_ARC}, and no native oracle (third-party providers: Chainlink, Chronicle, Pyth, RedStone, Stork). Hedgora contracts are deployed on Arc Testnet only, not on Arc Mainnet.</p>
             <div className="doc-net-grid">
@@ -120,7 +120,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
           </section>
 
           <section id="status">
-            <span className="technical-label">08 / Build status</span>
+            <span className="technical-label">Build status</span>
             <h2>What exists today.</h2>
             <dl className="kv">
               <div><dt>Web app</dt><dd className="t-success">built · reads Arc Mainnet or Testnet</dd></div>
@@ -139,7 +139,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
             <p>The app shows only real on-chain reads. Until contracts are deployed, screens say so instead of showing sample data. <Link className="link" href="/home">Open the app →</Link></p>
           </section>
           <section id="sources">
-            <span className="technical-label">09 / Sources</span>
+            <span className="technical-label">Sources</span>
             <h2>Where every external address comes from.</h2>
             <p>Each Arc address Hedgora uses was taken from official documentation and checked on chain. The full list, with the check made for each, is in <a className="link" href="https://github.com/longbds0108/hedgoraDefi/blob/main/docs/SOURCES.md" target="_blank" rel="noreferrer">docs/SOURCES.md ↗</a>.</p>
             <dl className="kv">
@@ -153,19 +153,19 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
             </dl>
           </section>
           <section id="architecture">
-            <span className="technical-label">10 / Architecture</span>
+            <span className="technical-label">Architecture</span>
             <h2>Off-chain triggers. On-chain truth.</h2>
             <p>Thirteen components across one trust boundary. Select a node to read its responsibility.</p>
             <ArchitectureDiagram />
           </section>
 
           <section id="faq">
-            <span className="technical-label">11 / FAQ</span>
+            <span className="technical-label">FAQ</span>
             <h2>Straight answers.</h2>
             <div className="faq">
               {FAQ.map(([q, a], i) => (
                 <details key={q} open={i === 0}>
-                  <summary><span className="n">Q.{String(i + 1).padStart(2, '0')}</span>{q}<span className="plus" aria-hidden>+</span></summary>
+                  <summary>{q}<span className="plus" aria-hidden>+</span></summary>
                   <p>{a}</p>
                 </details>
               ))}

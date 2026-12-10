@@ -27,7 +27,7 @@ function NavLink({ href, label, code, onNavigate }: { href: string; label: strin
   const path = usePathname();
   return (
     <Link href={href} className="nav-item" aria-current={path.startsWith(href) ? 'page' : undefined} title={label} onClick={onNavigate}>
-      <span className="nav-code">{code}</span><span className="nav-label">{label}</span>
+      <span className="nav-code nav-num">{code}</span><span className="nav-label">{label}</span>
     </Link>
   );
 }
@@ -159,8 +159,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="app-main">
         <header className="app-topbar">
           <nav className="breadcrumb" aria-label="Breadcrumb">
-            <span className="desktop-only t-primary">{crumb.code}</span>
-            {crumb.group !== crumb.label && <><span className="desktop-only">{crumb.group}</span><span className="desktop-only">/</span></>}
             <span aria-current="page">{crumb.label}</span>
           </nav>
           <div className="topbar-actions">
@@ -185,7 +183,7 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: React
   const crumb = findCrumb(usePathname());
   return (
     <div className="page-header">
-      <div><span className="technical-label page-code">{crumb.code} · {crumb.group}</span><h1>{title}</h1>{sub && <p>{sub}</p>}</div>
+      <div><h1>{title}</h1>{sub && <p>{sub}</p>}</div>
       {actions && <div className="actions">{actions}</div>}
     </div>
   );

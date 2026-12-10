@@ -6,10 +6,10 @@ import { LuminousCore } from '@/components/luminous-core';
 import { TokenIcon } from '@/components/ui';
 import { AppTour, BuildStatus, SecurityActors } from '@/components/landing-app';
 
-function Index({ n, label, title, lead }: { n: string; label: string; title: React.ReactNode; lead?: React.ReactNode }) {
+function Index({ label, title, lead }: { label: string; title: React.ReactNode; lead?: React.ReactNode }) {
   return (
     <div className="ed-index">
-      <span className="technical-label">{n} / {label}</span>
+      <span className="technical-label">{label}</span>
       <div>
         <h2 className="ed-title">{title}</h2>
         {lead && <p className="ed-lead">{lead}</p>}
@@ -38,7 +38,6 @@ export default function Landing() {
                     <Link href="/simulator" className="luminous-button">Try the simulator</Link>
                     <a href="#system" className="text-link">How it works ↓</a>
                   </div>
-                  <p className="tiny muted" style={{ marginTop: 12 }}>No wallet needed.</p>
                 </div>
               </div>
               <HeroArt />
@@ -51,7 +50,7 @@ export default function Landing() {
         {/* ---------- 01 THE RISK ---------- */}
         <section className="ed-section" id="product">
           <div className="landing-container">
-            <Index n="01" label="The risk" title="Prices fall. Debt doesn’t." />
+            <Index label="The risk" title="Prices fall. Debt doesn’t." />
             <RiskStudy />
           </div>
         </section>
@@ -59,7 +58,7 @@ export default function Landing() {
         {/* ---------- 02 THE SYSTEM ---------- */}
         <section className="ed-section technical-canvas" id="system">
           <div className="landing-container">
-            <Index n="02" label="How it works" title="Monitor. Trigger. Repay." />
+            <Index label="How it works" title="Monitor. Trigger. Repay." />
             <ProtectionFlow />
             <dl className="arc-facts" aria-label="Why Arc">
               <div><dt>~0.5 s</dt><dd>Block time, measured on Arc Testnet: 400 blocks in 202 s (2026-12-06). The testnet keeper runs at most one round every 2 s; see the status section.</dd></div>
@@ -73,7 +72,7 @@ export default function Landing() {
         {/* ---------- 03 THE POLICY ---------- */}
         <section className="ed-section" id="policy">
           <div className="landing-container">
-            <Index n="03" label="The policy" title="Five numbers. One policy." />
+            <Index label="The policy" title="Five numbers. One policy." />
             <PolicyLab />
           </div>
         </section>
@@ -81,7 +80,7 @@ export default function Landing() {
         {/* ---------- 04 THE RESERVE ---------- */}
         <section className="ed-section" id="reserve">
           <div className="landing-container">
-            <Index n="04" label="The reserve" title="Your stablecoins. One direction." />
+            <Index label="The reserve" title="Your stablecoins. One direction." />
             <div className="reserve-flow">
               <ReserveFlow />
               <div className="stack-lg">
@@ -103,7 +102,7 @@ export default function Landing() {
         {/* ---------- 05 THE APP ---------- */}
         <section className="ed-section technical-canvas" id="app">
           <div className="landing-container">
-            <Index n="05" label="The app" title="Ten screens. One loan, fully watched." />
+            <Index label="The app" title="Ten screens. One loan, fully watched." />
             <AppTour />
           </div>
         </section>
@@ -111,7 +110,7 @@ export default function Landing() {
         {/* ---------- 06 THE EVIDENCE ---------- */}
         <section className="ed-section" id="evidence">
           <div className="landing-container">
-            <Index n="06" label="The evidence" title="Every execution leaves a receipt." lead="Arc finality is deterministic: once the block commits, the receipt is final." />
+            <Index label="The evidence" title="Every execution leaves a receipt." lead="Arc finality is deterministic: once the block commits, the receipt is final." />
             <div className="lh-receipt-head">
               <span className="technical-label">Execution receipt</span>
               <span className="lh-status">Illustrative example</span>
@@ -141,7 +140,7 @@ export default function Landing() {
         {/* ---------- 07 THE SECURITY ---------- */}
         <section className="ed-section technical-canvas" id="security">
           <div className="landing-container">
-            <Index n="07" label="The security" title="Bounded by design." lead="Four roles. Each one can do only what the contract allows." />
+            <Index label="The security" title="Bounded by design." lead="Four roles. Each one can do only what the contract allows." />
             <SecurityActors />
           </div>
         </section>
@@ -149,7 +148,7 @@ export default function Landing() {
         {/* ---------- 08 STATUS ---------- */}
         <section className="ed-section" id="status">
           <div className="landing-container">
-            <Index n="08" label="Status" title="Where it stands." lead="What runs today, what comes next, and what is only planned." />
+            <Index label="Status" title="Where it stands." lead="What runs today, what comes next, and what is only planned." />
             <BuildStatus />
           </div>
         </section>
@@ -158,7 +157,7 @@ export default function Landing() {
         <section className="access" id="access">
           <LuminousCore variant="access" />
           <div className="access-copy">
-            <span className="technical-label">09 / Access the system</span>
+            <span className="technical-label">Access the system</span>
             <h2 className="editorial-heading">Hold the line.</h2>
             <div className="hero-actions" style={{ marginTop: 0, justifyContent: 'center' }}>
               <Link href="/home" className="luminous-button">Launch app</Link>

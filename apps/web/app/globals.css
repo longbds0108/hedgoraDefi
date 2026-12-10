@@ -1507,3 +1507,7 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 /* Status columns: keep each state's accent on the whole border, drop the light bar on top */
 .status-col.is-built { border-color: rgba(116, 217, 178, 0.45); box-shadow: none; }
 .status-col.is-next  { border-color: rgba(180, 223, 255, 0.45); box-shadow: none; }
+
+/* Page numbers (01, 02 …) only where they replace the label: the collapsed sidebar rail. */
+.nav-item .nav-num { display: none; }
+.app-shell[data-collapsed='true'] .nav-item .nav-num { display: inline; }

@@ -88,7 +88,7 @@ export function NetworkSwitch() {
 }
 
 const NAV = [
-  ['01.', 'Product', '/#product'], ['02.', 'How it works', '/#system'], ['03.', 'The app', '/#app'], ['04.', 'Security', '/#security'], ['05.', 'Docs', '/docs'],
+  ['Product', '/#product'], ['How it works', '/#system'], ['The app', '/#app'], ['Security', '/#security'], ['Docs', '/docs'],
 ] as const;
 
 export function SiteNav() {
@@ -110,7 +110,7 @@ export function SiteNav() {
       <div className="landing-container inner">
         <Link href="/" aria-label="Hedgora home" className="site-logo-link"><img src="/brand/hedgora-logo.png" alt="Hedgora" className="site-logo" width={96} height={32} /></Link>
         <nav className="links" aria-label="Primary">
-          {NAV.map(([n, l, h]) => <Link key={h} href={h}><span className="n">{n}</span>{l}</Link>)}
+          {NAV.map(([l, h]) => <Link key={h} href={h}>{l}</Link>)}
         </nav>
         <div className="end">
           <span className="desktop-net"><NetworkSwitch /></span>
@@ -122,7 +122,7 @@ export function SiteNav() {
       </div>
       {open && (
         <nav id="mnav" className="mobile-nav" aria-label="Mobile">
-          {NAV.map(([n, l, h]) => <Link key={h} href={h} onClick={() => setOpen(false)}><span className="n">{n}</span>{l}</Link>)}
+          {NAV.map(([l, h]) => <Link key={h} href={h} onClick={() => setOpen(false)}>{l}</Link>)}
           <div className="mobile-nav-foot"><NetworkSwitch /></div>
         </nav>
       )}
@@ -133,12 +133,12 @@ export function SiteNav() {
 /* ---------------- Hero annotations ---------------- */
 
 /** World-space anchors on the core (units match lib/core-scene). Labels are placed as fractions of the art box. */
-const ANNOTATIONS: { code: string; text: string; at: [number, number]; label: [number, number]; side: 'l' | 'r' }[] = [
-  { code: 'POLICY_LAYER', text: 'Your limits.', at: [-1.22, 1.36], label: [0.03, 0.07], side: 'l' },
-  { code: 'RISK_ENGINE', text: 'Live health factor.', at: [-0.12, 0.06], label: [0.02, 0.53], side: 'l' },
-  { code: 'ONCHAIN_PROOF', text: 'Verifiable receipts.', at: [-0.92, -1.42], label: [0.05, 0.82], side: 'l' },
-  { code: 'AUTO_REPAY', text: 'Bounded repayment.', at: [1.28, 1.02], label: [0.74, 0.1], side: 'r' },
-  { code: 'STABLE_RESERVE', text: 'USDC · EURC.', at: [1.22, -1.08], label: [0.76, 0.72], side: 'r' },
+const ANNOTATIONS: { code: string; at: [number, number]; label: [number, number]; side: 'l' | 'r' }[] = [
+  { code: 'POLICY_LAYER', at: [-1.22, 1.36], label: [0.03, 0.07], side: 'l' },
+  { code: 'RISK_ENGINE', at: [-0.12, 0.06], label: [0.02, 0.53], side: 'l' },
+  { code: 'ONCHAIN_PROOF', at: [-0.92, -1.42], label: [0.05, 0.82], side: 'l' },
+  { code: 'AUTO_REPAY', at: [1.28, 1.02], label: [0.74, 0.1], side: 'r' },
+  { code: 'STABLE_RESERVE', at: [1.22, -1.08], label: [0.76, 0.72], side: 'r' },
 ];
 
 export function HeroArt() {
@@ -204,7 +204,6 @@ export function HeroArt() {
               <div key={a.code} className="annot-label" data-side={a.side}
                 style={{ left: a.label[0] * geo.w, top: a.label[1] * geo.h, animationDelay: delay }}>
                 <span className="technical-label">[ {a.code} ]</span>
-                <p>{a.text}</p>
               </div>
             );
           })}
@@ -220,7 +219,7 @@ export function HeroArt() {
 export function AnnotationList() {
   return (
     <ul className="annot-list" aria-label="System components">
-      {ANNOTATIONS.map((a) => <li key={a.code}><span className="technical-label">[ {a.code} ]</span><span>{a.text}</span></li>)}
+      {ANNOTATIONS.map((a) => <li key={a.code}><span className="technical-label">[ {a.code} ]</span></li>)}
     </ul>
   );
 }
