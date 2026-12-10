@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NETWORKS, NETWORK_IDS } from '@/lib/chain';
 import { fmtBlock, useNetworkStatus } from '@/lib/network';
 import { compute, fmtAmt, fmtHf, hfAtPrice, toNum, w } from '@/lib/risk';
@@ -157,7 +157,7 @@ export function SecurityActors() {
   );
 }
 
-/* ---------- Build status: three stage cards (built on top, next and planned below), details behind a toggle ---------- */
+/* ---------- Build status: three stage cards (built on top, next and planned below), details slide up on hover or tap ---------- */
 type Stage = 'built' | 'next' | 'planned';
 const STAGES: { state: Stage; title: string; items: string[] }[] = [
   { state: 'built', title: 'Built', items: [
@@ -194,16 +194,47 @@ function StageCard({ state, title, items }: { state: Stage; title: string; items
     <article className={`stage-card is-${state}`} data-open={open}>
       <span className="stage-cross is-l" aria-hidden /><span className="stage-cross is-r" aria-hidden />
       <StageGlyph state={state} />
-      <button type="button" className="stage-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
-        <span className="stage-title">{title}</span>
-        <span className="stage-count">{items.length}</span>
-        <svg className="stage-expand" viewBox="0 0 20 20" aria-hidden>{open
-          ? <path d="M4 16l5-5M9 11H5M9 11v4M16 4l-5 5M11 9h4M11 9V5" />
-          : <path d="M3 17l6-6M3 17h4M3 17v-4M17 3l-6 6M17 3h-4M17 3v4" />}</svg>
-        <span className="sr-only">{open ? 'Hide' : 'Show'} the list</span>
-      </button>
-      <ul id={id} className="stage-list" hidden={!open}>{items.map((i) => <li key={i}>{i}</li>)}</ul>
+      <div className="stage-body">
+        <button type="button" className="stage-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+          <span className="stage-title">{title}</span>
+          <span className="stage-count">{items.length}</span>
+          <svg className="stage-expand" viewBox="0 0 20 20" aria-hidden>
+            {open
+              ? <><path d="M4 16l5-5M9 11H5M9 11v4" /><path d="M16 4l-5 5M11 9h4M11 9V5" /></>
+              : <><path d="M3 17l6-6M3 17h4M3 17v-4" /><path d="M17 3l-6 6M17 3h-4M17 3v4" /></>}
+          </svg>
+          <span className="sr-only">{open ? 'Hide' : 'Show'} the list</span>
+        </button>
+        <ul id={id} className="stage-list">{items.map((i) => <li key={i}>{i}</li>)}</ul>
+      </div>
     </article>
+  );
+}
+
+/** Dotted connector from the top card to the two below, drawn at the measured width so the dots stay round; the dots flow downward. */
+function StageLink() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const c = w / 2, l = (w - 32) / 4, r = w - l, mid = 22, h = 44, k = 10;
+  return (
+    <div ref={ref} className="stage-link" aria-hidden>
+      {w > 0 && (
+        <svg width={w} height={h}>
+          <g className="is-split">
+            <path d={`M${c} 0V${mid - k}Q${c} ${mid} ${c - k} ${mid}H${l + k}Q${l} ${mid} ${l} ${mid + k}V${h}`} />
+            <path d={`M${c} 0V${mid - k}Q${c} ${mid} ${c + k} ${mid}H${r - k}Q${r} ${mid} ${r} ${mid + k}V${h}`} />
+          </g>
+          <path className="is-stem" d={`M${c} 0V${h}`} />
+        </svg>
+      )}
+    </div>
   );
 }
 
@@ -212,7 +243,7 @@ export function BuildStatus() {
   return (
     <div className="stage-tree">
       <div className="stage-top"><StageCard {...built} /></div>
-      <div className="stage-link" aria-hidden><span className="is-stem" /><span className="is-bar" /><span className="is-left" /><span className="is-right" /></div>
+      <StageLink />
       <div className="stage-row"><StageCard {...next} /><StageCard {...planned} /></div>
     </div>
   );
