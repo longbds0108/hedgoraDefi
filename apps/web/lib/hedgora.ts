@@ -29,18 +29,19 @@ export type PolicyStatusOnChain = 'none' | 'active' | 'paused' | 'revoked';
 const STATUS: PolicyStatusOnChain[] = ['none', 'active', 'paused', 'revoked'];
 export const SKIP = ['None', 'NotActive', 'Expired', 'Cooldown', 'AdapterDisabled', 'OwnerChanged', 'WrongToken', 'NoDebt', 'StalePrice', 'AboveTrigger', 'NothingToRepay'] as const;
 export type Skip = (typeof SKIP)[number];
+/** Why a repayment cannot be sent right now, in one plain sentence with what to do. The on-chain name is the key. */
 export const SKIP_TEXT: Record<Skip, string> = {
-  None: 'Executable now',
-  NotActive: 'Policy is not active',
-  Expired: 'Policy has expired',
-  Cooldown: 'Cooling down after the last repayment',
-  AdapterDisabled: 'Lending adapter disabled by admin',
-  OwnerChanged: 'Position owner changed',
-  WrongToken: 'Debt asset changed',
-  NoDebt: 'No debt to repay',
-  StalePrice: 'Oracle price is stale, keeper must wait',
-  AboveTrigger: 'Health factor is above the trigger',
-  NothingToRepay: 'Limits leave nothing to repay (allocation, per-execution or daily limit)',
+  None: 'A repayment can be sent now.',
+  NotActive: 'Protection is paused or stopped. Resume it to turn it back on.',
+  Expired: 'Protection has ended. Change the end date to turn it back on.',
+  Cooldown: 'A repayment was just made; the next one waits a short time. Nothing to do.',
+  AdapterDisabled: 'The admin switched this market off in Hedgora. Stop protection to get the funds back.',
+  OwnerChanged: 'The loan moved to another wallet. Stop protection to get the funds back.',
+  WrongToken: 'The loan is now in another currency. Stop protection to get the funds back.',
+  NoDebt: 'The loan is fully repaid; nothing to do. Stop protection to get the funds back.',
+  StalePrice: 'The BTC price is out of date; repayments wait until it updates. Nothing to do.',
+  AboveTrigger: 'Your loan is safe; nothing to do.',
+  NothingToRepay: 'The protection funds or today\'s limit are used up. Top up, or wait for the next day (UTC).',
 };
 
 /* ---------- shapes ---------- */
@@ -91,6 +92,8 @@ export interface Portfolio {
   positions: PositionLive[];
   policies: PolicyLive[];
   maxOracleAge: number; paused: boolean;
+  /** Unix time the admin pause ends (0 when never paused). Older deployments without it read 0. */
+  pausedUntil: number;
 }
 
 const stableOf = (net: ArcNetwork, token: string): Stable | null =>
@@ -180,10 +183,11 @@ export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Po
     };
   }));
 
-  const [ids, maxOracleAge, paused] = await Promise.all([
+  const [ids, maxOracleAge, paused, pausedUntil] = await Promise.all([
     c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'policiesOf', args: [owner] }),
     c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'maxOracleAge' }),
     c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'paused' }),
+    c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'pausedUntil' }).catch(() => 0n),
   ]);
   const policiesP = Promise.all(ids.map(async (id): Promise<PolicyLive> => {
     const [p, allocation, remainingDaily, q] = await Promise.all([
@@ -214,7 +218,7 @@ export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Po
     block: blockNumber, blockTime: Number(blk.timestamp), at: Date.now(),
     reserves: Object.fromEntries(reserves.map((r) => [r.token, r])) as Record<Stable, ReserveRow>,
     positions, policies: policies.sort((a, b) => Number(b.id - a.id)),
-    maxOracleAge: Number(maxOracleAge), paused,
+    maxOracleAge: Number(maxOracleAge), paused, pausedUntil: Number(pausedUntil),
   };
 }
 
@@ -360,22 +364,35 @@ export async function readActivity(net: ArcNetwork, owner: Address, policyIds: b
 
 /* ---------- errors: decode reverts into plain sentences ---------- */
 const ERROR_TEXT: Record<string, (args: readonly unknown[]) => string> = {
-  InsufficientFree: () => 'Not enough free reserve. Withdraw or deposit so the free balance covers this amount.',
-  InsufficientAllocation: () => 'The policy allocation is smaller than this amount.',
+  InsufficientFree: () => 'Your free Hedgora reserve is smaller than this amount. Enter less, or deposit first.',
+  InsufficientAllocation: () => 'The protection funds are smaller than this amount. Enter less.',
   ZeroAmount: () => 'Enter an amount above zero.',
-  UnsupportedToken: () => 'This token is not supported by the reserve vault.',
-  NotPolicyOwner: () => 'Only the policy owner can do this.',
-  NotPositionOwner: () => 'This position belongs to another address.',
-  PositionAlreadyProtected: (a) => `This position already has live policy #${String(a[0])}.`,
-  BadStatus: (a) => `Not allowed while the policy is ${STATUS[Number(a[0])] ?? 'in this state'}.`,
-  InvalidParams: (a) => `Invalid policy parameter: ${String(a[0])}.`,
-  NotExecutable: (a) => `Not executable: ${SKIP_TEXT[SKIP[Number(a[0])]] ?? 'skipped'}.`,
-  NotKeeper: () => 'This policy is keeper-only: only allowlisted keepers may execute it.',
+  UnsupportedToken: () => 'Hedgora does not accept this currency. Use USDC or EURC.',
+  NotPolicyOwner: () => 'Only the wallet that set up this protection can change it. Switch to that wallet.',
+  NotPositionOwner: () => 'This loan belongs to another wallet. Switch to the wallet that owns it.',
+  PositionAlreadyProtected: () => 'This loan is already protected. Reload the page to see its protection.',
+  BadStatus: (a) => `Not possible while protection is ${STATUS[Number(a[0])] === 'revoked' ? 'stopped' : STATUS[Number(a[0])] ?? 'in this state'}. Reload the page.`,
+  InvalidParams: (a) => `One setting is not accepted (${String(a[0])}). Open Advanced and check it.`,
+  NotExecutable: (a) => SKIP_TEXT[SKIP[Number(a[0])]] ?? 'A repayment cannot be sent right now.',
+  NotKeeper: () => 'Only Hedgora\'s allowlisted bots may repay this loan. Nothing to do.',
   EnforcedPause: () => 'The admin has paused new exposure (new policies, added funds, resumes). Each pause lasts at most 7 days; the admin can pause again. A pause only blocks new exposure; protection, revokes and withdrawals keep working.',
   ExpectedPause: () => 'Hedgora is not paused.',
   VersionChanged: (a) => `The policy changed since it was read (version ${String(a[0])} → ${String(a[1])}). Nothing was executed; the page re-reads the new terms.`,
-  ExecutorNotBound: () => 'The protection manager has no repay executor yet.',
-  HfNotImproved: () => 'The repayment did not raise the health factor, so the contract undid it.',
+  ExecutorNotBound: () => 'Hedgora is not fully set up on this network yet. Try again later.',
+  HfNotImproved: () => 'The repayment would not have made the loan safer, so the contract undid it. Nothing was spent.',
+  RepayNotApplied: () => 'The lending market did not apply the repayment, so the contract undid it. Nothing was spent.',
+  FundsLeftOver: () => 'The lending market left funds unused, so the contract undid the repayment. Nothing was spent.',
+  NotManager: () => 'Only the Hedgora contract may do this.',
+  NotDeployer: () => 'Only the deployer may do this.',
+  AlreadyBound: () => 'This contract is already set up.',
+  ExecutorAlreadyBound: () => 'This contract is already set up.',
+  ExecutorMismatch: () => 'This contract is set up for another Hedgora deployment.',
+  ZeroAddress: () => 'An address is missing.',
+  ZeroManager: () => 'An address is missing.',
+  UnexpectedEther: () => 'This call takes no USDC value. Send it again without a value.',
+  RefundFailed: () => 'The refund of unused gas money failed. Try again.',
+  ERC2612ExpiredSignature: () => 'The signature expired. Press the button again for a fresh one.',
+  ERC2612InvalidSigner: () => 'The signature does not match this wallet. Press the button again.',
   EmptyPriceUpdate: () => 'No signed price update was supplied.',
   AlreadyQueued: () => 'This admin change is already queued.',
   NotQueued: () => 'This admin change was never queued.',
@@ -405,8 +422,10 @@ export function explainError(e: unknown): string {
     const rev = e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null;
     const name = rev?.data?.errorName;
     if (name && ERROR_TEXT[name]) return ERROR_TEXT[name](rev?.data?.args ?? []);
-    if (name) return `Reverted: ${name}.`;
-    if (rev?.reason) return `Reverted: ${rev.reason}.`;
+    if (name) return `The contract refused this (${name}). Nothing was sent.`;
+    if (rev?.reason) return /permit|signature/i.test(rev.reason) ? 'The signature was not accepted. Press the button again for a fresh one. Nothing was sent.' : `The contract refused this: ${rev.reason}. Nothing was sent.`;
+    const raw = (rev as any)?.raw as string | undefined;
+    if (raw && raw.length >= 10) return `The contract refused this with code ${raw.slice(0, 10)}, which Hedgora cannot read. Nothing was sent. Open the contract on the explorer for details.`;
     return e.shortMessage;
   }
   const any = e as any;

@@ -136,7 +136,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
               <div><dt>{INTEGRATIONS.morpho.name} adapter</dt><dd className="t-warning">{INTEGRATIONS.morpho.short}: {INTEGRATIONS.morpho.detail}</dd></div>
               <div><dt>{INTEGRATIONS.aaveV4.name} adapter</dt><dd className="t-warning">{INTEGRATIONS.aaveV4.short}: {INTEGRATIONS.aaveV4.detail}</dd></div>
             </dl>
-            <p>The app shows only real on-chain reads. Until contracts are deployed, screens say so instead of showing sample data. <Link className="link" href="/dashboard">Open the app →</Link></p>
+            <p>The app shows only real on-chain reads. Until contracts are deployed, screens say so instead of showing sample data. <Link className="link" href="/home">Open the app →</Link></p>
           </section>
           <section id="sources">
             <span className="technical-label">09 / Sources</span>

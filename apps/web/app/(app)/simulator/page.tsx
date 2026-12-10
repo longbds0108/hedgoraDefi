@@ -42,7 +42,7 @@ export default function SimulatorPage() {
         <p className="tiny" style={{ margin: 0 }}>
           {q.skip === 'None'
             ? <>The keeper would repay <strong>{fmtTok(q.amount, dec, 6)} {p.market.debt}</strong> now (target needs {fmtTok(q.desired, dec, 6)}). HF {fmtHf(q.hf)}.</>
-            : <>{SKIP_TEXT[q.skip]}. Nothing would be repaid at this block.</>}
+            : <>{SKIP_TEXT[q.skip]} Nothing would be repaid at this block.</>}
         </p>
         <p className="tiny muted" style={{ margin: 0 }}>This is what the contract itself computes; the estimate above uses the same arithmetic and rounding.</p>
       </>

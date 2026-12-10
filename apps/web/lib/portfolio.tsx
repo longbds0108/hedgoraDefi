@@ -5,16 +5,22 @@
  * Reads come from lib/hedgora.ts at one block; writes go simulate → wallet signature → receipt.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { type Abi, type Address, type Hex } from 'viem';
+import { type Abi, type Address, type Hex, type WalletClient } from 'viem';
 import { getAccount, getWalletClient, switchChain } from 'wagmi/actions';
 import { useApp } from './app-state';
 import { wagmiConfig } from './wallet-config';
 import { explainError, readActivity, readClient, readPortfolio, type ActivityResult, type Portfolio } from './hedgora';
 
 export interface TxCall { address: Address; abi: Abi; functionName: string; args?: readonly unknown[] }
-export interface TxStepDef { label: string; call: TxCall }
+/**
+ * One wallet interaction. `call` sends a transaction (simulated first). `sign` asks for an off-chain signature
+ * (an EIP-2612 permit, no gas): it runs instead of a transaction. `call` may be a function, built when the step
+ * starts, so it can use what an earlier `sign` step produced.
+ */
+export interface TxStepDef { label: string; call?: TxCall | (() => TxCall); sign?: (wallet: WalletClient) => Promise<void> }
 export type TxStepState = 'waiting' | 'simulating' | 'signing' | 'mining' | 'done' | 'failed';
-export interface TxStep { label: string; state: TxStepState; hash?: Hex; error?: string }
+/** `to`: the contract called, linked on the explorer when a step fails before it has a hash. */
+export interface TxStep { label: string; state: TxStepState; hash?: Hex; error?: string; to?: Address }
 export interface TxRun { id: number; title: string; steps: TxStep[]; done: boolean; ok: boolean }
 
 interface PortfolioState {
@@ -33,6 +39,11 @@ interface PortfolioState {
   busy: boolean;
   /** Runs the steps in order; stops at the first failure. Resolves true when every step is mined successfully. */
   send: (title: string, steps: TxStepDef[]) => Promise<boolean>;
+  /**
+   * Transactions only (no `sign` steps). One wallet prompt through EIP-5792 wallet_sendCalls when the wallet says it
+   * can run the calls atomically on this chain; otherwise the same steps one by one through `send`.
+   */
+  sendBatch: (title: string, steps: TxStepDef[]) => Promise<boolean>;
   clearRun: () => void;
 }
 
@@ -126,7 +137,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     let ok = true;
     let lastBlock: bigint | undefined;
     for (let i = 0; i < defs.length; i++) {
-      const { call } = defs[i];
+      const def = defs[i];
       let sentHash: Hex | undefined;
       try {
         // The wallet may have changed account or network since the page loaded: check right before signing.
@@ -137,12 +148,23 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
         // Ask the connector for the chain the wallet is really on, and switch it before signing if needed.
         const walletChain = acct.connector ? await acct.connector.getChainId() : acct.chainId;
         if (walletChain !== net.chainId) await switchChain(wagmiConfig, { chainId: net.chainId });
-        update(i, { state: 'simulating' });
+        const wallet = await getWalletClient(wagmiConfig, { chainId: net.chainId });
+        if (def.sign) {
+          update(i, { state: 'signing' });
+          await def.sign(wallet);
+          update(i, { state: 'done' });
+          continue;
+        }
+        const call = typeof def.call === 'function' ? def.call() : def.call;
+        if (!call) throw new Error('Nothing to send.');
+        update(i, { state: 'simulating', to: call.address });
         // Simulation catches every revert before the wallet opens, with the decoded reason.
         const { request } = await pub.simulateContract({ account: address, ...(call as any) });
+        // Our own gas limit with a 20 % margin: a wallet's tight estimate can run a nonReentrant call out of gas
+        // (seen on createPolicyWithDepositPermit: estimate 542,369, used 540,905). Unused gas is not charged.
+        const est = await pub.estimateContractGas({ account: address, ...(call as any) }).catch(() => null);
         update(i, { state: 'signing' });
-        const wallet = await getWalletClient(wagmiConfig, { chainId: net.chainId });
-        const hash = await wallet.writeContract(request as any);
+        const hash = await wallet.writeContract({ ...(request as any), ...(est ? { gas: (est * 12n) / 10n } : {}) });
         sentHash = hash;
         update(i, { state: 'mining', hash });
         const rcpt = await pub.waitForTransactionReceipt({ hash, timeout: 180_000, pollingInterval: 1_000 });
@@ -166,10 +188,57 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     return ok;
   }, [address, enabled, net, readOnly, reload, refreshWallet, loadActivity]);
 
+  const sendBatch = useCallback(async (title: string, defs: TxStepDef[]) => {
+    if (typeof window === 'undefined' || !address || !enabled || readOnly) return false;
+    const calls = defs.map((d) => (typeof d.call === 'function' ? d.call() : d.call)).filter(Boolean) as TxCall[];
+    let atomic = false;
+    let wallet: WalletClient | undefined;
+    try {
+      const acct = getAccount(wagmiConfig);
+      if (defs.length > 1 && calls.length === defs.length && acct.chainId === net.chainId) {
+        wallet = await getWalletClient(wagmiConfig, { chainId: net.chainId });
+        const caps: any = await wallet.getCapabilities({ account: address, chainId: net.chainId });
+        atomic = ['supported', 'ready'].includes(caps?.atomic?.status);
+      }
+    } catch { atomic = false; }
+    if (!atomic || !wallet) return send(title, defs);
+
+    const runId = Date.now();
+    const steps: TxStep[] = defs.map((d) => ({ label: d.label, state: 'waiting' }));
+    const all = (s: Partial<TxStep>) => { for (let i = 0; i < steps.length; i++) steps[i] = { ...steps[i], ...s }; setRun((r) => (r && r.id === runId ? { ...r, steps: [...steps] } : r)); };
+    setRun({ id: runId, title: `${title} (one wallet prompt)`, steps: [...steps], done: false, ok: false });
+    setBusy(true);
+    const pub = readClient(net);
+    let ok = true;
+    let lastBlock: bigint | undefined;
+    try {
+      all({ state: 'simulating' });
+      // Later calls depend on earlier ones (approve, then deposit), so only the first can be simulated alone.
+      await pub.simulateContract({ account: address, ...(calls[0] as any) });
+      all({ state: 'signing' });
+      const { id } = await wallet.sendCalls({ account: address, chain: net.chain, forceAtomic: true, calls: calls.map((c) => ({ to: c.address, abi: c.abi, functionName: c.functionName, args: c.args ?? [] })) as any });
+      all({ state: 'mining' });
+      const res = await wallet.waitForCallsStatus({ id, timeout: 180_000, pollingInterval: 1_000 });
+      const rcpts = res.receipts ?? [];
+      lastBlock = rcpts.length ? rcpts[rcpts.length - 1].blockNumber : undefined;
+      if (res.status !== 'success' || rcpts.some((r) => r.status !== 'success')) throw new Error('The batch reverted on-chain.');
+      const hash = rcpts.length ? rcpts[rcpts.length - 1].transactionHash : undefined;
+      all({ state: 'done', hash });
+    } catch (e: any) {
+      all({ state: 'failed', error: explainError(e) });
+      ok = false;
+    }
+    setRun((r) => (r && r.id === runId ? { ...r, steps: [...steps], done: true, ok } : r));
+    setBusy(false);
+    await reload(lastBlock);
+    refreshWallet();
+    return ok;
+  }, [address, enabled, net, readOnly, reload, refreshWallet, send]);
+
   const clearRun = useCallback(() => setRun(null), []);
 
   const value = useMemo<PortfolioState>(() => ({
-    enabled, readOnly, data, status, error, reload, activity, activityStatus, activityError, loadActivity, run, busy, send, clearRun,
-  }), [enabled, readOnly, data, status, error, reload, activity, activityStatus, activityError, loadActivity, run, busy, send, clearRun]);
+    enabled, readOnly, data, status, error, reload, activity, activityStatus, activityError, loadActivity, run, busy, send, sendBatch, clearRun,
+  }), [enabled, readOnly, data, status, error, reload, activity, activityStatus, activityError, loadActivity, run, busy, send, sendBatch, clearRun]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

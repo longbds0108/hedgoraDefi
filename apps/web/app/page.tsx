@@ -161,7 +161,7 @@ export default function Landing() {
             <span className="technical-label">09 / Access the system</span>
             <h2 className="editorial-heading">Hold the line.</h2>
             <div className="hero-actions" style={{ marginTop: 0, justifyContent: 'center' }}>
-              <Link href="/dashboard" className="luminous-button">Launch app</Link>
+              <Link href="/home" className="luminous-button">Launch app</Link>
               <Link href="/simulator" className="text-link">Open the simulator →</Link>
             </div>
           </div>

@@ -8,34 +8,62 @@ import { explorerAddress } from '@/lib/chain';
 import { fmtAmt } from '@/lib/risk';
 import { BrandMark, NetworkStatus, NetworkSwitch, ThemeToggle } from './landing-parts';
 import { Drawer } from './ui';
-import { IChevron, IChevronDown, ICopy, IExternal, IMenu, IRefresh, IWallet } from './nav-icons';
+import { IChevron, IChevronDown, ICopy, IExternal, IRefresh, IWallet } from './nav-icons';
 
-export const NAV_GROUPS = [
-  { label: 'Overview', items: [['/dashboard', 'Dashboard', '01'], ['/markets', 'Markets', '02'], ['/positions', 'Positions', '03']] },
-  { label: 'Protection', items: [['/protection', 'Protection', '04'], ['/reserve', 'Reserve', '05'], ['/topup', 'Top up (CCTP)', '06'], ['/simulator', 'Simulator', '07']] },
-  { label: 'Intelligence', items: [['/assistant', 'Assistant', '08'], ['/activity', 'Activity', '09']] },
-  { label: 'System', items: [['/settings', 'Settings', '10']] },
+/** Four places: Home, Protect, Activity, and More (everything else). Old routes redirect (next.config.mjs). */
+export const NAV_MAIN = [['/home', 'Home', '01'], ['/protect', 'Protect', '02'], ['/activity', 'Activity', '03']] as const;
+export const NAV_MORE = [
+  ['/reserve', 'Reserve', '04'], ['/positions', 'Positions', '05'], ['/simulator', 'Simulator', '06'], ['/markets', 'Markets', '07'],
+  ['/topup', 'Top up (CCTP)', '08'], ['/assistant', 'Assistant', '09'], ['/settings', 'Settings', '10'], ['/docs', 'Docs', '11'],
 ] as const;
+export const NAV_GROUPS = [{ label: 'Main', items: NAV_MAIN }, { label: 'More', items: NAV_MORE }] as const;
 
 function findCrumb(path: string) {
   for (const g of NAV_GROUPS) for (const [href, label, code] of g.items) if (path.startsWith(href)) return { group: g.label, label, code };
   return { group: 'App', label: '', code: '00' };
 }
 
-function NavList({ onNavigate }: { onNavigate?: () => void }) {
+function NavLink({ href, label, code, onNavigate }: { href: string; label: string; code: string; onNavigate?: () => void }) {
   const path = usePathname();
   return (
+    <Link href={href} className="nav-item" aria-current={path.startsWith(href) ? 'page' : undefined} title={label} onClick={onNavigate}>
+      <span className="nav-code">{code}</span><span className="nav-label">{label}</span>
+    </Link>
+  );
+}
+
+function NavList({ onNavigate, moreOpen }: { onNavigate?: () => void; moreOpen?: boolean }) {
+  const path = usePathname();
+  const inMore = NAV_MORE.some(([h]) => path.startsWith(h));
+  const [open, setOpen] = useState(!!moreOpen || inMore);
+  useEffect(() => { if (inMore) setOpen(true); }, [inMore]);
+  return (
     <nav className="sidebar-nav" aria-label="App">
-      {NAV_GROUPS.map((g) => (
-        <div className="nav-group" key={g.label}>
-          <div className="nav-group-label">{g.label}</div>
-          {g.items.map(([href, label, code]) => (
-            <Link key={href} href={href} className="nav-item" aria-current={path.startsWith(href) ? 'page' : undefined} title={label} onClick={onNavigate}>
-              <span className="nav-code">{code}</span><span className="nav-label">{label}</span>
-            </Link>
-          ))}
+      <div className="nav-group">
+        {NAV_MAIN.map(([href, label, code]) => <NavLink key={href} href={href} label={label} code={code} onNavigate={onNavigate} />)}
+        <button type="button" className="nav-item" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={{ width: '100%' }}>
+          <span className="nav-code">{open ? '−' : '+'}</span><span className="nav-label">More</span>
+        </button>
+      </div>
+      {open && (
+        <div className="nav-group" aria-label="More">
+          {NAV_MORE.map(([href, label, code]) => <NavLink key={href} href={href} label={label} code={code} onNavigate={onNavigate} />)}
         </div>
+      )}
+    </nav>
+  );
+}
+
+/** Phones: the same four places as a bar at the bottom; More opens the full list. */
+function BottomBar({ onMore }: { onMore: () => void }) {
+  const path = usePathname();
+  const inMore = NAV_MORE.some(([h]) => path.startsWith(h));
+  return (
+    <nav className="bottom-nav" aria-label="App sections">
+      {NAV_MAIN.map(([href, label]) => (
+        <Link key={href} href={href} aria-current={path.startsWith(href) ? 'page' : undefined}>{label}</Link>
       ))}
+      <button type="button" onClick={onMore} aria-current={inMore ? 'page' : undefined}>More</button>
     </nav>
   );
 }
@@ -130,7 +158,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
       <div className="app-main">
         <header className="app-topbar">
-          <button className="icon-btn mobile-only" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><IMenu /></button>
           <nav className="breadcrumb" aria-label="Breadcrumb">
             <span className="desktop-only t-primary">{crumb.code}</span>
             {crumb.group !== crumb.label && <><span className="desktop-only">{crumb.group}</span><span className="desktop-only">/</span></>}
@@ -146,8 +173,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         {walletError && <div className="page-container" style={{ paddingBottom: 0 }}><div className="notice notice-danger" role="alert">{walletError}</div></div>}
         <main id="main" style={{ flex: 1 }}>{children}</main>
       </div>
+      <BottomBar onMore={() => setMobileOpen(true)} />
       <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} title="Hedgora" side="left">
-        <div style={{ margin: '-24px -12px' }}><NavList onNavigate={() => setMobileOpen(false)} /><div className="sidebar-status" style={{ padding: '8px 22px' }}><NetworkSwitch /></div></div>
+        <div style={{ margin: '-24px -12px' }}><NavList onNavigate={() => setMobileOpen(false)} moreOpen /><div className="sidebar-status" style={{ padding: '8px 22px' }}><NetworkSwitch /></div></div>
       </Drawer>
     </div>
   );

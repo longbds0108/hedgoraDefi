@@ -114,7 +114,7 @@ export function SiteNav() {
         </nav>
         <div className="end">
           <span className="desktop-net"><NetworkSwitch /></span>
-          <Link href="/dashboard" className="luminous-button">Launch app</Link>
+          <Link href="/home" className="luminous-button">Launch app</Link>
           <button className="icon-btn mobile-only" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="mnav" onClick={() => setOpen((o) => !o)}>
             {open ? <IClose size={18} /> : <IMenu size={18} />}
           </button>
@@ -263,7 +263,7 @@ export function SiteFooter() {
             <p style={{ maxWidth: 320 }}>Loan protection on Arc: programmable risk policies and USDC or EURC reserves.</p>
           </div>
           <div><h4>System</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/#app">The app</Link></li><li><Link href="/#status">Status</Link></li><li><Link href="/docs#architecture">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
-          <div><h4>Application</h4><ul><li><Link href="/dashboard">Dashboard</Link></li><li><Link href="/protection">Protection</Link></li><li><Link href="/reserve">Reserve</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>
+          <div><h4>Application</h4><ul><li><Link href="/home">Home</Link></li><li><Link href="/protect">Protect</Link></li><li><Link href="/reserve">Reserve</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>
           <div><h4>Network</h4><ul><li><a href="https://docs.arc.io" target="_blank" rel="noreferrer">Arc docs ↗</a></li><li><a href={NETWORKS.mainnet.explorer} target="_blank" rel="noreferrer">Mainnet explorer ↗</a></li><li><a href={NETWORKS.testnet.explorer} target="_blank" rel="noreferrer">Testnet explorer ↗</a></li><li><a href={NETWORKS.testnet.funding.url} target="_blank" rel="noreferrer">Testnet faucet ↗</a></li></ul></div>
         </div>
         <div className="footer-base">

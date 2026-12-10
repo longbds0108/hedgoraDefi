@@ -3,7 +3,7 @@
 import { useId, type ReactNode } from 'react';
 import { formatUnits, parseUnits } from 'viem';
 import { useApp } from '@/lib/app-state';
-import { explorerTx } from '@/lib/chain';
+import { explorerAddress, explorerTx } from '@/lib/chain';
 import { usePortfolio, type TxStepState } from '@/lib/portfolio';
 import type { PositionLive } from '@/lib/hedgora';
 import { EmptyState, Notice } from './ui';
@@ -104,6 +104,7 @@ export function TxPanel() {
             <span className="tx-dot" aria-hidden>{s.state === 'done' ? <ICheck size={12} /> : s.state === 'failed' ? <IAlert size={12} /> : i + 1}</span>
             <span className="tx-label">{s.label}<span className="tiny muted"> · {STEP_TEXT[s.state]}</span>
               {s.hash && <> · <a className="link tiny" href={explorerTx(net, s.hash)} target="_blank" rel="noreferrer">tx ↗</a></>}
+              {!s.hash && s.state === 'failed' && s.to && <> · <a className="link tiny" href={explorerAddress(net, s.to)} target="_blank" rel="noreferrer">contract ↗</a></>}
               {s.error && <span className="tx-error">{s.error}</span>}
             </span>
           </li>

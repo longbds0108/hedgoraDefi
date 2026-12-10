@@ -108,7 +108,7 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
           ['Oracle price', <span key="o" className={stale ? 't-warning' : undefined}>{sign}{fmtAmt(priceWad(p), 0)} · {ago(age)} ago{stale ? ' · stale' : ''}</span>],
           ['HF 1.00 at price', liq ? `${sign}${fmtAmt(liq, 0)}` : '—'],
           ...(trig ? [[`Trigger ${fmtHf(policy!.params.trigger)} at price`, `${sign}${fmtAmt(trig, 0)}`] as [string, string]] : []),
-          ['Protection', policy ? <Link key="p" href="/protection" className="row" style={{ gap: 6, justifyContent: 'flex-end' }}><PolicyBadge status={policy.expired ? 'expired' : policy.status === 'none' ? 'revoked' : policy.status} /> #{policy.id.toString()}</Link> : <PolicyBadge key="p" status="none" />],
+          ['Protection', policy ? <Link key="p" href={`/protect?loan=${p.market.key}`} className="row" style={{ gap: 6, justifyContent: 'flex-end' }}><PolicyBadge status={policy.expired ? 'expired' : policy.status === 'none' ? 'revoked' : policy.status} /> #{policy.id.toString()}</Link> : <PolicyBadge key="p" status="none" />],
         ]} />
       )}
       {liquidatable(p) && (
@@ -119,7 +119,7 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
       {stale && !empty && <p className="tiny t-warning" style={{ margin: 0 }}>The price is older than the {ago(data!.maxOracleAge)} limit, so the keeper cannot act until the feed is updated.</p>}
       <div className="row-wrap">
         <button className="btn btn-secondary" onClick={onManage}>{empty ? (net.readOnly ? 'View market' : 'Open test position') : (net.readOnly ? 'View position' : 'Manage position')}</button>
-        {!policy && p.debt > 0n && !net.readOnly && <Link className="btn btn-primary" href={`/protection?create=${p.market.key}`}><IShield size={16} />Protect</Link>}
+        {!policy && p.debt > 0n && !net.readOnly && <Link className="btn btn-primary" href={`/protect?loan=${p.market.key}`}><IShield size={16} />Protect</Link>}
         <a className="link tiny" style={{ marginLeft: 'auto' }} href={marketLink(net, p.market)} {...(p.market.mock ? { target: '_blank', rel: 'noreferrer' } : {})}>Market ↗</a>
       </div>
     </div>

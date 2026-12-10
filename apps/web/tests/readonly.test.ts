@@ -19,7 +19,7 @@ import { NETWORKS, READ_ONLY_REASON, STATUS_MAINNET, STATUS_TESTNET } from '../l
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SCAN_DIRS = ['app', 'components', 'lib'];
-const WRITE_CALL = /(^|[^.\w])send\(|\bwriteContract\(/;
+const WRITE_CALL = /(^|[^.\w])send(Batch)?\(|\bwriteContract\(/;
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -60,7 +60,7 @@ test('every file that sends a transaction reads the read-only flag', () => {
     }
   }
   // Sanity: the scan must find the known write paths, or the regex has broken.
-  for (const expected of ['lib/portfolio.tsx', 'app/(app)/protection/page.tsx', 'app/(app)/reserve/page.tsx', 'app/(app)/positions/page.tsx', 'app/(app)/topup/page.tsx']) {
+  for (const expected of ['lib/portfolio.tsx', 'app/(app)/protect/page.tsx', 'app/(app)/home/page.tsx', 'components/policy-manage.tsx', 'components/test-loan.tsx', 'app/(app)/reserve/page.tsx', 'app/(app)/positions/page.tsx', 'app/(app)/topup/page.tsx']) {
     assert.ok(writers.includes(expected), `write scan did not find ${expected}`);
   }
   assert.deepEqual(missing, [], `write call sites without a read-only gate: ${missing.join(', ')}`);

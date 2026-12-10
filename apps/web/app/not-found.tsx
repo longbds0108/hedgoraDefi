@@ -6,7 +6,7 @@ export default function NotFound() {
         <span className="eyebrow">404</span>
         <h1 style={{ fontSize: 40 }}>This page does not exist.</h1>
         <p className="muted">The link may be outdated. Hedgora only links to pages that exist.</p>
-        <div className="row-wrap" style={{ justifyContent: 'center' }}><Link className="btn btn-primary" href="/">Home</Link><Link className="btn btn-secondary" href="/dashboard">Open app</Link></div>
+        <div className="row-wrap" style={{ justifyContent: 'center' }}><Link className="btn btn-primary" href="/">Home</Link><Link className="btn btn-secondary" href="/home">Open app</Link></div>
       </div>
     </main>
   );

@@ -48,8 +48,8 @@ const LIVE = 'Live on Arc Testnet';
 
 const TILES: Tile[] = [
   {
-    href: '/dashboard', title: 'Dashboard', tag: LIVE, tone: 'live',
-    text: 'Every loan, its health factor and your reserve on one screen.',
+    href: '/home', title: 'Home', tag: LIVE, tone: 'live',
+    text: 'Every loan, its liquidation price and its protection on one screen.',
     preview: (
       <div className="tour-kpis is-empty">
         {['Collateral', 'Lowest HF', 'Policies'].map((l) => <div key={l}><span className="label">{l}</span><i className="tour-skel" /></div>)}

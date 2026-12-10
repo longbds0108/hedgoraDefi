@@ -42,3 +42,80 @@ test('funds are almost empty below 2.00, including zero', () => {
   assert.equal(fundsAlmostEmpty(1_990_000n, 6), true);
   assert.equal(fundsAlmostEmpty(2_000_000n, 6), false);
 });
+
+/* ---------- presets, defaults and price figures ---------- */
+import {
+  PRESETS, WAD, coversFallTo, defaultTerms, distanceToLiquidationPct, fmtMoney, liquidationPrice, maxFunds, openTerms, previewLocal, priceAt,
+  repaymentsCovered, suggestedFunds,
+} from '../lib/presets.ts';
+
+// previewPolicy as returned on chain (Arc Testnet fork, contract v3, EURC loan of the proof setup at a 74,000 price):
+// debt 5.550001, collateral value 11.100000, LT 0.80, terms Balanced 1.30 / 1.60, max 2.00, daily 4.00, funds 4.00.
+const S = { debt: 5_550_001n, collateralValue: 11_100_000n, lt: 8n * WAD / 10n };
+const T = { trigger: PRESETS.balanced.trigger, target: PRESETS.balanced.target, maxPerExecution: 2_000_000n, dailyLimit: 4_000_000n, tipBps: 10, tipMax: 1_000_000n };
+const PRICE = 74_000n * 10n ** 8n; // feed units, 8 dp
+
+test('previewLocal reproduces the on-chain previewPolicy figures', () => {
+  const p = previewLocal(S, T, 4_000_000n);
+  assert.equal(p.repayAtTrigger, 1_040_626n);
+  assert.equal(p.tipAtTrigger, 10_000n);
+  const two = (x: bigint) => (Number(x) / 1e8).toFixed(2); // 8-dp price to 2 dp, rounded like the proof script
+  assert.equal(two(priceAt(PRICE, p.triggerPriceRatio)), '60125.01');
+  assert.equal(two(priceAt(PRICE, p.liquidationPriceRatio)), '46250.01');
+  assert.equal(two(priceAt(PRICE, p.liquidationPriceRatioAfter)), '37578.13');
+  assert.equal((Number(p.hfAfter / 10n ** 14n) / 10_000).toFixed(4), '1.6000');
+});
+
+test('presets: Safe 1.50/1.80, Balanced 1.30/1.60, Minimal 1.15/1.40', () => {
+  assert.deepEqual([PRESETS.safe.trigger, PRESETS.safe.target], [15n * WAD / 10n, 18n * WAD / 10n]);
+  assert.deepEqual([PRESETS.balanced.trigger, PRESETS.balanced.target], [13n * WAD / 10n, 16n * WAD / 10n]);
+  assert.deepEqual([PRESETS.minimal.trigger, PRESETS.minimal.target], [115n * WAD / 100n, 14n * WAD / 10n]);
+  // a higher trigger acts at a higher price
+  const at = (k: keyof typeof PRESETS) => previewLocal(S, openTerms(PRESETS[k], 6), 10n ** 18n).triggerPriceRatio;
+  assert.ok(at('safe') > at('balanced') && at('balanced') > at('minimal'));
+});
+
+test('suggested funds: 2 × the repayment at the trigger, rounded up to the cent, never under 2.00', () => {
+  assert.equal(suggestedFunds(1_040_626n, 6), 2_090_000n); // 2.081252 → 2.09
+  assert.equal(suggestedFunds(400_000n, 6), 2_000_000n);   // 0.80 → floor 2.00
+  assert.equal(suggestedFunds(5_000_000n, 6), 10_000_000n);
+});
+
+test('max funds keeps 0.10 USDC for gas, nothing for EURC', () => {
+  assert.equal(maxFunds(5_000_000n, 'USDC'), 4_900_000n);
+  assert.equal(maxFunds(50_000n, 'USDC'), 0n);
+  assert.equal(maxFunds(5_000_000n, 'EURC'), 5_000_000n);
+});
+
+test('default terms: max per repayment rounded up, at least 2.00, at most the funds; daily 2× within the funds', () => {
+  const d = defaultTerms(PRESETS.balanced, 1_040_626n, 4_000_000n, 6)!;
+  assert.equal(d.maxPerExecution, 2_000_000n); // 1.05 → floor 2.00
+  assert.equal(d.dailyLimit, 4_000_000n);
+  assert.equal(d.cooldown, 60); assert.equal(d.expiryDays, 90); assert.equal(d.keeperOnly, false); assert.equal(d.tipBps, 10);
+  const big = defaultTerms(PRESETS.balanced, 3_456_789n, 5_000_000n, 6)!;
+  assert.equal(big.maxPerExecution, 3_460_000n); // rounded up to the cent
+  assert.equal(big.dailyLimit, 5_000_000n);      // 2× = 6.92 capped at the funds
+  const capped = defaultTerms(PRESETS.balanced, 9_000_000n, 3_000_000n, 6)!;
+  assert.equal(capped.maxPerExecution, 3_000_000n); // at most the funds
+  assert.equal(capped.dailyLimit, 3_000_000n);
+  assert.equal(defaultTerms(PRESETS.balanced, 1_000_000n, 1_990_000n, 6), null); // funds under 2.00
+  assert.ok(big.tipMax <= big.maxPerExecution);
+});
+
+test('covers a fall to: the liquidation price after the funds are repaid, below the current one', () => {
+  const z = coversFallTo(PRICE, S, 4_000_000n, T)!;
+  const liq = liquidationPrice(PRICE, S)!;
+  assert.ok(z < liq, 'funds lower the liquidation price');
+  // 4.00 in two repayments of 2.00, each with the 0.01 floor tip: 3.98 repaid, debt 1.570001
+  assert.equal(z, liquidationPrice(PRICE, { ...S, debt: 1_570_001n }));
+});
+
+test('repayments covered, distance to liquidation, money format', () => {
+  assert.equal(repaymentsCovered(4_000_000n, 1_040_626n, 10_000n), 3);
+  assert.equal(repaymentsCovered(0n, 1n, 0n), 0);
+  assert.equal(distanceToLiquidationPct(100n, 60n), 40);
+  assert.equal(distanceToLiquidationPct(100n, 120n), 0);
+  assert.equal(fmtMoney(8_000_000_000_000n, 'USDC', 8), '$80,000');
+  assert.equal(fmtMoney(7_400_000_000_000n, 'EURC', 8), '€74,000');
+  assert.equal(fmtMoney(1_040_626n, 'EURC', 6, 2), '€1.04');
+});

@@ -91,7 +91,7 @@ function FeedControl({ p }: { p: PositionLive }) {
             <button className="btn btn-primary btn-sm" disabled={busy || readOnly || !next || next <= 0n} onClick={() => next && set(next, 'Set mock price')}>Set price</button>
             <button className="btn btn-secondary btn-sm" disabled={busy || readOnly || p.price <= 0n} onClick={() => set(p.price, 'Refresh mock price')} title="Re-post the same price so it is fresh again">Refresh same price</button>
           </div>
-          {policy?.quote && policy.quote.skip !== 'None' && policy.quote.skip !== 'AboveTrigger' && <p className="tiny muted" style={{ margin: 0 }}>Policy #{policy.id.toString()} right now: {SKIP_TEXT[policy.quote.skip]}.</p>}
+          {policy?.quote && policy.quote.skip !== 'None' && policy.quote.skip !== 'AboveTrigger' && <p className="tiny muted" style={{ margin: 0 }}>Policy #{policy.id.toString()} right now: {SKIP_TEXT[policy.quote.skip]}</p>}
         </>
       ) : (
         <Notice tone="neutral">Only the feed owner can move this test price. Connect the operator&apos;s keeper wallet to use the lab.</Notice>

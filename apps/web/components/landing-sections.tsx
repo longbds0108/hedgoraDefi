@@ -182,7 +182,7 @@ export function PolicyLab() {
           <div><span className="label">State</span><span className="ed-num" style={{ textTransform: 'capitalize' }}>{r.state === 'full' ? 'Full' : r.state}</span></div>
         </div>
         {errList.length > 0 && <div className="notice notice-warning" role="alert"><div className="stack-sm">{errList.map((e) => <span key={e}>{e}</span>)}</div></div>}
-        <Link href="/protection" className="text-link">Configure in app →</Link>
+        <Link href="/protect" className="text-link">Configure in app →</Link>
       </div>
     </div>
   );
