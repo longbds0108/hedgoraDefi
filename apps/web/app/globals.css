@@ -1368,6 +1368,10 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .mk-ext:hover, .mk-ext:focus-visible { color: var(--accent); opacity: 1; background: var(--hover); }
 .mk-adapter { font-size: 10px; padding: 1px 7px; }
 .mk-idblock { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.mk-details { border-top: 1px solid var(--border); padding-top: 4px; }
+.mk-details > summary { width: max-content; padding: 8px 0; cursor: pointer; font-size: 13px; color: var(--muted); }
+.mk-details > summary:hover { color: var(--foreground); }
+.mk-details[open] { display: grid; gap: 16px; }
 .mk-idblock code { font-size: 11px; color: var(--foreground); word-break: break-all; }
 .mk-partial { text-transform: none; letter-spacing: 0; }
 .mk-fresh { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); white-space: nowrap; }

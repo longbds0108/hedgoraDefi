@@ -547,34 +547,37 @@ function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => v
           <div role="row"><span role="rowheader">Borrow</span>{windows.map((w) => <span role="cell" key={w}>{pct(m.borrowApys[w])}</span>)}</div>
           <div role="row"><span role="rowheader">Lend</span>{windows.map((w) => <span role="cell" key={w}>{pct(m.supplyApys[w])}</span>)}</div>
         </div>
-        <div className="mk-idblock">
-          <span>Market id · {CHAIN_NAME[m.chainId]} ({m.chainId})</span>
-          <code className="mono">{m.id}</code>
-        </div>
-        <Kv items={[
-          ['Loan token', <TokenIdentity key="l" t={m.loan} href={explorerAddress(ARC, m.loan.address)} />],
-          ['Collateral token', <TokenIdentity key="c" t={m.collateral} href={explorerAddress(ARC, m.collateral.address)} />],
-          ['Supplied', src('total_supply_assets', m.raw.supplyAssets, m.blocks.state)],
-          ['Borrowed', src('total_borrow_assets', m.raw.borrowAssets, m.blocks.state)],
-          ['Liquidity now', src('market_liquidity', m.raw.marketLiquidity, m.blocks.liquidity)],
-          ['Reallocatable', src('reallocatable_liquidity', m.raw.reallocatableLiquidity, m.blocks.liquidity)],
-          ['APY averages', m.blocks.apy ? `apy-averages · block ${blockNo(m.blocks.apy)}` : 'not returned'],
-          ['Oracle price', oracle ? `${oracle.price.toLocaleString('en-US', { maximumFractionDigits: oracle.price < 10 ? 6 : 2 })} ${m.loan.symbol} per ${m.collateral.symbol}` : '—'],
-          ['Loan token USD price', m.loan.priceUsd == null ? '— (none from the source)' : `$${m.loan.priceUsd.toLocaleString('en-US', { maximumFractionDigits: 6 })}`],
-          ['Liquidation LTV', pct(m.lltv)],
-          ['Liquidation bonus', pct(liquidationIncentive(m.lltv) - 1)],
-          ['Utilization', pct(m.utilization)],
-          ['Protocol fee', pct(m.fee)],
-          ['Listed on Morpho', m.listed ? 'Yes' : 'No'],
-          ['Oracle', addr(m.oracle)],
-          ['Interest rate model', addr(m.irm)],
-        ]} />
-        <p className="tiny muted" style={{ overflowWrap: 'anywhere' }}>
-          Morpho Read API, market {m.chainId}:{m.id}. Amounts are the API&apos;s raw base units, scaled by the loan token&apos;s decimals for display.
-          APYs are realized averages over each window and exclude Merkl rewards. Liquidity now is what can be borrowed from this market;
-          reallocatable liquidity could be moved in by the Public Allocator but is not guaranteed. Liquidation bonus = min(15%, 1 / (0.3 × LLTV + 0.7) − 1).
-          USD values use the API&apos;s token price.
-        </p>
+        <details className="mk-details">
+          <summary>Technical details</summary>
+          <div className="mk-idblock">
+            <span>Market id · {CHAIN_NAME[m.chainId]} ({m.chainId})</span>
+            <code className="mono">{m.id}</code>
+          </div>
+          <Kv items={[
+            ['Loan token', <TokenIdentity key="l" t={m.loan} href={explorerAddress(ARC, m.loan.address)} />],
+            ['Collateral token', <TokenIdentity key="c" t={m.collateral} href={explorerAddress(ARC, m.collateral.address)} />],
+            ['Supplied', src('total_supply_assets', m.raw.supplyAssets, m.blocks.state)],
+            ['Borrowed', src('total_borrow_assets', m.raw.borrowAssets, m.blocks.state)],
+            ['Liquidity now', src('market_liquidity', m.raw.marketLiquidity, m.blocks.liquidity)],
+            ['Reallocatable', src('reallocatable_liquidity', m.raw.reallocatableLiquidity, m.blocks.liquidity)],
+            ['APY averages', m.blocks.apy ? `apy-averages · block ${blockNo(m.blocks.apy)}` : 'not returned'],
+            ['Oracle price', oracle ? `${oracle.price.toLocaleString('en-US', { maximumFractionDigits: oracle.price < 10 ? 6 : 2 })} ${m.loan.symbol} per ${m.collateral.symbol}` : '—'],
+            ['Loan token USD price', m.loan.priceUsd == null ? '— (none from the source)' : `$${m.loan.priceUsd.toLocaleString('en-US', { maximumFractionDigits: 6 })}`],
+            ['Liquidation LTV', pct(m.lltv)],
+            ['Liquidation bonus', pct(liquidationIncentive(m.lltv) - 1)],
+            ['Utilization', pct(m.utilization)],
+            ['Protocol fee', pct(m.fee)],
+            ['Listed on Morpho', m.listed ? 'Yes' : 'No'],
+            ['Oracle', addr(m.oracle)],
+            ['Interest rate model', addr(m.irm)],
+          ]} />
+          <p className="tiny muted" style={{ overflowWrap: 'anywhere' }}>
+            Morpho Read API, market {m.chainId}:{m.id}. Amounts are the API&apos;s raw base units, scaled by the loan token&apos;s decimals for display.
+            APYs are realized averages over each window and exclude Merkl rewards. Liquidity now is what can be borrowed from this market;
+            reallocatable liquidity could be moved in by the Public Allocator but is not guaranteed. Liquidation bonus = min(15%, 1 / (0.3 × LLTV + 0.7) − 1).
+            USD values use the API&apos;s token price.
+          </p>
+        </details>
       </div> : null}
     </Drawer>
   );
@@ -602,27 +605,30 @@ function ReserveDrawer({ r, snap, onClose }: { r: AaveV4Reserve | null; snap: Aa
           <div><span>Available · Hub</span><strong>{compactRaw(r.hubAsset.liquidity, r.decimals)} {sym}</strong><em>{usdOf(r.hubAsset.liquidity)}</em></div>
           <div><span>Borrow APR · Hub</span><strong>{pct(drawnApr(r.hubAsset.drawnRateRay))}</strong><em>annual rate at block {blockNo(snap.block)}</em></div>
         </div>
-        <Kv items={[
-          ['Token', <TokenIdentity key="t" t={{ ...t, decimals: r.decimals }} href={etherscan(r.underlying)} />],
-          ['Main Spoke supplied', <span key="s" className="mk-src"><span>{amt(r.spoke.supplied)}</span><span className="tiny muted mono">getReserveSuppliedAssets({r.reserveId}) = {r.spoke.supplied ?? 'failed'}</span></span>],
-          ['Main Spoke debt', <span key="d" className="mk-src"><span>{amt(r.spoke.debt)}</span><span className="tiny muted mono">getReserveTotalDebt({r.reserveId}) = {r.spoke.debt ?? 'failed'}</span></span>],
-          ['Hub added (all Spokes)', <span key="a" className="mk-src"><span>{amt(r.hubAsset.added)}</span><span className="tiny muted mono">getAddedAssets({r.assetId}) = {r.hubAsset.added ?? 'failed'}</span></span>],
-          ['Hub owed (all Spokes)', <span key="o" className="mk-src"><span>{amt(r.hubAsset.owed)}</span><span className="tiny muted mono">getAssetTotalOwed({r.assetId}) = {r.hubAsset.owed ?? 'failed'}</span></span>],
-          ['Hub available', <span key="l" className="mk-src"><span>{amt(r.hubAsset.liquidity)}</span><span className="tiny muted mono">getAssetLiquidity({r.assetId}) = {r.hubAsset.liquidity ?? 'failed'}</span></span>],
-          ['Hub debt / supplied', <span key="u" className="mk-src"><span>{pct(hubDebtToSupplied(r.hubAsset))}</span><span className="tiny muted">getAssetTotalOwed ÷ getAddedAssets. Aave&apos;s rate model uses drawn ÷ (liquidity + drawn + swept) instead.</span></span>],
-          ['Borrow APR · Hub', <span key="r" className="mk-src"><span>{pct(drawnApr(r.hubAsset.drawnRateRay), 3)} APR, before risk premium</span><span className="tiny muted mono">getAssetDrawnRate({r.assetId}) = {r.hubAsset.drawnRateRay ?? 'failed'} (RAY)</span></span>],
-          ['Oracle price', price == null ? '— (read failed)' : <span key="p" className="mk-src"><span>${price.toLocaleString('en-US', { maximumFractionDigits: 6 })}</span><span className="tiny muted mono">getReservePrice({r.reserveId}) = {r.priceRaw} ({pd} decimals)</span></span>],
-          ['Collateral factor', r.collateralFactorBps == null ? '—' : r.collateralFactorBps === 0 ? 'Borrow only' : `${(r.collateralFactorBps / 100).toFixed(2)}%`],
-          ['Max liquidation bonus', r.maxLiquidationBonusBps == null ? '—' : `${((r.maxLiquidationBonusBps - 10_000) / 100).toFixed(2)}%`],
-          ['Hub', <span key="h" className="mk-src"><a className="link mono" href={etherscan(r.hub)} target="_blank" rel="noreferrer">{shortAddr(r.hub)} ↗</a><span className="tiny muted">asset id {r.assetId}{sharing > 1 ? ` · shared by ${sharing} reserves here` : ''}</span></span>],
-          ['Spoke', <a key="sp" className="link mono" href={etherscan(snap.spoke)} target="_blank" rel="noreferrer">{shortAddr(snap.spoke)} ↗</a>],
-          ['Read at', `block ${blockNo(snap.block)} (${clock(snap.blockTime * 1000)})`],
-        ]} />
-        <p className="tiny muted">
-          Read on-chain at one block. Main Spoke figures cover this Spoke&apos;s users only. Hub figures are shared by every Spoke on the Hub
-          and are counted once per Hub asset in the totals. The borrow APR is the Hub&apos;s drawn rate, an annual rate at this block;
-          each borrower also pays a risk premium on top. USD values use the Aave oracle price at the same block.
-        </p>
+        <details className="mk-details">
+          <summary>Technical details</summary>
+          <Kv items={[
+            ['Token', <TokenIdentity key="t" t={{ ...t, decimals: r.decimals }} href={etherscan(r.underlying)} />],
+            ['Main Spoke supplied', <span key="s" className="mk-src"><span>{amt(r.spoke.supplied)}</span><span className="tiny muted mono">getReserveSuppliedAssets({r.reserveId}) = {r.spoke.supplied ?? 'failed'}</span></span>],
+            ['Main Spoke debt', <span key="d" className="mk-src"><span>{amt(r.spoke.debt)}</span><span className="tiny muted mono">getReserveTotalDebt({r.reserveId}) = {r.spoke.debt ?? 'failed'}</span></span>],
+            ['Hub added (all Spokes)', <span key="a" className="mk-src"><span>{amt(r.hubAsset.added)}</span><span className="tiny muted mono">getAddedAssets({r.assetId}) = {r.hubAsset.added ?? 'failed'}</span></span>],
+            ['Hub owed (all Spokes)', <span key="o" className="mk-src"><span>{amt(r.hubAsset.owed)}</span><span className="tiny muted mono">getAssetTotalOwed({r.assetId}) = {r.hubAsset.owed ?? 'failed'}</span></span>],
+            ['Hub available', <span key="l" className="mk-src"><span>{amt(r.hubAsset.liquidity)}</span><span className="tiny muted mono">getAssetLiquidity({r.assetId}) = {r.hubAsset.liquidity ?? 'failed'}</span></span>],
+            ['Hub debt / supplied', <span key="u" className="mk-src"><span>{pct(hubDebtToSupplied(r.hubAsset))}</span><span className="tiny muted">getAssetTotalOwed ÷ getAddedAssets. Aave&apos;s rate model uses drawn ÷ (liquidity + drawn + swept) instead.</span></span>],
+            ['Borrow APR · Hub', <span key="r" className="mk-src"><span>{pct(drawnApr(r.hubAsset.drawnRateRay), 3)} APR, before risk premium</span><span className="tiny muted mono">getAssetDrawnRate({r.assetId}) = {r.hubAsset.drawnRateRay ?? 'failed'} (RAY)</span></span>],
+            ['Oracle price', price == null ? '— (read failed)' : <span key="p" className="mk-src"><span>${price.toLocaleString('en-US', { maximumFractionDigits: 6 })}</span><span className="tiny muted mono">getReservePrice({r.reserveId}) = {r.priceRaw} ({pd} decimals)</span></span>],
+            ['Collateral factor', r.collateralFactorBps == null ? '—' : r.collateralFactorBps === 0 ? 'Borrow only' : `${(r.collateralFactorBps / 100).toFixed(2)}%`],
+            ['Max liquidation bonus', r.maxLiquidationBonusBps == null ? '—' : `${((r.maxLiquidationBonusBps - 10_000) / 100).toFixed(2)}%`],
+            ['Hub', <span key="h" className="mk-src"><a className="link mono" href={etherscan(r.hub)} target="_blank" rel="noreferrer">{shortAddr(r.hub)} ↗</a><span className="tiny muted">asset id {r.assetId}{sharing > 1 ? ` · shared by ${sharing} reserves here` : ''}</span></span>],
+            ['Spoke', <a key="sp" className="link mono" href={etherscan(snap.spoke)} target="_blank" rel="noreferrer">{shortAddr(snap.spoke)} ↗</a>],
+            ['Read at', `block ${blockNo(snap.block)} (${clock(snap.blockTime * 1000)})`],
+          ]} />
+          <p className="tiny muted">
+            Read on-chain at one block. Main Spoke figures cover this Spoke&apos;s users only. Hub figures are shared by every Spoke on the Hub
+            and are counted once per Hub asset in the totals. The borrow APR is the Hub&apos;s drawn rate, an annual rate at this block;
+            each borrower also pays a risk premium on top. USD values use the Aave oracle price at the same block.
+          </p>
+        </details>
       </div>
     </Drawer>
   );
