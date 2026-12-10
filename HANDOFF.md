@@ -176,7 +176,7 @@ Kết quả QA lúc `c392eaf`: forge 178 pass / 0 fail / 4 skip (skip = fork tes
 - `/markets`:
   - tab đầu "Hedgora test markets (Arc Testnet)", đọc `TESTNET_MOCKS` on-chain: cặp tài sản, LT, tổng nợ, lãi suất, giá, tuổi giá;
   - tab Morpho ghi "Arc Mainnet · read-only";
-  - tab Aave ghi "Ethereum mainnet · read-only · not on Arc";
+  - tab Aave nay đọc Main Spoke trên Arc Mainnet (2026-12-10; trước đó đọc Ethereum);
   - header không được ghi tên mạng khác với dữ liệu đang hiển thị.
 - Tạo `apps/web/lib/integration-status.ts` làm nguồn sự thật duy nhất cho landing, /docs, /markets, README và JUDGE.
 
@@ -521,7 +521,7 @@ const { chromium } = require('playwright');
 2. ~~Luồng đọc/ghi trong app~~ **xong** (xem mục 4 và lịch sử #12).
 3. Keeper block subscription, 1 s fallback, webhook hook, benchmark driver và independent executor đã được triển khai trong workspace. Railway hiện có thể vẫn chạy image cũ đến khi deploy lại. Chưa có webhook URL, prepared case file, hay báo cáo 40 vòng live. Execution permissionless mặc định; nhiều keeper cùng lúc được bảo vệ bằng simulation và contract cooldown/recheck. Activity vẫn dùng explorer API + RPC, chưa có indexer riêng.
 4. **Oracle thật (bước 5).** Đã khảo sát Arc Testnet (2026-12-05): Chainlink chỉ có trên Mainnet; Pyth trên testnet chỉ có contract Pro không lưu giá; Stork `0xacC0a0cF13571d30B4b8637996F5D6D774d4fd62` có BTCUSD nhưng lần cập nhật cuối ~166 ngày trước (pull oracle, cần API key Stork để đẩy giá); RedStone/Chronicle chưa xác nhận. Vì vậy testnet vẫn dùng feed mock. `StorkPriceAdapter` đã viết và test (kể cả fork Arc Testnet); để chạy thật cần API key Stork (đặt `STORK_API_KEY` phía server/keeper), deploy adapter + market + adapter market, `setAdapter`, rồi đặt `STORK_ADAPTERS` cho keeper. Chainlink thông báo Data Feeds có trên Arc **Mainnet** (changelog 2026-09-09), chưa thấy feed cho Testnet. Lấy địa chỉ ở docs.chain.link/data-feeds/price-feeds/addresses?network=arc và kiểm tra on-chain (`description`, `decimals`, `latestRoundData`, heartbeat so với `maxOracleAge`) trước khi dùng. Market mock nhận feed qua constructor nên muốn đổi feed phải deploy market + adapter mới và `setAdapter`.
-5. **Lending protocol thật (bước 6):** `MorphoBlueAdapter` và `AaveV4Adapter` đã viết theo interface chính thức, có unit test và fork test trên Ethereum mainnet; chưa deploy vì Morpho Blue chỉ có trên Arc Mainnet và Aave V4 chưa có trên Arc. Aave V4 cần executor được duyệt làm position manager.
+5. **Lending protocol thật (bước 6):** `MorphoBlueAdapter` và `AaveV4Adapter` đã viết theo interface chính thức, có unit test và fork test trên Ethereum mainnet; chưa deploy vì Morpho Blue và Aave V4 chỉ có trên Arc Mainnet (Aave V4 trên Arc: xác nhận 2026-12-10, `docs/SOURCES.md` mục "Aave V4 on Arc Mainnet"; fork test `contracts/test/fork/AaveV4ArcMainnetFork.t.sol`). Aave V4 cần executor được duyệt làm position manager.
 6. **AI assistant (bước 7):** đã nối DeepSeek (`app/api/assistant/route.ts`, OpenAI-compatible, stream). Server tự đọc snapshot on-chain (không gửi địa chỉ ví cho DeepSeek), rate limit 20 req/10 phút/IP. Cần `DEEPSEEK_API_KEY` trong `apps/web/.env.local` (local) hoặc Environment Variables của Vercel; `DEEPSEEK_MODEL` mặc định `deepseek-chat`. Chưa có key thì màn Assistant báo "Not configured", không hiện câu trả lời giả.
 7. **Audit + mainnet (bước 8):** bắt buộc audit độc lập, admin multisig, rồi mới deploy Mainnet. Không dùng bất kỳ khoá testnet nào cho Mainnet.
 

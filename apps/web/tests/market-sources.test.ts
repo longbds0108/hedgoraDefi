@@ -54,7 +54,9 @@ test('logos are chosen by chain + address, not by symbol', () => {
   // Listed address whose source reports another symbol: no artwork.
   assert.equal(pickTokenLogo({ chainId: 1, address: usdc.underlying, symbol: 'USDT' }).source, 'none');
   // Metadata logo only from the trusted CDN.
-  assert.equal(pickTokenLogo({ chainId: 5042, address: '0x171A4217b86A807A64eB94757Db6849fb4bDbAA0', symbol: 'cirBTC', logoUri: 'https://cdn.morpho.org/assets/logos/cirbtc.svg' }).source, 'metadata');
+  assert.equal(pickTokenLogo({ chainId: 5042, address: '0x0dC6b79F3c3854E4d74514fD4d29BE6c96Beee39', symbol: 'syrupUSDC', logoUri: 'https://cdn.morpho.org/assets/logos/syrupusdc.svg' }).source, 'metadata');
+  // Listed locally (an Aave V4 Main Spoke underlying on Arc Mainnet): the local file wins.
+  assert.equal(pickTokenLogo({ chainId: 5042, address: '0x171A4217b86A807A64eB94757Db6849fb4bDbAA0', symbol: 'cirBTC', logoUri: 'https://cdn.morpho.org/assets/logos/cirbtc.svg' }).source, 'local');
   assert.equal(pickTokenLogo({ chainId: 5042, address: '0x1234567890123456789012345678901234567890', symbol: 'X', logoUri: 'https://evil.example/x.svg' }).source, 'none');
   // Keys are normalized.
   assert.equal(tokenKey(1, '0xABC'), tokenKey(1, '0xabc'));

@@ -108,6 +108,22 @@ The parser accepts only the three properties above and refuses any other layout.
 
 The refresher relays with `MOCK_PRICE_SOURCE=pyth-pro` ([keeper/README.md](../keeper/README.md#pyth-pro-source)). It keeps the deviation threshold and maximum age, so the feed is not updated on every tick. With this source the testnet price no longer rests on one central API: each price carries Pyth's signature and is checked on chain. A token is still needed to fetch the updates.
 
+### Aave V4 on Arc Mainnet (checked 2026-12-10)
+
+Source: Aave's address book, `bgd-labs/aave-address-book`, file `src/AaveV4Arc.sol` (generated; Aave's own V4 docs at aave.com/docs/aave-v4 do not list addresses). Every address below was read on Arc Mainnet (`https://rpc.mainnet.arc.io`); none has code on Arc Testnet.
+
+| Contract | Address | Read on chain |
+|---|---|---|
+| Core Hub | `0x17288dfc86205301064577b98B02b81017e6F79C` | proxy, answers the Hub interface |
+| Main Spoke (Aave app: "Main Market") | `0xB843bdC3a87A05E77E07Df9FE48928b3A34b134d` | `getReserveCount()` 4: reserve 0 USDC `0x3600…0000`, 1 EURC `0xbEf5…21c1`, 2 cirBTC `0x171A…BAA0`, 3 WETH `0x128c…4EDB` |
+| Main Spoke oracle | `0x6ffE98F3422041236c19923EDB949F18A69e8A09` | `ORACLE()` of the Main Spoke; 8 decimals |
+| Forex Spoke | `0x4164EBCAF74670aa74C8D4F59de6157c0780F1bB` | 2 reserves: USDC, EURC |
+| cirBTC price source | `0x7777547914e03BCbB04Ae034942765a0dbb26aE3` | Chainlink "BTC / USD", 8 decimals, updated within the minute |
+| USDC price source | `0x729cFd10FC10A908aE9F9b35245cB6Ee14D44D6B` | "Capped USDC/USD": `latestAnswer` only, no `latestRoundData`. It reads Chainlink "USDC / USD" `0xBC88A5182848151AE1f7b4877021F828d8F4D735`, which the adapter uses for freshness |
+| Position managers | Giver `0x01Da80Eef3004ebbF90b7637B1De7fF30fBc7cf1`, Taker `0xe9fae1C386c6f45B1fb3C3Ef01aDE424DAd4bCcF` | `isPositionManagerActive` true on the Main Spoke |
+
+On-chain figures matched Aave's app on 2026-12-10. For example, the Main Spoke owed 4.04M USDC, and the Hub had 70.66M USDC available. `apps/web/lib/aave-v4.ts` reads this Spoke for the Aave V4 tab on /markets. `contracts/test/fork/AaveV4ArcMainnetFork.t.sol` runs Hedgora's `AaveV4Adapter` against it: same health factor as the Spoke (within the exact rounding bound), and a 4,995 USDC repayment through `executeProtection`. Activating the adapter as a position manager needs Aave governance, so the test simulates that step. Deploying the adapter is not planned: Hedgora's mainnet is read-only.
+
 ### Stork details (for `StorkPriceAdapter`, built but not deployed)
 
 | Item | Value | Source / check |
@@ -131,7 +147,7 @@ Adapters for two real protocols are written and tested, but not deployed:
 | Protocol | What was found | Source | Used for |
 |---|---|---|---|
 | Morpho Blue | Arc **Mainnet** `0x34CD04070dD72b14E241112F6d83812Df5Af7fCD`; no code at that address on Arc Testnet. Ethereum mainnet `0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb`, AdaptiveCurveIrm `0x870aC11D48B15DB9a138Cf899d20F13F79Ba00BC` | docs.morpho.org/developers/contracts/addresses; on-chain `getCode` on both Arc networks | `MorphoBlueAdapter`, tested against Ethereum mainnet on a fork (`test/fork/MorphoMainnetFork.t.sol`) |
-| Aave V4 | Ethereum Main Spoke `0x94e7A5dCbE816e498b89aB752661904E2F56c485` (reserve 3 WBTC, 7 USDC). No Arc deployment found | Aave's official address reference lists the Main Spoke only in truncated form (`0x94e7…c485`); the full address comes from secondary sources and was confirmed on chain (it answers the Spoke interface, and the fork test repays through it) | `AaveV4Adapter`, fork-tested (`test/fork/AaveV4MainnetFork.t.sol`) |
+| Aave V4 | Ethereum Main Spoke `0x94e7A5dCbE816e498b89aB752661904E2F56c485` (reserve 3 WBTC, 7 USDC). Arc Mainnet: see "Aave V4 on Arc Mainnet" below. An earlier search (before 2026-12-10) found no Arc deployment; that is no longer true | Aave's official address reference lists the Main Spoke only in truncated form (`0x94e7…c485`); the full address comes from secondary sources and was confirmed on chain (it answers the Spoke interface, and the fork test repays through it) | `AaveV4Adapter`, fork-tested (`test/fork/AaveV4MainnetFork.t.sol`) |
 | Chainlink (Ethereum, used by the Aave fork test) | BTC/USD `0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c`, WBTC/BTC `0xfdFD9C85aD200c506Cf9e21F1FD8dd01932FBB23`, USDC/USD `0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6` | data.chain.link; `latestRoundData()` on a fork | Aave V4's own price sources expose only `latestAnswer()`, so the adapter takes explicit Chainlink feeds for its freshness check |
 
 ### Morpho cirBTC/USDC oracle on Arc Mainnet: which feed makes the price

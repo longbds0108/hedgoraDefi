@@ -7,7 +7,7 @@ import { PageHeader } from '@/components/app-shell';
 import { Drawer, Kv, TokenLogo } from '@/components/ui';
 import { IArrowDown, IArrowUp, IClose, IExternal, IFilter, IRefresh, ISearch } from '@/components/icons';
 import type { AaveV4Reserve, AaveV4Response } from '@/lib/aave-v4';
-import { aaveTotals, drawnApr, hubAssetKey, hubDebtToSupplied, reserveUsd } from '@/lib/aave-v4-rows';
+import { ARC_MAINNET_CHAIN_ID, aaveTotals, drawnApr, hubAssetKey, hubDebtToSupplied, reserveUsd } from '@/lib/aave-v4-rows';
 import { NETWORKS, explorerAddress } from '@/lib/chain';
 import { useApp } from '@/lib/app-state';
 import { shortAddr } from '@/lib/app-state';
@@ -31,7 +31,7 @@ const hasAdapter = (id: string) => ADAPTER_MARKETS.has(id.toLowerCase());
 /** Hedgora's own key for an adapter market (Positions deep link: /positions?manage=<key>). */
 const adapterKey = (id: string) => ARC.markets.find((m) => m.marketId?.toLowerCase() === id.toLowerCase())?.key ?? null;
 const STALE_AFTER_MS = 5 * 60_000;
-const etherscan = (a: string) => `https://etherscan.io/address/${a}`;
+const arcscan = (a: string) => `https://explorer.arc.io/address/${a}`;
 
 /* ---------- Data ---------- */
 /**
@@ -368,7 +368,7 @@ function MorphoTable({ rows, err, q, loanSel, colSel, showUnlisted, onOpen, onCl
 
 /* ---------- Aave V4 table ---------- */
 type AaveKey = 'cf' | 'bonus' | 'supply' | 'borrow' | 'hubLiq' | 'util' | 'apr';
-const aaveToken = (r: AaveV4Reserve): TokenLike => ({ chainId: 1, address: r.underlying, symbol: r.symbol, logoUri: null });
+const aaveToken = (r: AaveV4Reserve): TokenLike => ({ chainId: ARC_MAINNET_CHAIN_ID, address: r.underlying, symbol: r.symbol, logoUri: null });
 
 function AaveTable({ snap, err, q, assetSel, onOpen, onClear }: {
   snap: AaveV4Response | null; err: string | null; q: string; assetSel: Set<string>; onOpen: (r: AaveV4Reserve) => void; onClear: () => void;
@@ -383,7 +383,7 @@ function AaveTable({ snap, err, q, assetSel, onOpen, onClear }: {
       hubLiq: (r) => reserveUsd(r.hubAsset.liquidity, r, pd), util: (r) => hubDebtToSupplied(r.hubAsset), apr: (r) => drawnApr(r.hubAsset.drawnRateRay),
     };
     const needle = q.trim().toLowerCase();
-    const f = snap.reserves.filter((r) => (assetSel.size === 0 || assetSel.has(tokenKey(1, r.underlying)))
+    const f = snap.reserves.filter((r) => (assetSel.size === 0 || assetSel.has(tokenKey(ARC_MAINNET_CHAIN_ID, r.underlying)))
       && (!needle || `${r.symbol ?? ''} ${r.underlying}`.toLowerCase().includes(needle)));
     return sortBy(f, key[sort.k], sort.dir);
   }, [snap, q, assetSel, sort]);
@@ -403,7 +403,7 @@ function AaveTable({ snap, err, q, assetSel, onOpen, onClear }: {
         <SortTh k="apr" sort={sort} onSort={onSort} title="Hub drawn rate: annual rate (APR) at this block, before each borrower's risk premium">Borrow APR · Hub</SortTh>
       </tr></thead>
       <tbody>
-        {err ? <TableState cols={cols}><span className="mk-error">Could not read Aave V4 on Ethereum: {err}</span></TableState>
+        {err ? <TableState cols={cols}><span className="mk-error">Could not read Aave V4 on Arc Mainnet: {err}</span></TableState>
           : !list ? <SkeletonRows cols={cols} />
           : list.length === 0 ? <TableState cols={cols}>No reserves match these filters. <button className="link" onClick={onClear}>Clear filters</button></TableState>
           : list.map((r) => {
@@ -596,8 +596,8 @@ function ReserveDrawer({ r, snap, onClose }: { r: AaveV4Reserve | null; snap: Aa
   return (
     <Drawer open onClose={onClose}
       title={<span className="mk-drawer-title"><TokenLogo symbol={sym} src={pickTokenLogo(t).src} size={24} />{sym}</span>}
-      sub={<>Aave V4 · Ethereum · Main Spoke reserve #{r.reserveId}</>}
-      footer={<a className="btn btn-secondary" href={etherscan(r.underlying)} target="_blank" rel="noreferrer">Token on Etherscan <IExternal size={14} /></a>}>
+      sub={<>Aave V4 · Arc Mainnet · Main Spoke reserve #{r.reserveId}</>}
+      footer={<a className="btn btn-secondary" href={arcscan(r.underlying)} target="_blank" rel="noreferrer">Token on Arc Explorer <IExternal size={14} /></a>}>
       <div className="mk-drawer-stack">
         <div className="mk-stats">
           <div><span>Supplied · Main Spoke</span><strong>{compactRaw(r.spoke.supplied, r.decimals)} {sym}</strong><em>{usdOf(r.spoke.supplied)}</em></div>
@@ -608,7 +608,7 @@ function ReserveDrawer({ r, snap, onClose }: { r: AaveV4Reserve | null; snap: Aa
         <details className="mk-details">
           <summary>Technical details</summary>
           <Kv items={[
-            ['Token', <TokenIdentity key="t" t={{ ...t, decimals: r.decimals }} href={etherscan(r.underlying)} />],
+            ['Token', <TokenIdentity key="t" t={{ ...t, decimals: r.decimals }} href={arcscan(r.underlying)} />],
             ['Main Spoke supplied', <span key="s" className="mk-src"><span>{amt(r.spoke.supplied)}</span><span className="tiny muted mono">getReserveSuppliedAssets({r.reserveId}) = {r.spoke.supplied ?? 'failed'}</span></span>],
             ['Main Spoke debt', <span key="d" className="mk-src"><span>{amt(r.spoke.debt)}</span><span className="tiny muted mono">getReserveTotalDebt({r.reserveId}) = {r.spoke.debt ?? 'failed'}</span></span>],
             ['Hub added (all Spokes)', <span key="a" className="mk-src"><span>{amt(r.hubAsset.added)}</span><span className="tiny muted mono">getAddedAssets({r.assetId}) = {r.hubAsset.added ?? 'failed'}</span></span>],
@@ -619,8 +619,8 @@ function ReserveDrawer({ r, snap, onClose }: { r: AaveV4Reserve | null; snap: Aa
             ['Oracle price', price == null ? '— (read failed)' : <span key="p" className="mk-src"><span>${price.toLocaleString('en-US', { maximumFractionDigits: 6 })}</span><span className="tiny muted mono">getReservePrice({r.reserveId}) = {r.priceRaw} ({pd} decimals)</span></span>],
             ['Collateral factor', r.collateralFactorBps == null ? '—' : r.collateralFactorBps === 0 ? 'Borrow only' : `${(r.collateralFactorBps / 100).toFixed(2)}%`],
             ['Max liquidation bonus', r.maxLiquidationBonusBps == null ? '—' : `${((r.maxLiquidationBonusBps - 10_000) / 100).toFixed(2)}%`],
-            ['Hub', <span key="h" className="mk-src"><a className="link mono" href={etherscan(r.hub)} target="_blank" rel="noreferrer">{shortAddr(r.hub)} ↗</a><span className="tiny muted">asset id {r.assetId}{sharing > 1 ? ` · shared by ${sharing} reserves here` : ''}</span></span>],
-            ['Spoke', <a key="sp" className="link mono" href={etherscan(snap.spoke)} target="_blank" rel="noreferrer">{shortAddr(snap.spoke)} ↗</a>],
+            ['Hub', <span key="h" className="mk-src"><a className="link mono" href={arcscan(r.hub)} target="_blank" rel="noreferrer">{shortAddr(r.hub)} ↗</a><span className="tiny muted">asset id {r.assetId}{sharing > 1 ? ` · shared by ${sharing} reserves here` : ''}</span></span>],
+            ['Spoke', <a key="sp" className="link mono" href={arcscan(snap.spoke)} target="_blank" rel="noreferrer">{shortAddr(snap.spoke)} ↗</a>],
             ['Read at', `block ${blockNo(snap.block)} (${clock(snap.blockTime * 1000)})`],
           ]} />
           <p className="tiny muted">
@@ -750,7 +750,7 @@ export default function MarketsPage() {
               ? <FreshnessBar snap={test.data ? { fetchedAt: test.data.at, stale: !!test.staleErr, error: test.staleErr ?? undefined } : null} block={test.data ? test.data.block.toString() : null} blockLabel="Arc Testnet block" blockTime={test.data?.blockTime} loading={test.loading} onRefresh={test.refresh} />
               : source === 'morpho'
               ? <FreshnessBar snap={morpho.data} block={morphoBlock} blockLabel="indexed to Arc block" loading={morpho.loading} onRefresh={morpho.refresh} />
-              : <FreshnessBar snap={aave.data} block={aave.data?.block ?? null} blockLabel="Ethereum block" blockTime={aave.data?.blockTime} loading={aave.loading} onRefresh={aave.refresh} />}
+              : <FreshnessBar snap={aave.data} block={aave.data?.block ?? null} blockLabel="Arc Mainnet block" blockTime={aave.data?.blockTime} loading={aave.loading} onRefresh={aave.refresh} />}
           </div>
         </div>
         <div className="mk-scroll">
@@ -775,9 +775,9 @@ export default function MarketsPage() {
             Unlisted markets are hidden by default; idle markets with no collateral, oracle or rate model are never shown.
             Two markets share the cirBTC / USDC pair: the one marked Adapter is the market Hedgora&apos;s Morpho adapter (v1, integration testing) reads on the Positions page.
           </> : <>
-            Aave V4 Main Spoke on Ethereum, read on-chain at one block. Supplied and Borrowed are this Spoke&apos;s reserves only; Available, Hub debt / supplied and Borrow APR
+            Aave V4 Main Spoke on Arc Mainnet (the Main Market on Aave&apos;s app), read on-chain at one block. The Forex Spoke (USDC, EURC) is not shown. Supplied and Borrowed are this Spoke&apos;s reserves only; Available, Hub debt / supplied and Borrow APR
             are the Hub&apos;s, shared by every Spoke, and each Hub asset is counted once in the totals. The borrow APR is the Hub&apos;s drawn rate, an annual rate at the block shown,
-            before each borrower&apos;s risk premium. {INTEGRATIONS.aaveV4.detail} Hedgora cannot protect these positions yet.
+            before each borrower&apos;s risk premium. {INTEGRATIONS.aaveV4.detail}
           </>}
           {' '}RWA collateral such as BUIDL is not supported: eligibility, transfer restrictions, NAV and liquidity are unverified.
         </p>

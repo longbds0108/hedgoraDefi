@@ -1,5 +1,5 @@
 /**
- * Aave V4 Main Spoke and Hub on Ethereum mainnet, read on-chain at one block (read-only).
+ * Aave V4 Main Spoke and Core Hub on Arc Mainnet, read on-chain at one block (read-only).
  * Read on the server so every visitor shares one snapshot instead of each browser calling the RPC.
  * ?refresh=1 forces a new read (at most every 15 s); a failed read serves the last snapshot marked stale.
  */

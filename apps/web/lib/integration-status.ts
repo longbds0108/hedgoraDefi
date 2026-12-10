@@ -35,9 +35,9 @@ export const INTEGRATIONS: Record<IntegrationKey, Integration> = {
   },
   aaveV4: {
     name: 'Aave V4',
-    network: 'Ethereum mainnet',
-    short: 'Ethereum mainnet · read-only · not on Arc',
-    detail: 'The Aave V4 adapter is built, unit-tested and fork-tested against the Ethereum Main Spoke. It is not deployed: Aave V4 has no deployment on Arc.',
+    network: 'Arc Mainnet',
+    short: 'Arc Mainnet · read-only · adapter not deployed',
+    detail: 'Aave V4 is live on Arc Mainnet (Main Spoke with USDC, EURC, cirBTC and WETH; Forex Spoke with USDC and EURC), and not on Arc Testnet. Hedgora’s Aave V4 adapter is fork-tested against the Arc Main Spoke and the Ethereum Main Spoke, including a repayment through Hedgora. It is not deployed: it would act on mainnet, which is read-only in Hedgora, and the Spoke must activate it as a position manager.',
   },
   stork: {
     name: 'Stork price adapter',

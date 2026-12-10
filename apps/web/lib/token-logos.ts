@@ -19,6 +19,9 @@ export const LOCAL_TOKEN_ART: Record<string, { symbol: string; src: string }> = 
   // Arc Mainnet (5042): the addresses Hedgora itself is configured with (lib/chain.ts).
   [tokenKey(5042, '0x3600000000000000000000000000000000000000')]: { symbol: 'USDC', src: '/tokens/usdc.png' },
   [tokenKey(5042, '0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1')]: { symbol: 'EURC', src: '/tokens/eurc.png' },
+  // Arc Mainnet: the other Aave V4 Main Spoke underlyings, symbol() checked on chain 2026-12-10.
+  [tokenKey(5042, '0x171A4217b86A807A64eB94757Db6849fb4bDbAA0')]: { symbol: 'cirBTC', src: '/tokens/cirbtc.svg' },
+  [tokenKey(5042, '0x128cC466B61f542da60c70e3aA11c10e19B84EDB')]: { symbol: 'WETH', src: '/tokens/eth.png' },
   // Arc Testnet (5042002): Circle's tokens used by the Hedgora test markets, symbol() checked on chain 2026-12-10.
   // The mock mcirBTC has no artwork on purpose. cirBTC art is the logo Morpho's metadata gives for cirBTC.
   [tokenKey(5042002, '0x3600000000000000000000000000000000000000')]: { symbol: 'USDC', src: '/tokens/usdc.png' },

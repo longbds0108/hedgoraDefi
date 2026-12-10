@@ -570,7 +570,7 @@ feeds only through `relay(update)` with a Pyth Pro signature, or by the owner af
 | Adapter | Tests | Why not deployed |
 |---|---|---|
 | `MorphoBlueAdapter` | 6 unit tests (mock Morpho with real share maths) + 1 Ethereum-mainnet fork test against Morpho Blue `0xBBBB…FFCb`: repaid 999 USDC, tip 0.999 | Morpho Blue is deployed on Arc Mainnet (`0x34CD…7fCD`) only; no code on Arc Testnet |
-| `AaveV4Adapter` | 7 unit tests + 2 Ethereum-mainnet fork tests against the Aave V4 Main Spoke `0x94e7…c485` | No Aave V4 deployment on Arc |
+| `AaveV4Adapter` | 7 unit tests + Ethereum-mainnet fork tests against the Aave V4 Main Spoke `0x94e7…c485` + 4 Arc-Mainnet fork tests against the Arc Main Spoke `0xB843…134d` (repaid 4,995 USDC through `executeProtection`) | Aave V4 is on Arc Mainnet only, not on Arc Testnet; Hedgora's mainnet is read-only |
 
 Fork tests are opt-in (`FORK_TESTS=true`); last run 6/6 passed.
 

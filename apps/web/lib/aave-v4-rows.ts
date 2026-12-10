@@ -6,7 +6,8 @@
 //   connected to that Hub asset, so it is larger than the Main Spoke figure and must be counted once per Hub asset.
 // - The drawn rate is an annual rate in RAY (APR), the base rate before each borrower's risk premium.
 
-export const ETHEREUM_CHAIN_ID = 1;
+/** Aave V4 is read on Arc Mainnet (Main Spoke, Core Hub). */
+export const ARC_MAINNET_CHAIN_ID = 5042;
 export const RAY = 10n ** 27n;
 
 export interface AaveV4Reserve {
