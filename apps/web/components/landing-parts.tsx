@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '@/lib/app-state';
-import { ECOSYSTEM, NETWORKS, NETWORK_IDS, STATUS_MAINNET, STATUS_TESTNET, type NetworkId } from '@/lib/chain';
+import { ECOSYSTEM, NETWORKS, NETWORK_IDS, type NetworkId } from '@/lib/chain';
 import { fmtBlock, setSelectedNetwork, useNetworkStatus, useSelectedNetwork } from '@/lib/network';
 import { LuminousCore } from './luminous-core';
 import { IClose, IMenu, IMoon, ISun } from './icons';
@@ -47,8 +47,11 @@ function NetworkOption({ id, active, onPick }: { id: NetworkId; active: boolean;
   const st = useNetworkStatus(id);
   return (
     <button role="menuitemradio" aria-checked={active} className="net-option" onClick={onPick}>
-      <span className={`status-dot ${st.state === 'online' ? 'is-monitoring' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />
-      <span className="net-option-name">{n.label}<span className="muted">Chain {n.chainId}{n.realFunds ? ' · real funds' : ' · test funds'}</span></span>
+      <span className="net-option-logo">
+        <img src="/eco/arc.png" alt="" aria-hidden width={28} height={28} />
+        <span className={`status-dot ${st.state === 'online' ? 'is-monitoring' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />
+      </span>
+      <span className="net-option-name">{n.label}</span>
       <span className="net-option-block">{st.state === 'online' ? `#${fmtBlock(st.block)}` : st.state === 'offline' ? 'offline' : ''}</span>
     </button>
   );
@@ -75,7 +78,6 @@ export function NetworkSwitch() {
       {open && (
         <div className="net-menu" role="menu" aria-label="Choose network">
           {NETWORK_IDS.map((n) => <NetworkOption key={n} id={n} active={n === id} onPick={() => { setSelectedNetwork(n); setOpen(false); }} />)}
-          <p className="net-menu-note">{STATUS_TESTNET}. {STATUS_MAINNET}.</p>
         </div>
       )}
     </div>

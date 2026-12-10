@@ -1511,3 +1511,8 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 /* Page numbers (01, 02 …) only where they replace the label: the collapsed sidebar rail. */
 .nav-item .nav-num { display: none; }
 .app-shell[data-collapsed='true'] .nav-item .nav-num { display: inline; }
+
+/* Network menu: the Arc logo with the live dot on its corner. */
+.net-option-logo { position: relative; display: inline-flex; width: 28px; height: 28px; }
+.net-option-logo img { width: 28px; height: 28px; border-radius: 999px; object-fit: cover; }
+.net-option-logo .status-dot { position: absolute; right: -2px; bottom: -2px; box-shadow: 0 0 0 2px var(--surface); }
