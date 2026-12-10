@@ -5,6 +5,7 @@
  *
  *   node bench/proof-v4.mjs setup [USDC|EURC] # base price = the feed's current (live) price; liquidity; two identical loans
  *   node bench/proof-v4.mjs run USDC|EURC    # one proof: preview, create (permit), two price steps, liquidations
+ *   node bench/proof-v4.mjs revoke USDC|EURC # revoke the run's policy (funds back to the owner's reserve) before the next phase
  *   node bench/proof-v4.mjs toosmall         # RepayTooSmall case: allocation 1.50, debt above 2.00; the keeper must not act
  *   node bench/proof-v4.mjs verify           # re-reads every recorded tx receipt (status, contract, event)
  *
@@ -92,11 +93,20 @@ async function setup(only = 'both') {
     const liquidity = await read(token, abi.erc20, 'balanceOf', [m.market]);
     if (need > 0n && liquidity < need + 1_000_000n) {
       const gap = need + 1_000_000n - liquidity;
-      const dBal = await read(token, abi.erc20, 'balanceOf', [deployer.address]);
-      const keep = sym === 'USDC' ? 500_000n : 0n; // USDC is also Arc's gas token
-      if (dBal < gap + keep) await send(bench, token, abi.erc20, 'transfer', [deployer.address, gap + keep - dBal], `${sym} to deployer for liquidity`);
-      await send(deployer, token, abi.erc20, 'approve', [m.market, gap], `approve ${sym} supply`);
-      await send(deployer, m.market, abi.market, 'supply', [gap], `supply ${fmt(gap, 6, 2)} ${sym} to ${c.market}`);
+      // USDC: the deployer supplies, funded from the bench wallet (recorded). EURC: the bench wallet keeps its EURC for the
+      // liquidation, so the protected wallet supplies from its own EURC (a market deposit, not a transfer between wallets).
+      let supplier = deployer;
+      if (sym === 'USDC') {
+        const dBal = await read(token, abi.erc20, 'balanceOf', [deployer.address]);
+        const keep = 500_000n; // USDC is also Arc's gas token
+        if (dBal < gap + keep) {
+          const t = await send(bench, token, abi.erc20, 'transfer', [deployer.address, gap + keep - dBal], `${sym} to deployer for liquidity`);
+          (data.setup.transfers ??= []).push({ what: `${fmt(gap + keep - dBal, 6)} ${sym} bench → deployer (market liquidity)`, tx: t.hash, block: t.block.number.toString() });
+        }
+      } else supplier = prot;
+      await send(supplier, token, abi.erc20, 'approve', [m.market, gap], `approve ${sym} supply`);
+      const sup = await send(supplier, m.market, abi.market, 'supply', [gap], `supply ${fmt(gap, 6, 2)} ${sym} to ${c.market}`);
+      (data.setup.liquidity ??= []).push({ market: c.market, supplier: supplier.address, amount: fmt(gap, 6), tx: sup.hash, block: sup.block.number.toString() });
     }
     for (const x of [prot, unprot]) {
       // 1. collateral up to `coll` (mint the test token if short)
@@ -137,6 +147,25 @@ async function simulateLiquidation(marketKey, user, liquidator, blockNumber) {
   } catch (e) {
     return { ...base, reverted: true, ...decodeRevert(e) };
   }
+}
+
+const secondRec = (again, cooldownEnds) => ({
+  tx: again.log.transactionHash, block: again.block.number, time: iso(again.block.time), amount: fmt(again.log.args.amount, 6), tip: fmt(again.log.args.tip, 6),
+  tipOverRepayPct: pct(again.log.args.tip, again.log.args.amount), hfBefore: fmt(again.log.args.hfBefore, 18, 4), hfAfter: fmt(again.log.args.hfAfter, 18, 4),
+  cooldownEndedAt: iso(cooldownEnds), secondsAfterCooldown: again.block.time - cooldownEnds,
+});
+
+/** Fills secondExecution of a recorded run from chain logs (the first version of `run` stopped watching before the cooldown ended). */
+async function second(sym) {
+  const data = await load();
+  const rec = data.runs[sym];
+  if (!rec) throw new Error(`no recorded run for ${sym}`);
+  const step2 = rec.steps.find((s) => s.step.startsWith('price step 2'));
+  const again = await waitExecuted(BigInt(rec.policyId), BigInt(step2.block), 1);
+  if (!again || BigInt(again.block.number) >= BigInt(rec.liquidateUnprotected.block)) { console.log('no second execution before the liquidation'); return; }
+  rec.secondExecution = secondRec(again, Math.floor(Date.parse(rec.execution.time) / 1000) + 60);
+  await save(data);
+  console.log(json(rec.secondExecution));
 }
 
 /** Re-runs the protected-loan simulation of a recorded run at the block just before the unprotected liquidation. */
@@ -238,19 +267,26 @@ async function run(sym) {
   const p2 = await loanState(c.market, prot.address, s2.block.number), u2 = await loanState(c.market, unprot.address, s2.block.number);
   rec.steps.push({ step: 'price step 2 (unprotected to HF ~0.95)', tx: s2.hash, block: s2.block.number, time: iso(s2.block.time), price: priceText(P2), protected: { hf: fmt(p2.hf, 18, 4), debt: fmt(p2.debt, 6) }, unprotected: { hf: fmt(u2.hf, 18, 4), debt: fmt(u2.debt, 6) }, how: 'price2 = base × 0.95 / HF_unprotected(base)' });
   if (p2.hf <= TRIGGER) {
-    const again = await waitExecuted(id, s2.block.number, 60_000);
-    if (again) rec.secondExecution = { tx: again.log.transactionHash, block: again.block.number, amount: fmt(again.log.args.amount, 6), tip: fmt(again.log.args.tip, 6), tipOverRepayPct: pct(again.log.args.tip, again.log.args.amount), hfAfter: fmt(again.log.args.hfAfter, 18, 4) };
+    // the policy's 60 s cooldown runs from the first execution: wait for it to end, then up to 60 s more
+    const cooldownEnds = ex.block.time + 60;
+    const waitMs = Math.max(0, cooldownEnds - s2.block.time) * 1000 + 60_000;
+    const again = await waitExecuted(id, s2.block.number, waitMs);
+    if (again) rec.secondExecution = secondRec(again, cooldownEnds);
   }
 
   // 4. liquidations by a third party: simulate on the protected loan (expected NotLiquidatable), send on the unprotected one
   rec.liquidateProtected = await simulateLiquidation(c.market, prot.address, bench, await pub.getBlockNumber({ cacheTime: 0 }));
   const debtU = await read(m.market, abi.market, 'debtOf', [unprot.address]);
-  const [, hfU, maxRepay] = await read(m.market, abi.market, 'previewLiquidation', [unprot.address, debtU]);
-  if (maxRepay === 0n) throw new Error(`Unprotected loan is not liquidatable (HF ${fmt(hfU, 18, 4)}).`);
+  const [, hfU, maxRepayU] = await read(m.market, abi.market, 'previewLiquidation', [unprot.address, debtU]);
+  if (maxRepayU === 0n) throw new Error(`Unprotected loan is not liquidatable (HF ${fmt(hfU, 18, 4)}).`);
+  // the third party repays as much as the close factor allows, or what it holds if that is less
+  const benchBal = await read(token.address, abi.erc20, 'balanceOf', [bench.address]);
+  const maxRepay = maxRepayU < benchBal ? maxRepayU : benchBal;
+  if (maxRepay === 0n) throw new Error(`The bench wallet holds no ${sym} to liquidate with.`);
   await send(bench, token.address, abi.erc20, 'approve', [m.market, maxRepay], `approve liquidation ${sym}`);
   const liq = await send(bench, m.market, abi.market, 'liquidate', [unprot.address, maxRepay], `liquidate unprotected ${sym}`);
   const le = events(liq.receipt, abi.market, 'Liquidated')[0].args;
-  rec.liquidateUnprotected = { tx: liq.hash, block: liq.block.number, time: iso(liq.block.time), liquidator: bench.address, repaid: fmt(le.repaid, 6), seizedCirBTC: fmt(le.collateralSeized, 8, 8), hfBefore: fmt(le.hfBefore, 18, 4) };
+  rec.liquidateUnprotected = { tx: liq.hash, block: liq.block.number, time: iso(liq.block.time), liquidator: bench.address, closeFactorMax: fmt(maxRepayU, 6), repaid: fmt(le.repaid, 6), seizedCirBTC: fmt(le.collateralSeized, 8, 8), hfBefore: fmt(le.hfBefore, 18, 4) };
 
   // 5. back to the base price
   const back = await send(feedOwner, c.feed, abi.feed, 'setPrice', [P0], `restore base price ${sym}`);
@@ -263,6 +299,22 @@ async function run(sym) {
   data.generatedBy = 'bench/proof-v4.mjs';
   await save(data);
   console.log(json({ token: sym, policyId: rec.policyId, execution: rec.execution.tx, liquidation: rec.liquidateUnprotected.tx }));
+}
+
+/** Revokes a recorded run's policy, so the shared feed can move for the next phase without it acting. */
+async function revoke(sym) {
+  await assertArcTestnet();
+  const data = await load();
+  const rec = data.runs[sym];
+  if (!rec?.policyId) throw new Error(`no recorded run for ${sym}`);
+  const id = BigInt(rec.policyId);
+  const pol = await read(PM, abi.manager, 'policy', [id]);
+  if (STATUS[Number(pol.status)] === 'revoked') { console.log(`policy #${id} is already revoked`); return; }
+  const left = await read(VAULT, vaultAbi, 'allocation', [id]);
+  const r = await send(w('PROOF_PROTECTED_PRIVATE_KEY'), PM, abi.manager, 'revokePolicy', [id], `revoke #${id}`);
+  rec.revoke = { tx: r.hash, block: r.block.number, time: iso(r.block.time), fundsReturnedToReserve: fmt(left, 6) };
+  await save(data);
+  console.log(json(rec.revoke));
 }
 
 const vaultAbi = [{ type: 'function', name: 'allocation', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint256' }] }];
@@ -337,6 +389,8 @@ async function verify() {
     for (const s of rec.steps) await check(`${rec.token} ${s.step}`, s.tx, s.step.startsWith('create') ? PM : rec.feed, s.step.startsWith('create') ? abi.manager : abi.feed, s.step.startsWith('create') ? 'PolicyCreated' : null);
     await check(`${rec.token} execute`, rec.execution.tx, PM, abi.manager, 'ProtectionExecuted');
     await check(`${rec.token} liquidate unprotected`, rec.liquidateUnprotected.tx, rec.marketAddress, abi.market, 'Liquidated');
+    if (rec.secondExecution) await check(`${rec.token} second execute`, rec.secondExecution.tx, PM, abi.manager, 'ProtectionExecuted');
+    if (rec.revoke) await check(`${rec.token} revoke policy #${rec.policyId}`, rec.revoke.tx, PM, abi.manager, 'PolicyStatusChanged');
   }
   if (data.tooSmall) {
     const t = data.tooSmall;
@@ -371,9 +425,11 @@ function render(data) {
     for (const s of rec.steps) lines.push(`| ${s.step} | ${link(s.tx)} | ${s.block} | ${s.time} | ${s.price ?? ''} | ${s.protected ? `${s.protected.hf} / ${s.protected.debt}` : s.policyId ? `policy #${s.policyId}, funds ${s.allocation}` : ''} | ${s.unprotected ? `${s.unprotected.hf} / ${s.unprotected.debt}` : ''} |`);
     const who = e.executor.toLowerCase() === manifest.keeper.address.toLowerCase() ? `the Hedgora keeper (${e.executor})` : `${e.executor}`;
     lines.push('', `- Execution by ${who} ${link(e.tx)} at block ${e.block}, ${e.blocksAfterPriceStep} blocks (${e.secondsAfterPriceStep} s) after price step 1: repaid ${e.amount} ${rec.token}, tip ${e.tip}, HF ${e.hfBefore} → ${e.hfAfter}, debt ${e.debtBefore} → ${e.debtAfter}. Gas ${e.gasUsed} × ${e.effectiveGasPriceGwei} gwei = ${e.gasCostUsdc} USDC; tip / gas ${e.tipOverGas}${rec.token === 'USDC' ? '' : ` (tip in ${rec.token}, gas in USDC: a ratio of token units, not converted at an exchange rate)`}; ${tipNote(e.amount, e.tipOverRepayPct)}.`);
-    if (rec.secondExecution) lines.push(`- Second execution after price step 2: ${link(rec.secondExecution.tx)}, repaid ${rec.secondExecution.amount}, tip ${rec.secondExecution.tip}, ${tipNote(rec.secondExecution.amount, rec.secondExecution.tipOverRepayPct)}, HF → ${rec.secondExecution.hfAfter}.`);
+    if (rec.secondExecution) { const x = rec.secondExecution; lines.push(`- Second execution after price step 2: ${link(x.tx)} at block ${x.block}${x.cooldownEndedAt ? `, ${x.secondsAfterCooldown} s after the policy's 60 s cooldown ended (${x.cooldownEndedAt})` : ''}: repaid ${x.amount}, tip ${x.tip}, ${tipNote(x.amount, x.tipOverRepayPct)}, HF ${x.hfBefore ?? ''} → ${x.hfAfter}.`); }
     lines.push(`- Liquidating the protected loan (simulated at block ${lp.atBlock}, HF ${lp.hf}): ${lp.reverted ? `reverts \`${lp.error}(${lp.args.join(', ')})\`` : 'did NOT revert'}. Not sent.`);
-    lines.push(`- Liquidating the unprotected loan: ${link(l.tx)} at block ${l.block}, HF before ${l.hfBefore}, repaid ${l.repaid} ${rec.token}, seized ${l.seizedCirBTC} cirBTC.`, '');
+    lines.push(`- Liquidating the unprotected loan: ${link(l.tx)} at block ${l.block}, HF before ${l.hfBefore}, repaid ${l.repaid} ${rec.token}${l.closeFactorMax && l.closeFactorMax !== l.repaid ? ` (the close factor allowed ${l.closeFactorMax}; the liquidator repaid what it held)` : ''}, seized ${l.seizedCirBTC} mcirBTC.`);
+    if (rec.revoke) lines.push(`- Policy #${rec.policyId} revoked after the run ${link(rec.revoke.tx)} at block ${rec.revoke.block}; ${rec.revoke.fundsReturnedToReserve} ${rec.token} back to the owner's reserve.`);
+    lines.push('');
   }
   const h = data.unprotectedHistory;
   if (h) lines.push(`Unprotected wallet \`${h.wallet}\` (read at block ${h.readAt}): ${h.livePolicies} live policies on v4${h.policies.length ? `; policies ${h.policies.map((x) => `#${x.id} (${x.status})`).join(', ')}` : ', and none ever created'}.`, '');
@@ -381,6 +437,7 @@ function render(data) {
   if (t) {
     lines.push('## RepayTooSmall: funds under 2.00, debt above 2.00', '');
     lines.push(`Policy #${t.policyId} on ${t.market} (${t.owner}): allocation ${t.allocation}, max per repayment ${t.maxPerExecution}, debt ${t.quote.debt}. Price step ${link(t.priceStep.tx)} at block ${t.priceStep.block} moved the HF to ${t.quote.hf}. \`quote(${t.policyId})\` at block ${t.quote.block}: skip **${t.quote.skip}**, desired ${t.quote.desired}, amount ${t.quote.amount}, tip ${t.quote.tip}. A third-party \`executeProtection\` simulated at that block reverts \`${t.simulatedExecute.error}(${t.simulatedExecute.args.join(', ')})\`. ProtectionExecuted events for this policy from block ${t.priceStep.block} to ${t.watchedUntilBlock} (${t.watchedSeconds} s, hosted keeper running): **${t.executionsSeen}**. Then: price restored ${link(t.restore.tx)}, policy revoked ${link(t.revoke.tx)} (funds back to the owner's reserve).`, '');
+    if (t.keeperLog) lines.push(`Hosted keeper log (Railway, \`${t.keeperLog.file}\`, blocks ${t.keeperLog.firstBlock}–${t.keeperLog.lastBlock}): ${t.keeperLog.rounds} rounds listed policy #${t.policyId}, ${t.keeperLog.repayTooSmall} of them with skip RepayTooSmall (from the price step to the restore) and ${t.keeperLog.aboveTrigger} with AboveTrigger (before the step, after the restore); none sent a transaction.`, '');
   }
   if (data.verified) lines.push(`Receipts re-read with eth_getTransactionReceipt at ${data.verified.at}: ${data.verified.allOk ? 'all status 1, right contract, expected event' : 'SOME CHECKS FAILED'} (${data.verified.checks.length} transactions).`, '');
   return lines.join('\n');
@@ -392,4 +449,6 @@ else if (cmd === 'run') await run(process.argv[3]);
 else if (cmd === 'verify') await verify();
 else if (cmd === 'recheck') await recheck(process.argv[3]);
 else if (cmd === 'toosmall') await tooSmall();
-else { console.error('usage: proof-v4.mjs setup | run USDC|EURC | toosmall | verify'); process.exit(2); }
+else if (cmd === 'revoke') await revoke(process.argv[3]);
+else if (cmd === 'second') await second(process.argv[3]);
+else { console.error('usage: proof-v4.mjs setup | run USDC|EURC | revoke USDC|EURC | toosmall | verify'); process.exit(2); }

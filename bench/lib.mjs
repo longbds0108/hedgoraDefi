@@ -83,12 +83,12 @@ export async function send(w, address, contractAbi, functionName, args = [], lab
   // send with estimate + 20 %, as the web app does. Only the limit changes; gas used is what the receipt shows.
   const gas = (await pub.estimateContractGas({ account: w.account, address, abi: contractAbi, functionName, args })) * 12n / 10n;
   // The public RPC sometimes answers eth_sendRawTransaction with "method does not exist": nothing was sent, so
-  // retrying is safe (same nonce, same request): up to 3 more tries, 3, 6 and 9 s apart.
+  // retrying is safe (same nonce, same request): up to 7 more tries, 3, 6, 9 then 10 s apart (outages of 20 s were seen).
   let hash;
   for (let attempt = 0; ; attempt++) {
     try { hash = await w.client.writeContract({ ...request, gas }); break; } catch (e) {
-      if (attempt >= 3 || !/eth_sendRawTransaction" does not exist/.test(e.shortMessage ?? e.message ?? '')) throw e;
-      await sleep(3000 * (attempt + 1));
+      if (attempt >= 7 || !/eth_sendRawTransaction" does not exist/.test(e.shortMessage ?? e.message ?? '')) throw e;
+      await sleep(Math.min(3000 * (attempt + 1), 10_000));
     }
   }
   const receipt = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });

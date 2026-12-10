@@ -1,0 +1,71 @@
+{
+  "keeper": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+  "note": "keeper wallet balance (USDC gas, wei) and nonce read before and 3 s after each permissionless run",
+  "runs": [
+    {
+      "runId": "2026-12-10-permissionless-01",
+      "before": {
+        "block": "76549328",
+        "balanceWei": "0",
+        "nonce": 498
+      },
+      "after": {
+        "block": "76549355",
+        "balanceWei": "0",
+        "nonce": 498
+      }
+    },
+    {
+      "runId": "2026-12-10-permissionless-02",
+      "before": {
+        "block": "76549355",
+        "balanceWei": "0",
+        "nonce": 498
+      },
+      "after": {
+        "block": "76549387",
+        "balanceWei": "0",
+        "nonce": 498
+      }
+    },
+    {
+      "runId": "2026-12-10-permissionless-03",
+      "before": {
+        "block": "76549388",
+        "balanceWei": "0",
+        "nonce": 498
+      },
+      "after": {
+        "block": "76549426",
+        "balanceWei": "0",
+        "nonce": 498
+      }
+    },
+    {
+      "runId": "2026-12-10-permissionless-04",
+      "before": {
+        "block": "76549427",
+        "balanceWei": "0",
+        "nonce": 498
+      },
+      "after": {
+        "block": "76549471",
+        "balanceWei": "0",
+        "nonce": 498
+      }
+    },
+    {
+      "runId": "2026-12-10-permissionless-05",
+      "before": {
+        "block": "76549472",
+        "balanceWei": "0",
+        "nonce": 498
+      },
+      "after": {
+        "block": "76549523",
+        "balanceWei": "0",
+        "nonce": 498
+      }
+    }
+  ]
+}

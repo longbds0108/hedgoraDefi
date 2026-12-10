@@ -268,6 +268,15 @@ try {
 } finally {
   if (activeExecutor && activeExecutor.exitCode === null) await stopChild(activeExecutor);
   if (keeper && keeper.exitCode === null) await stopChild(keeper);
+  // Leave each feed at its base price, not at the last drop: the feed refresher refuses a jump of more than 50 % and
+  // would otherwise stay stuck on a proof price.
+  for (const [feed, base] of new Map(cases.slice(0, required).map((c) => [c.feed, BigInt(c.basePrice)]))) {
+    try {
+      const hash = await setPrice(feed, base);
+      const r = await pub.waitForTransactionReceipt({ hash, timeout: 60000 });
+      console.log(JSON.stringify({ restoredBasePrice: feed, price: base.toString(), tx: hash, status: r.status }));
+    } catch (e) { console.log(JSON.stringify({ restoreBasePriceFailed: feed, error: e.shortMessage ?? e.message })); }
+  }
   await writeCsv();
   const summary = spawnSyncSummary(csvPath, resolve(outputDir, 'summary.md'));
   if (summary) console.log(summary);

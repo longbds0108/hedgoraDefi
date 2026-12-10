@@ -1,0 +1,53 @@
+{
+  "drain": {
+    "step": "drain keeper gas to the bench wallet",
+    "from": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+    "to": "0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9",
+    "valueWei": "76385474937344309338",
+    "valueUsdc": "76.385474937344309338",
+    "tx": "0xbf928f14a1d2471ee127ca3721c890885770933ad03baa7d3954a9764bc695ca",
+    "block": "76547760",
+    "time": "2026-12-10T05:45:47.000Z",
+    "gasUsed": "21000",
+    "effectiveGasPrice": "25000000000",
+    "balanceBeforeWei": "76385999937344309338",
+    "feeWei": "525000000000000",
+    "after": {
+      "block": "76547761",
+      "balanceWei": "0",
+      "balanceUsdc": "0",
+      "nonce": 485
+    }
+  },
+  "restore": {
+    "step": "restore keeper gas from the bench wallet",
+    "from": "0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9",
+    "to": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+    "valueWei": "76385474937344309338",
+    "valueUsdc": "76.385474937344309338",
+    "tx": "0x52a7ec2e5466cc02d1391219654597b41f107c78c0fbf18d5c81d0404526a95e",
+    "block": "76548002",
+    "time": "2026-12-10T05:47:48.000Z",
+    "gasUsed": "21000",
+    "effectiveGasPrice": "25000000000",
+    "before": {
+      "block": "76547999",
+      "balanceWei": "0",
+      "balanceUsdc": "0",
+      "nonce": 485
+    },
+    "after": {
+      "block": "76548037",
+      "balanceWei": "76385474937344309338",
+      "balanceUsdc": "76.385474937344309338",
+      "nonce": 485
+    },
+    "afterAsFirstRecorded": {
+      "block": "76548001",
+      "balanceWei": "0",
+      "balanceUsdc": "0",
+      "nonce": 485
+    },
+    "note": "The first \"after\" read answered for block 76548001, one block before the restore transaction (block 76548002), so it still showed 0. Re-read at block 76548037: the keeper holds exactly the drained amount. keeper-gas.mjs now never reads before the transfer block."
+  }
+}

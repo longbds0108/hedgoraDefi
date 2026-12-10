@@ -1,0 +1,46 @@
+{
+  "drain": {
+    "step": "drain keeper gas to the bench wallet",
+    "from": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+    "to": "0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9",
+    "valueWei": "76356514212344309338",
+    "valueUsdc": "76.356514212344309338",
+    "tx": "0xec7cae8f9ae0718259ba28a98329715f68aa41bf473b2c593b4827fc28727b9b",
+    "block": "76549305",
+    "time": "2026-12-10T05:58:39.000Z",
+    "gasUsed": "21000",
+    "effectiveGasPrice": "25000000000",
+    "balanceBeforeWei": "76357039212344309338",
+    "feeWei": "525000000000000",
+    "after": {
+      "block": "76549305",
+      "balanceWei": "0",
+      "balanceUsdc": "0",
+      "nonce": 498
+    }
+  },
+  "restore": {
+    "step": "restore keeper gas from the bench wallet",
+    "from": "0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9",
+    "to": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+    "valueWei": "76356514212344309338",
+    "valueUsdc": "76.356514212344309338",
+    "tx": "0x3d2c368e47a68514330fbb97c2ab6011fb904de7119f07c37072738450a95871",
+    "block": "76549560",
+    "time": "2026-12-10T06:00:47.000Z",
+    "gasUsed": "21000",
+    "effectiveGasPrice": "25000000000",
+    "before": {
+      "block": "76549556",
+      "balanceWei": "0",
+      "balanceUsdc": "0",
+      "nonce": 498
+    },
+    "after": {
+      "block": "76549561",
+      "balanceWei": "76356514212344309338",
+      "balanceUsdc": "76.356514212344309338",
+      "nonce": 498
+    }
+  }
+}

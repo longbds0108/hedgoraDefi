@@ -1,0 +1,639 @@
+{
+  "runs": {
+    "USDC": {
+      "token": "USDC",
+      "market": "mock-usdc",
+      "marketAddress": "0xC1b1240B831a01648aD767f5f74e1c4e8D945544",
+      "adapter": "0xca8C814E0F2e63331765CF16154F7a655AD2d4CC",
+      "feed": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C",
+      "manager": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+      "protectedWallet": "0x42614A8782C36D94125d995f14BD12260e6E31D4",
+      "unprotectedWallet": "0x098Ca371DB842c725DE34a184BFF9aac743Ca9b1",
+      "startedAt": "2026-12-10T05:22:09.291Z",
+      "steps": [
+        {
+          "step": "base price",
+          "tx": "0x3bf39f7a19a0fbc872fcc8d17a4c3c3f4c5010b3bd933324caf42ac3ec7c6e29",
+          "block": "76544927",
+          "time": "2026-12-10T05:22:10.000Z",
+          "price": "48783.42",
+          "protected": {
+            "hf": "1.6000",
+            "debt": "12.000002"
+          },
+          "unprotected": {
+            "hf": "1.6000",
+            "debt": "12.000001"
+          }
+        },
+        {
+          "step": "create policy (permit, 1 tx)",
+          "tx": "0x7f1d5aae553bd4679d4234c13715c88e5a0d8bd349f48321a992cbc93230a813",
+          "block": "76544934",
+          "time": "2026-12-10T05:22:14.000Z",
+          "policyId": "1",
+          "allocation": "4.55"
+        },
+        {
+          "step": "price step 1 (to HF ~1.15)",
+          "tx": "0x727ffd8cc1b8cdd081507f88e450fa42bd788d53b4941c095a3f13eabea96d6e",
+          "block": "76544945",
+          "time": "2026-12-10T05:22:19.000Z",
+          "price": "35062.41",
+          "protected": {
+            "hf": "1.1500",
+            "debt": "12.000003"
+          },
+          "unprotected": {
+            "hf": "1.1500",
+            "debt": "12.000002"
+          },
+          "how": "price1 = base × 1.15 / HF(base); HF is linear in the collateral price"
+        },
+        {
+          "step": "price step 2 (unprotected to HF ~0.95)",
+          "tx": "0x508b8743ba534b1843d81b9a7c6d88c908bfa9e947670135f39f9e983ba402dd",
+          "block": "76544957",
+          "time": "2026-12-10T05:22:25.000Z",
+          "price": "28964.60",
+          "protected": {
+            "hf": "1.1692",
+            "debt": "9.750004"
+          },
+          "unprotected": {
+            "hf": "0.9500",
+            "debt": "12.000002"
+          },
+          "how": "price2 = base × 0.95 / HF_unprotected(base)"
+        },
+        {
+          "step": "restore base price",
+          "tx": "0xc5b9292b996bed57b156bfd28a8c22dc52c123d3bc0e3413e4e78b0df667a1a9",
+          "block": "76545092",
+          "time": "2026-12-10T05:23:33.000Z",
+          "price": "48783.42"
+        }
+      ],
+      "preview": {
+        "params": {
+          "trigger": "1.30",
+          "target": "1.60",
+          "maxPerExecution": "2.26",
+          "dailyLimit": "4.52",
+          "cooldownSec": 60,
+          "expiresInDays": 90,
+          "tipBps": 10,
+          "tipMax": "1.00",
+          "keeperOnly": false,
+          "deposit": "4.55"
+        },
+        "hf": "1.6000",
+        "debt": "12.000002",
+        "collateralValue": "24.000464",
+        "triggerPrice": "39635.77",
+        "liquidationPrice": "30489.05",
+        "liquidationPriceAfter": "24772.35",
+        "repayAtTrigger": "2.250000",
+        "tipAtTrigger": "0.010000",
+        "skipAtTrigger": 0,
+        "hfAfter": "1.6000",
+        "readAtPrice": "48783.42"
+      },
+      "policyId": "1",
+      "execution": {
+        "tx": "0x046f73512d80013bf40ccf0168b77b18954807788ce57714a35d527cf88df51f",
+        "block": "76544951",
+        "time": "2026-12-10T05:22:22.000Z",
+        "executor": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+        "amount": "2.250000",
+        "tip": "0.010000",
+        "hfBefore": "1.1500",
+        "hfAfter": "1.4154",
+        "debtBefore": "12.000003",
+        "debtAfter": "9.750003",
+        "gasUsed": "324836",
+        "effectiveGasPriceGwei": "25.000",
+        "gasCostUsdc": "0.0081209",
+        "tipOverGas": "1.2313",
+        "tipOverRepayPct": "0.444",
+        "blocksAfterPriceStep": "6",
+        "secondsAfterPriceStep": 3
+      },
+      "liquidateProtected": {
+        "simulated": true,
+        "atBlock": "76545081",
+        "hf": "1.5200",
+        "note": "simulated only; a transaction that reverts is not sent",
+        "reverted": true,
+        "error": "NotLiquidatable",
+        "args": [
+          "1519998890667554132"
+        ]
+      },
+      "liquidateUnprotected": {
+        "tx": "0x1b67ec4f7e305c4807cc723f908cbac78329c290fcf2800d0e4b4cd50dba069e",
+        "block": "76545089",
+        "time": "2026-12-10T05:23:31.000Z",
+        "liquidator": "0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9",
+        "closeFactorMax": "6.000002",
+        "repaid": "6.000002",
+        "seizedCirBTC": "0.00021750",
+        "hfBefore": "0.9500"
+      },
+      "blocksPriceDropToExecution": "6",
+      "finishedAt": "2026-12-10T05:23:33.498Z",
+      "secondExecution": {
+        "tx": "0xcd9f57d0e4f6632d2a7d22f013eff071b7baaac234094c49de535df7e06a8252",
+        "block": "76545075",
+        "time": "2026-12-10T05:23:24.000Z",
+        "amount": "2.250000",
+        "tip": "0.010000",
+        "tipOverRepayPct": "0.444",
+        "hfBefore": "1.1692",
+        "hfAfter": "1.5200",
+        "cooldownEndedAt": "2026-12-10T05:23:22.000Z",
+        "secondsAfterCooldown": 2
+      },
+      "revoke": {
+        "tx": "0x2542fc8b05d8021488fc59bf44ba2f36209bbcaca4ad682411fba15c2994c347",
+        "block": "76545188",
+        "time": "2026-12-10T05:24:21.000Z",
+        "fundsReturnedToReserve": "0.030000"
+      }
+    },
+    "EURC": {
+      "token": "EURC",
+      "market": "mock-eurc",
+      "marketAddress": "0x37a1850c36A7ea6383B720c6Ad2FfcCF530169cB",
+      "adapter": "0x8fEe8884068d0DECA3D937231Bf9b41EB428A7cC",
+      "feed": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5",
+      "manager": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+      "protectedWallet": "0x42614A8782C36D94125d995f14BD12260e6E31D4",
+      "unprotectedWallet": "0x098Ca371DB842c725DE34a184BFF9aac743Ca9b1",
+      "startedAt": "2026-12-10T05:24:25.442Z",
+      "steps": [
+        {
+          "step": "base price",
+          "tx": "0x60d3dd1dd4b0e7c0ff4a2130123794a4d20c540bd3ce6e45b51657485b5c575b",
+          "block": "76545199",
+          "time": "2026-12-10T05:24:26.000Z",
+          "price": "44854.60",
+          "protected": {
+            "hf": "1.6000",
+            "debt": "12.000006"
+          },
+          "unprotected": {
+            "hf": "1.6000",
+            "debt": "12.000006"
+          }
+        },
+        {
+          "step": "create policy (permit, 1 tx)",
+          "tx": "0x1ccf74d0197e89ddc6c42a86d48a082f15399e5f066664e8b6c9f51ab88afea4",
+          "block": "76545205",
+          "time": "2026-12-10T05:24:29.000Z",
+          "policyId": "2",
+          "allocation": "4.55"
+        },
+        {
+          "step": "price step 1 (to HF ~1.15)",
+          "tx": "0x06a73bc14fda42014649420965c9c1eda3cff0278c4f4a582f430aa66cd73f54",
+          "block": "76545208",
+          "time": "2026-12-10T05:24:31.000Z",
+          "price": "32238.79",
+          "protected": {
+            "hf": "1.1500",
+            "debt": "12.000007"
+          },
+          "unprotected": {
+            "hf": "1.1500",
+            "debt": "12.000006"
+          },
+          "how": "price1 = base × 1.15 / HF(base); HF is linear in the collateral price"
+        },
+        {
+          "step": "price step 2 (unprotected to HF ~0.95)",
+          "tx": "0xbf3f16cf59d5755e99e765947b59b993bb716e0a923130b15f7d44a22c79e226",
+          "block": "76545220",
+          "time": "2026-12-10T05:24:37.000Z",
+          "price": "26632.04",
+          "protected": {
+            "hf": "1.1692",
+            "debt": "9.750008"
+          },
+          "unprotected": {
+            "hf": "0.9500",
+            "debt": "12.000006"
+          },
+          "how": "price2 = base × 0.95 / HF_unprotected(base)"
+        },
+        {
+          "step": "restore base price",
+          "tx": "0x6e2f0d0c5dc5d7385180fbb3826cf46e5a4190de2370c96edfad5ffbb736ac74",
+          "block": "76545350",
+          "time": "2026-12-10T05:25:42.000Z",
+          "price": "44854.60"
+        }
+      ],
+      "preview": {
+        "params": {
+          "trigger": "1.30",
+          "target": "1.60",
+          "maxPerExecution": "2.26",
+          "dailyLimit": "4.52",
+          "cooldownSec": 60,
+          "expiresInDays": 90,
+          "tipBps": 10,
+          "tipMax": "1.00",
+          "keeperOnly": false,
+          "deposit": "4.55"
+        },
+        "hf": "1.6000",
+        "debt": "12.000006",
+        "collateralValue": "24.000351",
+        "triggerPrice": "36443.85",
+        "liquidationPrice": "28033.73",
+        "liquidationPriceAfter": "22777.41",
+        "repayAtTrigger": "2.250000",
+        "tipAtTrigger": "0.010000",
+        "skipAtTrigger": 0,
+        "hfAfter": "1.6000",
+        "readAtPrice": "44854.60"
+      },
+      "policyId": "2",
+      "execution": {
+        "tx": "0x0e5b9710212a9f54e997aa912654d54c288e0c22a55a1578adc5d3d4ca865ed2",
+        "block": "76545212",
+        "time": "2026-12-10T05:24:33.000Z",
+        "executor": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+        "amount": "2.250000",
+        "tip": "0.010000",
+        "hfBefore": "1.1500",
+        "hfAfter": "1.4154",
+        "debtBefore": "12.000007",
+        "debtAfter": "9.750007",
+        "gasUsed": "317269",
+        "effectiveGasPriceGwei": "25.000",
+        "gasCostUsdc": "0.0079317",
+        "tipOverGas": "1.2607",
+        "tipOverRepayPct": "0.444",
+        "blocksAfterPriceStep": "4",
+        "secondsAfterPriceStep": 2
+      },
+      "secondExecution": {
+        "tx": "0x57aa4265dd049d950cee46243dd7e7d9c78bc0c4b3c4cbf42d0fcdc7c85617a5",
+        "block": "76545337",
+        "time": "2026-12-10T05:25:35.000Z",
+        "amount": "2.250000",
+        "tip": "0.010000",
+        "tipOverRepayPct": "0.444",
+        "hfBefore": "1.1692",
+        "hfAfter": "1.5200",
+        "cooldownEndedAt": "2026-12-10T05:25:33.000Z",
+        "secondsAfterCooldown": 2
+      },
+      "liquidateProtected": {
+        "simulated": true,
+        "atBlock": "76545339",
+        "hf": "1.5200",
+        "note": "simulated only; a transaction that reverts is not sent",
+        "reverted": true,
+        "error": "NotLiquidatable",
+        "args": [
+          "1519998720001706664"
+        ]
+      },
+      "liquidateUnprotected": {
+        "tx": "0x36b0f88332c480bdbce5e8d71d7f0209865df9cafb61df4dfd69e2599bcf6012",
+        "block": "76545347",
+        "time": "2026-12-10T05:25:40.000Z",
+        "liquidator": "0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9",
+        "closeFactorMax": "6.000005",
+        "repaid": "4.174649",
+        "seizedCirBTC": "0.00016459",
+        "hfBefore": "0.9500"
+      },
+      "blocksPriceDropToExecution": "4",
+      "finishedAt": "2026-12-10T05:25:42.731Z",
+      "revoke": {
+        "tx": "0x67173e137103ebd83a29d5bce279b1b7cc05c1d9b002d55a26209ae507f58760",
+        "block": "76545367",
+        "time": "2026-12-10T05:25:50.000Z",
+        "fundsReturnedToReserve": "0.030000"
+      }
+    }
+  },
+  "setup": {
+    "USDC": {
+      "market": "mock-usdc",
+      "basePrice": "4878341500000",
+      "basePriceText": "48783.42",
+      "feedUpdatedAt": "2026-12-10T05:16:05.000Z",
+      "collateral": "0.00049198",
+      "debtTarget": "12.00"
+    },
+    "transfers": [
+      {
+        "what": "4.154950 USDC bench → deployer (market liquidity)",
+        "tx": "0xc6d42399669f9acdb1fb529ddf2fdbfeb44ff3710c06f0581fc2299b20d14ec1",
+        "block": "76544820"
+      }
+    ],
+    "liquidity": [
+      {
+        "market": "mock-usdc",
+        "supplier": "0xB154F7928c3C38b2e44AaED02b63ee47952228Be",
+        "amount": "3.999654",
+        "tx": "0xc3415f6ff0bfe73fa8452509e6997bb60f2e0da4125f5acb0e331d78bf3373cb",
+        "block": "76544827"
+      },
+      {
+        "market": "mock-eurc",
+        "supplier": "0x42614A8782C36D94125d995f14BD12260e6E31D4",
+        "amount": "4.206717",
+        "tx": "0x8b94d06d8a3409b4fa1690be59e62eafdefd52cf4f98e7830acd4e0a5d894fcb",
+        "block": "76544886"
+      }
+    ],
+    "EURC": {
+      "market": "mock-eurc",
+      "basePrice": "4485460147044",
+      "basePriceText": "44854.60",
+      "feedUpdatedAt": "2026-12-10T05:18:42.000Z",
+      "collateral": "0.00053507",
+      "debtTarget": "12.00"
+    }
+  },
+  "generatedBy": "bench/proof-v4.mjs",
+  "tooSmall": {
+    "policyId": "3",
+    "market": "mock-usdc",
+    "feed": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C",
+    "owner": "0x42614A8782C36D94125d995f14BD12260e6E31D4",
+    "allocation": "1.50",
+    "maxPerExecution": "5.00",
+    "base": {
+      "tx": "0x1eaa9b1bbcd410558bf4267af2176be17967cb6dc70f35f7ba976d31fe7f8b5b",
+      "block": "76545391",
+      "price": "48783.42"
+    },
+    "create": {
+      "tx": "0x29804ff9a2ade939f0c23fcf2c6e1e35ce7227307947efb0507cad2efa97db13",
+      "block": "76545398"
+    },
+    "priceStep": {
+      "tx": "0xb9e63de170bd2db4d911c717ad91d8e6e7b6980f0ece21c58ce7a479bc7b1819",
+      "block": "76545400",
+      "time": "2026-12-10T05:26:07.000Z",
+      "price": "21914.03"
+    },
+    "quote": {
+      "block": "76545400",
+      "skip": "RepayTooSmall",
+      "hf": "1.1500",
+      "debt": "7.500009",
+      "desired": "2.109378",
+      "amount": "1.490000",
+      "tip": "0.010000"
+    },
+    "simulatedExecute": {
+      "by": "0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9",
+      "atBlock": "76545400",
+      "reverted": true,
+      "error": "NotExecutable",
+      "args": [
+        "11"
+      ]
+    },
+    "executionsSeen": 0,
+    "executionTx": null,
+    "watchedUntilBlock": "76545524",
+    "watchedSeconds": 64,
+    "restore": {
+      "tx": "0x482796076fbdc3adfeb345793f0256e5a1bed994b18c621616ffec6983d8f26c",
+      "block": "76545526"
+    },
+    "revoke": {
+      "tx": "0x31cf002caa4dcd80cfea86572f1d681875991ed522cfb48dbd8fa8dc012309fa",
+      "block": "76545529"
+    },
+    "keeperLog": {
+      "file": "keeper-log-repaytoosmall.log",
+      "rounds": 33,
+      "repayTooSmall": 31,
+      "aboveTrigger": 2,
+      "firstBlock": "76545399",
+      "lastBlock": "76545527"
+    }
+  },
+  "unprotectedHistory": {
+    "wallet": "0x098Ca371DB842c725DE34a184BFF9aac743Ca9b1",
+    "policies": [],
+    "livePolicies": 0,
+    "readAt": "76545631"
+  },
+  "verified": {
+    "at": "2026-12-10T05:28:03.469Z",
+    "allOk": true,
+    "checks": [
+      {
+        "label": "USDC base price",
+        "hash": "0x3bf39f7a19a0fbc872fcc8d17a4c3c3f4c5010b3bd933324caf42ac3ec7c6e29",
+        "status": "success",
+        "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+        "expectedTo": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C",
+        "event": null,
+        "ok": true
+      },
+      {
+        "label": "USDC create policy (permit, 1 tx)",
+        "hash": "0x7f1d5aae553bd4679d4234c13715c88e5a0d8bd349f48321a992cbc93230a813",
+        "status": "success",
+        "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+        "expectedTo": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+        "event": "PolicyCreated",
+        "ok": true
+      },
+      {
+        "label": "USDC price step 1 (to HF ~1.15)",
+        "hash": "0x727ffd8cc1b8cdd081507f88e450fa42bd788d53b4941c095a3f13eabea96d6e",
+        "status": "success",
+        "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+        "expectedTo": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C",
+        "event": null,
+        "ok": true
+      },
+      {
+        "label": "USDC price step 2 (unprotected to HF ~0.95)",
+        "hash": "0x508b8743ba534b1843d81b9a7c6d88c908bfa9e947670135f39f9e983ba402dd",
+        "status": "success",
+        "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+        "expectedTo": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C",
+        "event": null,
+        "ok": true
+      },
+      {
+        "label": "USDC restore base price",
+        "hash": "0xc5b9292b996bed57b156bfd28a8c22dc52c123d3bc0e3413e4e78b0df667a1a9",
+        "status": "success",
+        "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+        "expectedTo": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C",
+        "event": null,
+        "ok": true
+      },
+      {
+        "label": "USDC execute",
+        "hash": "0x046f73512d80013bf40ccf0168b77b18954807788ce57714a35d527cf88df51f",
+        "status": "success",
+        "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+        "expectedTo": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+        "event": "ProtectionExecuted",
+        "ok": true
+      },
+      {
+        "label": "USDC liquidate unprotected",
+        "hash": "0x1b67ec4f7e305c4807cc723f908cbac78329c290fcf2800d0e4b4cd50dba069e",
+        "status": "success",
+        "to": "0xc1b1240b831a01648ad767f5f74e1c4e8d945544",
+        "expectedTo": "0xC1b1240B831a01648aD767f5f74e1c4e8D945544",
+        "event": "Liquidated",
+        "ok": true
+      },
+      {
+        "label": "USDC second execute",
+        "hash": "0xcd9f57d0e4f6632d2a7d22f013eff071b7baaac234094c49de535df7e06a8252",
+        "status": "success",
+        "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+        "expectedTo": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+        "event": "ProtectionExecuted",
+        "ok": true
+      },
+      {
+        "label": "USDC revoke policy #1",
+        "hash": "0x2542fc8b05d8021488fc59bf44ba2f36209bbcaca4ad682411fba15c2994c347",
+        "status": "success",
+        "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+        "expectedTo": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+        "event": "PolicyStatusChanged",
+        "ok": true
+      },
+      {
+        "label": "EURC base price",
+        "hash": "0x60d3dd1dd4b0e7c0ff4a2130123794a4d20c540bd3ce6e45b51657485b5c575b",
+        "status": "success",
+        "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+        "expectedTo": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5",
+        "event": null,
+        "ok": true
+      },
+      {
+        "label": "EURC create policy (permit, 1 tx)",
+        "hash": "0x1ccf74d0197e89ddc6c42a86d48a082f15399e5f066664e8b6c9f51ab88afea4",
+        "status": "success",
+        "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+        "expectedTo": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+        "event": "PolicyCreated",
+        "ok": true
+      },
+      {
+        "label": "EURC price step 1 (to HF ~1.15)",
+        "hash": "0x06a73bc14fda42014649420965c9c1eda3cff0278c4f4a582f430aa66cd73f54",
+        "status": "success",
+        "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+        "expectedTo": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5",
+        "event": null,
+        "ok": true
+      },
+      {
+        "label": "EURC price step 2 (unprotected to HF ~0.95)",
+        "hash": "0xbf3f16cf59d5755e99e765947b59b993bb716e0a923130b15f7d44a22c79e226",
+        "status": "success",
+        "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+        "expectedTo": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5",
+        "event": null,
+        "ok": true
+      },
+      {
+        "label": "EURC restore base price",
+        "hash": "0x6e2f0d0c5dc5d7385180fbb3826cf46e5a4190de2370c96edfad5ffbb736ac74",
+        "status": "success",
+        "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+        "expectedTo": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5",
+        "event": null,
+        "ok": true
+      },
+      {
+        "label": "EURC execute",
+        "hash": "0x0e5b9710212a9f54e997aa912654d54c288e0c22a55a1578adc5d3d4ca865ed2",
+        "status": "success",
+        "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+        "expectedTo": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+        "event": "ProtectionExecuted",
+        "ok": true
+      },
+      {
+        "label": "EURC liquidate unprotected",
+        "hash": "0x36b0f88332c480bdbce5e8d71d7f0209865df9cafb61df4dfd69e2599bcf6012",
+        "status": "success",
+        "to": "0x37a1850c36a7ea6383b720c6ad2ffccf530169cb",
+        "expectedTo": "0x37a1850c36A7ea6383B720c6Ad2FfcCF530169cB",
+        "event": "Liquidated",
+        "ok": true
+      },
+      {
+        "label": "EURC second execute",
+        "hash": "0x57aa4265dd049d950cee46243dd7e7d9c78bc0c4b3c4cbf42d0fcdc7c85617a5",
+        "status": "success",
+        "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+        "expectedTo": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+        "event": "ProtectionExecuted",
+        "ok": true
+      },
+      {
+        "label": "EURC revoke policy #2",
+        "hash": "0x67173e137103ebd83a29d5bce279b1b7cc05c1d9b002d55a26209ae507f58760",
+        "status": "success",
+        "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+        "expectedTo": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+        "event": "PolicyStatusChanged",
+        "ok": true
+      },
+      {
+        "label": "RepayTooSmall create",
+        "hash": "0x29804ff9a2ade939f0c23fcf2c6e1e35ce7227307947efb0507cad2efa97db13",
+        "status": "success",
+        "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+        "expectedTo": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+        "event": "PolicyCreated",
+        "ok": true
+      },
+      {
+        "label": "RepayTooSmall price step",
+        "hash": "0xb9e63de170bd2db4d911c717ad91d8e6e7b6980f0ece21c58ce7a479bc7b1819",
+        "status": "success",
+        "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+        "expectedTo": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C",
+        "event": null,
+        "ok": true
+      },
+      {
+        "label": "RepayTooSmall restore price",
+        "hash": "0x482796076fbdc3adfeb345793f0256e5a1bed994b18c621616ffec6983d8f26c",
+        "status": "success",
+        "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+        "expectedTo": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C",
+        "event": null,
+        "ok": true
+      },
+      {
+        "label": "RepayTooSmall revoke",
+        "hash": "0x31cf002caa4dcd80cfea86572f1d681875991ed522cfb48dbd8fa8dc012309fa",
+        "status": "success",
+        "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+        "expectedTo": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+        "event": "PolicyStatusChanged",
+        "ok": true
+      }
+    ]
+  }
+}

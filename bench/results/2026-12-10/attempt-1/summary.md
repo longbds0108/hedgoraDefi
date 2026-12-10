@@ -1,6 +1,6 @@
 # Price drop benchmark summary
 
-Generated from `/Users/lelong/Downloads/Hedgoladefi/bench/results/2026-12-10/attempt-1/runs.csv` by `bench/summary.mjs`. No metrics are hand-entered.
+Generated from `bench/results/2026-12-10/attempt-1/runs.csv` by `bench/summary.mjs`. No metrics are hand-entered.
 
 - Recorded runs: 12
 - Successes: 7

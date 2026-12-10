@@ -1,0 +1,315 @@
+{
+  "at": "2026-12-10T06:01:06.494Z",
+  "csv": "bench/results/2026-12-10-v4/runs.csv",
+  "manager": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+  "transactions": 34,
+  "allOk": true,
+  "checks": [
+    {
+      "run": "2026-12-10-automatic-01",
+      "kind": "execution",
+      "hash": "0x13ab3e397b23f8fba584bc0f3748aa172e3ead2c30980772b1e9ad0be447465e",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76548539",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-01",
+      "kind": "price update",
+      "hash": "0x4835d28c2e87ad003bde091ca197b9968aca47a7944ec427ebc28329ea92a175",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76548535",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-02",
+      "kind": "execution",
+      "hash": "0x0a06bd0e4b4fcdc145c7a468e608beb3d7b084c1946f7d18240d0331849d3008",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76548560",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-02",
+      "kind": "price update",
+      "hash": "0xe814e586fecbd9a0f3f28bc877bef49b4131052ccd41974f2782bd2df0f90d71",
+      "status": "success",
+      "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+      "block": "76548557",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-03",
+      "kind": "execution",
+      "hash": "0xbe45f9f387b1dde4011d942cfc974047ce1a36c0d634bf835c0b99722aedf4c7",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76548588",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-03",
+      "kind": "price update",
+      "hash": "0x177fd41c6b56e478bfe23634c6ee843a5a723c1824137ca9723619312d49787c",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76548586",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-04",
+      "kind": "execution",
+      "hash": "0xf93d290e7197584729eeb64482d8d115f4f6b4eb3bd147fbd5f694dc59c23068",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76548630",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-04",
+      "kind": "price update",
+      "hash": "0xd72796ffe253c1ea84fa94512e471cf87898c0e3e9ec2f6b411ed6c9aacd8834",
+      "status": "success",
+      "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+      "block": "76548627",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-05",
+      "kind": "execution",
+      "hash": "0x7b3dcc46b980c26b41e46948972ae2d7fb5232b78416d2077e07e3cd0a707768",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76548671",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-05",
+      "kind": "price update",
+      "hash": "0x3721c18f0eea0ae5117f2044aba8283da4400e7fc3cd19b59e11e4be0937e56a",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76548668",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-06",
+      "kind": "execution",
+      "hash": "0x3f24560edd3d45f9fab01950bf1e50f723f522e3b10db701b996e16894ecfaa3",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76548720",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-06",
+      "kind": "price update",
+      "hash": "0x002e1d31bc866c6d91c04755ef9658114aee3a52602696e14e58e2d72cf4fb98",
+      "status": "success",
+      "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+      "block": "76548715",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-07",
+      "kind": "execution",
+      "hash": "0x078112d4dc042f957a653723c2323de90e6a0b110bd62b28c00cb682b1f4548a",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76548777",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-07",
+      "kind": "price update",
+      "hash": "0xed5ed372ce80baf4a5f0af876aa68b2c49c20785eeaafa0f8f033bdd1882539f",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76548774",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-08",
+      "kind": "execution",
+      "hash": "0xa104bd38a8433ee3e04bf9753ca05a039b913a130913fb607ad640f79fabe94d",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76548838",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-08",
+      "kind": "price update",
+      "hash": "0xdae83bed3bbd37e666d8e281d9608623592a69c9dff7a1b0c2dbaf28562dd8f4",
+      "status": "success",
+      "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+      "block": "76548833",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-09",
+      "kind": "execution",
+      "hash": "0x4cd7f15cb13a2bed7db362d1350633db015d872e4317afe2291b149335a5751c",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76548903",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-09",
+      "kind": "price update",
+      "hash": "0x9c0bc9f9395ae16cf8a361c93ca97fd15026d338442c52c4186411c70d078bfe",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76548898",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-10",
+      "kind": "execution",
+      "hash": "0x0db8d46b6c59802f28946697937eedb86974eb9b2ef7873250986a97459f8b34",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76548972",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-10",
+      "kind": "price update",
+      "hash": "0x995a2ec32e17a2cc12138fc6244354ce509d87ceac2269a5e70fe2c9096d62c1",
+      "status": "success",
+      "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+      "block": "76548969",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-11",
+      "kind": "execution",
+      "hash": "0x862090878e027f948c022dc524c2e717caf5b858e5a6714c3701f910fd75dd47",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76549049",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-11",
+      "kind": "price update",
+      "hash": "0xae8432960e8d407df5155c7d3ae875a5c7c90be7e9406c40e04747722bf64d0e",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76549046",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-12",
+      "kind": "execution",
+      "hash": "0xf29b39dddad242b1190c4481c13c1515ba23a292bed03dca43bf87e0c186cf8c",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76549134",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-automatic-12",
+      "kind": "price update",
+      "hash": "0xe8ecc2e3a5dd718a856d368ab7e8c1632df4d7c262e80ac352ad01b3e4793845",
+      "status": "success",
+      "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+      "block": "76549129",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-01",
+      "kind": "execution",
+      "hash": "0x1c23b945703038ff5cf800eda5b009c721925a93d348dfd6a6c92cf4a7f21a08",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76549343",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-01",
+      "kind": "price update",
+      "hash": "0xde3e493f9c14ac9a3c091c1e7b0d929c5876f59261ffea3a018ec73641e9b524",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76549340",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-02",
+      "kind": "execution",
+      "hash": "0x8561f408f45af2d04d2b574084d4256696a50d99231198c1611c65108a21e2f7",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76549376",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-02",
+      "kind": "price update",
+      "hash": "0x21ef718057cd1da6c084a15d7062ca701aae02e338bf8f4d036c617f629c6354",
+      "status": "success",
+      "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+      "block": "76549373",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-03",
+      "kind": "execution",
+      "hash": "0x07b8c86e17b6f558136869be322daf32b01ff2884bc8d68997282087e6850fcd",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76549415",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-03",
+      "kind": "price update",
+      "hash": "0x7f4a401b0a0a48150402b0615c8e848dd7c0144c681e8796f446c0f108b10fc0",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76549412",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-04",
+      "kind": "execution",
+      "hash": "0x9d234c683f6e8b0e90338558279ee8f2a6635965d443e760bacc1529d80d1e3f",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76549459",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-04",
+      "kind": "price update",
+      "hash": "0x9a4cb1a268720b97bdd99b22d6dcabaf50bbc2a99efebe4a4b749d3bfd5553d4",
+      "status": "success",
+      "to": "0x629b6c38b64edf89b67a1ad23e4054ca318028d5",
+      "block": "76549456",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-05",
+      "kind": "execution",
+      "hash": "0x723229066528753b0df860ad94d3cccf6ea85b086805ed85f3f85e7da87beefb",
+      "status": "success",
+      "to": "0x477f454357b245a74fbae66b62d9d4cc671f65b2",
+      "block": "76549511",
+      "ok": true
+    },
+    {
+      "run": "2026-12-10-permissionless-05",
+      "kind": "price update",
+      "hash": "0x022469fdd929a685931be3a573af207fc54fbe70a2b4168ffd80c8149f0da8f9",
+      "status": "success",
+      "to": "0x5b234efa8e6a9a2de78c123b4db39c147711263c",
+      "block": "76549508",
+      "ok": true
+    }
+  ]
+}

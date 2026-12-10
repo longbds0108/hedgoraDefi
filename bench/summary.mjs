@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const input = resolve(process.argv[2] ?? 'bench/runs.csv');
 const output = resolve(process.argv[3] ?? input.replace(/runs\.csv$/, 'summary.md'));
@@ -67,7 +68,7 @@ const failureLines = [...reasons].map(([reason, count]) => {
 });
 const body = [
   '# Price drop benchmark summary', '',
-  `Generated from \`${input}\` by \`bench/summary.mjs\`. No metrics are hand-entered.`, '',
+  `Generated from \`${relative(resolve(dirname(fileURLToPath(import.meta.url)), '..'), input)}\` by \`bench/summary.mjs\`. No metrics are hand-entered.`, '',
   `- Recorded runs: ${rows.length}`,
   `- Successes: ${ok.length}`,
   `- Overall success rate: ${successRate}${rows.length ? '%' : ''}`,

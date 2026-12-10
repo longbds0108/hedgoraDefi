@@ -8,7 +8,7 @@
  *   node bench/keeper-gas.mjs restore   # bench wallet → keeper, exactly the drained amount
  *
  * Keys: KEEPER_PRIVATE_KEY and BENCH_EXECUTOR_PRIVATE_KEY from the git-ignored .env files, never printed.
- * Record: bench/results/<date>/keeper-gas.json.
+ * Record: bench/results/<date>/keeper-gas.json, or <BENCH_OUT_DIR>/keeper-gas.json (one folder per contract version).
  *
  * A plain value transfer between wallets uses exactly 21,000 gas. Sent as a legacy transaction with a fixed gas
  * price, its fee is exactly 21,000 × gasPrice, so value = balance − fee leaves 0 wei behind.
@@ -20,20 +20,30 @@ import { ROOT, assertArcTestnet, pub, today, wallet } from './lib.mjs';
 
 const KEEPER = '0xeB547BF08F04bcF8911dCCD0989175513a9E0089';
 const BENCH = '0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9';
-const dir = resolve(ROOT, 'bench', 'results', today());
+const dir = process.env.BENCH_OUT_DIR ? resolve(process.env.BENCH_OUT_DIR) : resolve(ROOT, 'bench', 'results', today());
 const file = resolve(dir, 'keeper-gas.json');
 const load = async () => JSON.parse(await readFile(file, 'utf8').catch(() => '{}'));
 const save = async (d) => { await mkdir(dir, { recursive: true }); await writeFile(file, JSON.stringify(d, null, 2) + '\n'); };
 const usdc = (wei) => formatUnits(wei, 18);
 
-async function status() {
-  const block = await pub.getBlockNumber({ cacheTime: 0 });
+async function status(atLeast = 0n) {
+  // never read before `atLeast` (the block of a transfer just made): a lagging RPC node once answered one block early
+  let block = await pub.getBlockNumber({ cacheTime: 0 });
+  for (let i = 0; block < atLeast && i < 20; i++) { await new Promise((r) => setTimeout(r, 500)); block = await pub.getBlockNumber({ cacheTime: 0 }); }
+  if (block < atLeast) block = atLeast;
   const [balance, nonce] = await Promise.all([pub.getBalance({ address: KEEPER, blockNumber: block }), pub.getTransactionCount({ address: KEEPER, blockNumber: block })]);
   return { block: block.toString(), balanceWei: balance.toString(), balanceUsdc: usdc(balance), nonce };
 }
 
 async function transfer(from, to, value, label) {
-  const hash = await from.client.sendTransaction({ to, value, ...(from.fixed ?? {}) });
+  // the public RPC sometimes answers eth_sendRawTransaction with "does not exist": nothing was sent, so resend
+  let hash;
+  for (let attempt = 0; ; attempt++) {
+    try { hash = await from.client.sendTransaction({ to, value, ...(from.fixed ?? {}) }); break; } catch (e) {
+      if (attempt >= 7 || !/eth_sendRawTransaction" does not exist/.test(e.shortMessage ?? e.message ?? '')) throw e;
+      await new Promise((r) => setTimeout(r, Math.min(3000 * (attempt + 1), 10_000)));
+    }
+  }
   const r = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
   if (r.status !== 'success') throw new Error(`${label} reverted: ${hash}`);
   const b = await pub.getBlock({ blockNumber: r.blockNumber });
@@ -57,7 +67,7 @@ if (cmd === 'status') {
   if (balance <= fee) throw new Error(`Keeper balance ${usdc(balance)} does not cover the fee.`);
   keeper.fixed = { type: 'legacy', gas: 21_000n, gasPrice };
   const rec = await transfer(keeper, BENCH, balance - fee, 'drain keeper gas to the bench wallet');
-  const after = await status();
+  const after = await status(BigInt(rec.block));
   data.drain = { ...rec, balanceBeforeWei: balance.toString(), feeWei: fee.toString(), after };
   data.restore = undefined;
   await save(data);
@@ -70,7 +80,7 @@ if (cmd === 'status') {
   if (bench.address.toLowerCase() !== BENCH.toLowerCase()) throw new Error('BENCH_EXECUTOR_PRIVATE_KEY is not the bench wallet; stopping.');
   const before = await status();
   const rec = await transfer(bench, KEEPER, BigInt(data.drain.valueWei), 'restore keeper gas from the bench wallet');
-  data.restore = { ...rec, before, after: await status() };
+  data.restore = { ...rec, before, after: await status(BigInt(rec.block)) };
   await save(data);
   console.log(JSON.stringify({ keeperAfter: data.restore.after }));
 } else {
