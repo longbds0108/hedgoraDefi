@@ -19,6 +19,11 @@ export const LOCAL_TOKEN_ART: Record<string, { symbol: string; src: string }> = 
   // Arc Mainnet (5042): the addresses Hedgora itself is configured with (lib/chain.ts).
   [tokenKey(5042, '0x3600000000000000000000000000000000000000')]: { symbol: 'USDC', src: '/tokens/usdc.png' },
   [tokenKey(5042, '0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1')]: { symbol: 'EURC', src: '/tokens/eurc.png' },
+  // Arc Testnet (5042002): Circle's tokens used by the Hedgora test markets, symbol() checked on chain 2026-12-10.
+  // The mock mcirBTC has no artwork on purpose. cirBTC art is the logo Morpho's metadata gives for cirBTC.
+  [tokenKey(5042002, '0x3600000000000000000000000000000000000000')]: { symbol: 'USDC', src: '/tokens/usdc.png' },
+  [tokenKey(5042002, '0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a')]: { symbol: 'EURC', src: '/tokens/eurc.png' },
+  [tokenKey(5042002, '0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF')]: { symbol: 'cirBTC', src: '/tokens/cirbtc.svg' },
   // Ethereum (1): underlyings of the Aave V4 Main Spoke reserves.
   [tokenKey(1, '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2')]: { symbol: 'WETH', src: '/tokens/eth.png' },
   [tokenKey(1, '0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0')]: { symbol: 'wstETH', src: '/tokens/wsteth.png' },
