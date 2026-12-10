@@ -89,7 +89,7 @@ After it starts, check for the `keeper started` line (chainId 5042002 and the v2
 | `HEALTH_PORT` | empty | Serve `GET /health` (includes latest block/source; 503 when stale or rounds fail) |
 | `KEEPER_ADDRESS` | empty | Dry-run only: report the gas balance of this address without a key |
 
-No Stork-priced market is deployed on Arc Testnet yet (no API key; see `docs/SOURCES.md`), so the Stork variables stay empty for now.
+No Stork-priced market is deployed on Arc Testnet (no API key; see `docs/SOURCES.md`), so the Stork variables stay empty. Pyth Pro replaced Stork as the testnet price source on 2026-12-10 ("Pyth Pro source" below).
 
 ### Feed refresher: live BTC price on the testnet feeds
 
@@ -145,8 +145,9 @@ price that would land. The transaction is `relay(update)` on the relay; it still
 - the relay found nothing newer to write: `relay skipped: the update was not newer than the last one`;
 - at start it refuses to run when a relay does not write the feed it is paired with, or does not own it.
 
-Extra variables: `PYTH_PRO_TOKEN` (secret, never logged), `PYTH_RELAY_USD`, `PYTH_RELAY_EUR` (default: `pythProRelays` in
-`contracts/deployments/arc-testnet.json`; the Docker image does not contain that file, so set them on Railway).
+Extra variables: `PYTH_PRO_TOKEN` (secret, never logged); optional `PYTH_RELAY_USD`, `PYTH_RELAY_EUR` (default:
+`pythProRelays` in `contracts/deployments/arc-testnet.json`, else the relays deployed on 2026-12-10, USD
+`0x468998A279834cfE5c60133e471C29C4663001A9` and EUR `0xd4c2dCA97F4Ee6363783Fbc201B79D7a7Dae46D2`).
 
 The relays are managed with `contracts/script/pyth-relays.mjs`. `status` and `check` only read; `deploy`, `release`
 and `restore` send nothing without `--send`:

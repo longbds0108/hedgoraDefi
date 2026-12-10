@@ -38,7 +38,7 @@
  * Env: FEED_OWNER_PRIVATE_KEY, ARC_RPC_URL, KEEPER_RPC_URLS (optional list, as in the keeper), MOCK_PRICE_SOURCE
  * (coinbase or pyth-pro), FEED_USD / FEED_EUR (default: contracts/deployments/arc-testnet.json, else the Arc Testnet
  * addresses below), PRICE_SOURCE_BASE_URL (Coinbase API base, for tests). For pyth-pro also PYTH_PRO_TOKEN (secret),
- * PYTH_RELAY_USD / PYTH_RELAY_EUR (default: pythProRelays in the manifest), PYTH_PRO_BASE_URL (for tests). Testnet only.
+ * PYTH_RELAY_USD / PYTH_RELAY_EUR (default: pythProRelays in the manifest, else TESTNET_RELAYS), PYTH_PRO_BASE_URL (for tests). Testnet only.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -81,6 +81,8 @@ export const ABNORMAL_WINDOW_SEC = 600;
 export const LOW_GAS_WEI = 10n ** 18n;
 /** The two mock feeds on Arc Testnet (contracts/deployments/arc-testnet.json, testnetMocks), for images without it. */
 export const TESTNET_FEEDS = { usd: '0x5B234eFa8e6A9A2De78C123B4db39c147711263C', eur: '0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5' };
+/** The Pyth Pro relays that own those feeds since 2026-12-10 (manifest pythProRelays), for images without it. */
+export const TESTNET_RELAYS = { usd: '0x468998A279834cfE5c60133e471C29C4663001A9', eur: '0xd4c2dCA97F4Ee6363783Fbc201B79D7a7Dae46D2' };
 
 const manifestPath = join(here, '..', 'contracts', 'deployments', 'arc-testnet.json');
 const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : null;
@@ -88,12 +90,12 @@ const PYTH = PRICE_SOURCE === 'pyth-pro';
 const FEEDS = [
   {
     label: 'cirBTC/USD', address: env('FEED_USD', manifest?.testnetMocks?.MockFeedCirBtcUsd ?? TESTNET_FEEDS.usd),
-    relay: env('PYTH_RELAY_USD', manifest?.pythProRelays?.cirBtcUsd ?? ''),
+    relay: env('PYTH_RELAY_USD', manifest?.pythProRelays?.cirBtcUsd ?? TESTNET_RELAYS.usd),
     source: PYTH ? 'pyth-pro:Crypto.BTC/USD' : 'coinbase:BTC-USD',
   },
   {
     label: 'cirBTC/EUR', address: env('FEED_EUR', manifest?.testnetMocks?.MockFeedCirBtcEur ?? TESTNET_FEEDS.eur),
-    relay: env('PYTH_RELAY_EUR', manifest?.pythProRelays?.cirBtcEur ?? ''),
+    relay: env('PYTH_RELAY_EUR', manifest?.pythProRelays?.cirBtcEur ?? TESTNET_RELAYS.eur),
     source: PYTH ? 'pyth-pro:Crypto.BTC/USD/FX.EUR/USD' : 'coinbase:BTC-USD/EUR-USD',
   },
 ];

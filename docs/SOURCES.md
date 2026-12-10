@@ -78,9 +78,16 @@ Result: no adapter for a real feed was deployed or queued through the timelock. 
 
 It posts a new price when the live one has moved more than 0.5 % (`FEED_DEVIATION_BPS=50`; 0.1 % until 2026-12-10) or the feed is 10 minutes old, refuses a jump above 50 % in one update, refuses a reading more than 20 % from the last accepted one within 10 minutes, and sends nothing while paused (`FEED_REFRESHER_PAUSED=true` on Railway; the pause file locally). Proof runs and benchmarks pause it and move the price on purpose, then post the base price back. It runs 24/7 as its own Railway service, `feed-refresher`, since 2026-12-10 07:25 UTC, and ran from the project owner's machine before that (`bench/results/2026-12-10/feed-refresher.log`). Transactions: [TESTNET_EVIDENCE.md](TESTNET_EVIDENCE.md#feed-refresher-2026-12-10). Setup and operation: [keeper/README.md](../keeper/README.md#feed-refresher-on-railway). The testnet price therefore depends on one central API (Coinbase) and one key (the feed owner's).
 
-### Pyth Pro relay: signed prices into the same feeds (built, not deployed)
+### Pyth Pro relay: signed prices into the same feeds (deployed 2026-12-10)
 
-The project has a Pyth Pro access token since 2026-12-10, which removes the "Pro needs a token" blocker in the table above. `contracts/src/oracles/PythProFeedRelay.sol` becomes the owner of a mock feed and writes into it only prices that the Pyth Pro verifier on Arc accepts. The markets keep reading the same feed addresses, so no market, adapter or timelock change is needed.
+The project has a Pyth Pro access token since 2026-12-10, which removes the "Pro needs a token" blocker in the table above. Decision of the project owner (2026-12-10): Pyth Pro replaces Stork as the testnet price source.
+
+| Relay (Arc Testnet, source-verified) | Address | Feed it owns |
+|---|---|---|
+| cirBTC/USD | `0x468998A279834cfE5c60133e471C29C4663001A9` | `0x5B234eFa8e6A9A2De78C123B4db39c147711263C` |
+| cirBTC/EUR | `0xd4c2dCA97F4Ee6363783Fbc201B79D7a7Dae46D2` | `0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5` |
+
+Owner of both relays: the feed-owner wallet `0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4`. Transactions: [TESTNET_EVIDENCE.md](TESTNET_EVIDENCE.md#pyth-pro-relays-2026-12-10). `contracts/src/oracles/PythProFeedRelay.sol` becomes the owner of a mock feed and writes into it only prices that the Pyth Pro verifier on Arc accepts. The markets keep reading the same feed addresses, so no market, adapter or timelock change is needed.
 
 | Checked on 2026-12-10 | Result | Source |
 |---|---|---|
@@ -113,7 +120,7 @@ The refresher relays with `MOCK_PRICE_SOURCE=pyth-pro` ([keeper/README.md](../ke
 | REST API | `https://rest.jp.stork-oracle.network/v1/prices/latest?assets=BTCUSD`, header `Authorization: Basic <key>` | docs.stork.network (REST API); answers 401 without a key |
 | Signed message | `keccak256(abi.encodePacked(signer, id, uint256 timestampNs, int256 value, publisherMerkleRoot, valueComputeAlgHash))`, signed as an Ethereum signed message | docs.stork.network and Stork's open-source contract; reproduced in `test/helpers/StorkHarness.sol` and checked against the real contract in `test/fork/ArcStorkFork.t.sol` |
 
-To go live: get a Stork API key, deploy `StorkPriceAdapter` for BTCUSD, deploy a market and adapter that read it, register the adapter, and set `STORK_API_KEY` and `STORK_ADAPTERS` for the keeper. Until then, "Stork" in Hedgora means built and tested, not live.
+To go live: get a Stork API key, deploy `StorkPriceAdapter` for BTCUSD, deploy a market and adapter that read it, register the adapter, and set `STORK_API_KEY` and `STORK_ADAPTERS` for the keeper. Until then, "Stork" in Hedgora means built and tested, not live. Since 2026-12-10 Pyth Pro has taken this role on testnet (above), so there is no plan to deploy the Stork adapter.
 
 ## Lending markets: none on Arc Testnet
 

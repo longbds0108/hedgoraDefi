@@ -4,9 +4,9 @@
  * data comes from, so a view never labels one network's data with another network's name.
  */
 /** How the testnet mock feeds are priced: one sentence, shown wherever a mock price appears. */
-export const FEED_NOTE = 'Testnet feed tracks the live BTC price from Coinbase; proof runs move it on purpose.';
+export const FEED_NOTE = 'Testnet feed takes only BTC prices signed by Pyth Pro and checked on chain; proof runs move it on purpose.';
 /** Who updates the testnet feeds, shown next to FEED_NOTE. */
-export const FEED_UPDATER_NOTE = 'A separate service updates the feeds 24/7, signed by the feed-owner wallet, not the keeper wallet.';
+export const FEED_UPDATER_NOTE = 'A relay contract owns each feed and writes a price only after the Pyth Pro verifier on Arc accepts its signature; a separate service relays prices 24/7.';
 
 export type IntegrationKey = 'hedgoraTestMarkets' | 'morpho' | 'aaveV4' | 'stork' | 'cctp' | 'gatewayStableFx';
 
@@ -25,7 +25,7 @@ export const INTEGRATIONS: Record<IntegrationKey, Integration> = {
     name: 'Hedgora test markets',
     network: 'Arc Testnet',
     short: 'Arc Testnet · live · Hedgora mocks',
-    detail: 'Four lending markets deployed by Hedgora with contract v3 (2026-12-09) and used by contract v4 (2026-12-10): two take Circle testnet cirBTC, two take the mintable mcirBTC fallback. The markets and their price feeds are mocks, because Arc Testnet has no lending protocol and no live keyless BTC feed. The feeds belong to a separate feed-owner wallet, not the keeper; a separate service signed by that wallet keeps them on the live BTC price from Coinbase, 24/7. Proof runs move it on purpose.',
+    detail: 'Four lending markets deployed by Hedgora with contract v3 (2026-12-09) and used by contract v4 (2026-12-10): two take Circle testnet cirBTC, two take the mintable mcirBTC fallback. The markets and their price feeds are mocks, because Arc Testnet has no lending protocol and no live keyless BTC feed. Since 2026-12-10 each feed belongs to a PythProFeedRelay contract, which writes only BTC prices signed by Pyth Pro (USD feed: BTC/USD; EUR feed: BTC/USD divided by EUR/USD) after the Pyth Pro verifier on Arc checks the signature. A separate service relays them 24/7. Proof runs move the price on purpose.',
   },
   morpho: {
     name: 'Morpho Blue',
@@ -42,8 +42,8 @@ export const INTEGRATIONS: Record<IntegrationKey, Integration> = {
   stork: {
     name: 'Stork price adapter',
     network: 'Arc Testnet',
-    short: 'Built and tested · not deployed',
-    detail: 'Verifies a signed Stork update in the execution transaction. Not deployed: the on-chain Stork BTCUSD value on Arc Testnet is months old, and fresh signed updates need a Stork API key.',
+    short: 'Built and tested · replaced by Pyth Pro',
+    detail: 'Verifies a signed Stork update in the execution transaction. Not deployed: the on-chain Stork BTCUSD value on Arc Testnet is months old, and fresh signed updates need a Stork API key. Pyth Pro took its place as the testnet price source on 2026-12-10.',
   },
   cctp: {
     name: 'Circle CCTP V2',

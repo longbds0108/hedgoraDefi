@@ -540,6 +540,31 @@ harness; 3 fork tests against the real Stork contract on Arc Testnet; keeper tes
 **Not deployed and not run live:** Stork's REST API needs an API key (it answers 401 without one) and Stork's on-chain
 BTCUSD on Arc Testnet is 166.7 days old, so there is no fresh signed price to verify. Markets keep the labelled mock feeds.
 
+## Pyth Pro relays (2026-12-10)
+
+Decision of the project owner: Pyth Pro replaces Stork as the testnet price source. Deployed with
+`node --env-file=../keeper/.env contracts/script/pyth-relays.mjs deploy --send`, signed by the feed-owner wallet
+`0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4`, after `check` verified a live update with the Pyth Pro contract
+`0xACeA761c27A909d4D3895128EBe6370FDE2dF481` (signer `0x26FB61A864c758AE9fBA027a96010480658385B9`, fee 0).
+
+| Relay | Address | Feed |
+|---|---|---|
+| cirBTC/USD (BTC/USD, maxDelay 120 s) | `0x468998a279834cfe5c60133e471c29c4663001a9` | `0x5B234eFa8e6A9A2De78C123B4db39c147711263C` |
+| cirBTC/EUR (BTC/USD ÷ EUR/USD, maxDelay 120 s, maxQuoteAge 3 days) | `0xd4c2dca97f4ee6363783fbc201b79d7a7dae46d2` | `0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5` |
+
+| Step | Transaction | Block |
+|---|---|---|
+| deploy PythProFeedRelay cirBTC/USD | `0xfd75b0d01cc6b886ddbe1e566a38960f7c69469b509beb830a36f40f5724fd0d` | 76617616 |
+| deploy PythProFeedRelay cirBTC/EUR | `0x310e36140b2612d9939c579ebf371e7816cc6f643b17b5b7ea44a46206a9e453` | 76617619 |
+| feed cirBTC/USD owner -> relay | `0x18e56e8ee60a370a8c64d7bd99132ba2a27014cdab3898ef762e3973029a71bf` | 76617629 |
+| feed cirBTC/EUR owner -> relay | `0x2329644c82e1165a292f2acfd8a2094b1f9de66d448424ebe3ed3fd8a6eba715` | 76617632 |
+| first relayed price cirBTC/USD | `0xc72341328b0b7a76f7f90309da828362d83ec101763cbcf4293c8807e7805323` | 76617635 |
+| first relayed price cirBTC/EUR | `0xdaa9f729ad819080c838b6f519bdbda05e77d9816c5bb9a7931c875599aba9af` | 76617637 |
+
+Result read on chain right after: cirBTC/USD 47,613.10430727 and cirBTC/EUR 44,076.004913, each feed's `owner()` is its
+relay. Both relays are source-verified on explorer.testnet.arc.io (full match). From here on a price lands in these
+feeds only through `relay(update)` with a Pyth Pro signature, or by the owner after `releaseFeed` (proof runs).
+
 ## Morpho Blue and Aave V4 adapters: ready, not deployed
 
 | Adapter | Tests | Why not deployed |

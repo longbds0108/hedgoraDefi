@@ -166,7 +166,7 @@ const STAGES: { state: Stage; title: string; items: string[] }[] = [
     'Keeper on new blocks, one round every 2 s',
     'Proof: protected loan held at HF 1.52, unprotected liquidated',
     'Benchmark: keeper 12 / 12, permissionless 5 / 5',
-    'BTC price feed from Coinbase, updated 24/7',
+    'BTC price feed signed by Pyth Pro, updated 24/7',
     'Test markets with Circle cirBTC',
     'CCTP V2 top-up',
   ] },

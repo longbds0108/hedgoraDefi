@@ -29,11 +29,11 @@
   },
   "feedOwner": {
     "address": "0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4",
-    "note": "owns the two mock price feeds (moves the test price); not the keeper",
-    "verified": "owner() read on both feeds on 2026-12-09",
+    "note": "owns the two Pyth Pro relays, which own the two mock price feeds since 2026-12-10 (pythProRelays); can releaseFeed for a proof run. Not the keeper.",
+    "verified": "owner() read on both feeds on 2026-12-10 after the handover to the relays",
     "feeds": {
-      "MockFeedCirBtcUsd": "0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4",
-      "MockFeedCirBtcEur": "0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4"
+      "MockFeedCirBtcUsd": "0x468998a279834cfe5c60133e471c29c4663001a9",
+      "MockFeedCirBtcEur": "0xd4c2dca97f4ee6363783fbc201b79d7a7dae46d2"
     }
   },
   "contract": "v4: v3 plus Skip.RepayTooSmall (a repayment below 2 whole units of the debt token is refused unless it clears the debt), maxPerExecution >= 2 units, decreaseAllocation bumps the policy version, PAUSE_COOLDOWN 7 days between admin pauses; previewPolicy reports skipAtTrigger",
@@ -137,6 +137,36 @@
       "label": "setKeeper (keeperOnly policies)",
       "tx": "0xa2882d012fe14bbfe1d04a2a530ee5f81b5b87bbdf13c89cfbd322021d18a4ef",
       "block": 76541155
+    },
+    {
+      "label": "deploy PythProFeedRelay cirBTC/USD",
+      "tx": "0xfd75b0d01cc6b886ddbe1e566a38960f7c69469b509beb830a36f40f5724fd0d",
+      "block": 76617616
+    },
+    {
+      "label": "deploy PythProFeedRelay cirBTC/EUR",
+      "tx": "0x310e36140b2612d9939c579ebf371e7816cc6f643b17b5b7ea44a46206a9e453",
+      "block": 76617619
+    },
+    {
+      "label": "feed cirBTC/USD owner -> relay",
+      "tx": "0x18e56e8ee60a370a8c64d7bd99132ba2a27014cdab3898ef762e3973029a71bf",
+      "block": 76617629
+    },
+    {
+      "label": "feed cirBTC/EUR owner -> relay",
+      "tx": "0x2329644c82e1165a292f2acfd8a2094b1f9de66d448424ebe3ed3fd8a6eba715",
+      "block": 76617632
+    },
+    {
+      "label": "first relayed price cirBTC/USD",
+      "tx": "0xc72341328b0b7a76f7f90309da828362d83ec101763cbcf4293c8807e7805323",
+      "block": 76617635
+    },
+    {
+      "label": "first relayed price cirBTC/EUR",
+      "tx": "0xdaa9f729ad819080c838b6f519bdbda05e77d9816c5bb9a7931c875599aba9af",
+      "block": 76617637
     }
   ],
   "verification": "All 3 v4 core contracts source-verified on explorer.testnet.arc.io (Blockscout), full match, checked 2026-12-10 via /api/v2/smart-contracts/<address>: submitted as solc standard JSON input (forge verify-contract --show-standard-json-input; v0.8.28+commit.7893614a, optimizer 200 runs, cancun). The reused mocks were verified with v3 (deployments/arc-testnet-v3.json).",
@@ -151,5 +181,19 @@
     "executorBound": true,
     "vaultBound": true,
     "checkedAt": "2026-12-10"
+  },
+  "pythProRelays": {
+    "note": "PythProFeedRelay owns each mock feed and writes only prices signed by Pyth Pro (verified on chain by the Pyth Pro contract). Anyone may relay; keeper/feed-refresher.mjs does with MOCK_PRICE_SOURCE=pyth-pro. The owner (the feed owner wallet) can releaseFeed for a proof run.",
+    "pythPro": "0xACeA761c27A909d4D3895128EBe6370FDE2dF481",
+    "feeds": {
+      "btcUsd": "Crypto.BTC/USD (1)",
+      "eurUsd": "FX.EUR/USD (327)"
+    },
+    "maxDelaySec": 120,
+    "maxQuoteAgeSec": 259200,
+    "owner": "0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4",
+    "cirBtcUsd": "0x468998a279834cfe5c60133e471c29c4663001a9",
+    "cirBtcEur": "0xd4c2dca97f4ee6363783fbc201b79d7a7dae46d2",
+    "deployedAt": "2026-12-10T15:29:53.829Z"
   }
 }

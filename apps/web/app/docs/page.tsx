@@ -149,7 +149,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
               <div><dt>Chainlink and Pyth on Arc</dt><dd>Chainlink BTC/USD and EUR/USD and Pyth Core are listed for Arc Mainnet only; Arc Testnet has Pyth Pro, which stores no price</dd></div>
               <div><dt>Morpho Blue</dt><dd>deployed on Arc Mainnet only · no code at that address on Arc Testnet</dd></div>
               <div><dt>Aave V4</dt><dd>deployed on Ethereum · no Arc deployment found</dd></div>
-              <div><dt>Price feeds on testnet</dt><dd className="t-warning">Hedgora mock feeds, labelled as mocks: no live keyless BTC feed exists on Arc Testnet. {FEED_NOTE} {FEED_UPDATER_NOTE} It depends on one price API (Coinbase) and one key.</dd></div>
+              <div><dt>Price feeds on testnet</dt><dd className="t-warning">Hedgora mock feeds, labelled as mocks: no live keyless BTC feed exists on Arc Testnet. {FEED_NOTE} {FEED_UPDATER_NOTE} Fetching signed prices needs a Pyth Pro access token.</dd></div>
             </dl>
           </section>
           <section id="architecture">
