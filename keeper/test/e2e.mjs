@@ -12,6 +12,9 @@
  *   6. daily limit: partial amount, then NothingToRepay
  *   7. loop through an RPC outage: rounds fail, keeper recovers and executes without a duplicate
  *   8. restart: the new process reads the on-chain state (Cooldown) and sends nothing
+ *   ... 9-17: allowlist, lost send response, tip, Stork, alerts, WebSocket fallback, v1 refusal, round throttle, policy version
+ *  18. several instances with one key: nonce conflicts are warnings, no re-send after another execution, one fresh-nonce
+ *      re-send when the nonce went to something else, and two real processes repay once
  *
  * Usage: node test/e2e.mjs   (needs anvil on PATH or in ~/.foundry/bin)
  */
@@ -184,7 +187,8 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
   await rpc('evm_setIntervalMining', [0]);
   await rpc('evm_setAutomine', [true]);
   const exec = [...a.find('executed'), ...b.find('executed')];
-  const lost = [...a.find('execution failed'), ...b.find('execution failed'), ...a.find('policy no longer executable at send time; nothing sent'), ...b.find('policy no longer executable at send time; nothing sent')];
+  const lostMsgs = ['execution failed', 'policy no longer executable at send time; nothing sent', 'another executor executed this policy first; this transaction reverted'];
+  const lost = lostMsgs.flatMap((msg) => [...a.find(msg), ...b.find(msg)]);
   ok(exec.length === 1 && lost.length === 1 && (await debt()) === 3_600n * USD,
     '5 two keepers, one block: debt repaid once (3,800 -> 3,600), loser is refused by the contract', { winner: exec[0]?.tx, loser: lost[0]?.msg, reason: lost[0]?.reason ?? lost[0]?.revert ?? lost[0]?.error });
 }
@@ -485,6 +489,82 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
   await k2.done;
   const ex = k2.find('executed').find((l) => l.id === pid.toString());
   ok(ex?.repaid === '150 USDC' && (await debtOf()) === before - 150n * USD, '17b next round reads version 2 and repays under the new 150 USDC limit', { repaid: ex?.repaid });
+}
+
+// 18. Several keeper instances share one key. A proxy plays the other instance: just before this keeper's first
+//     eth_sendRawTransaction reaches the node, it sends a transaction from the same key with the same nonce.
+{
+  const pid = (await read(manager, 'nextPolicyId')) - 1n; // carol's policy from 17: cooldown 0, 150 per repayment
+  const events = async (from) => (await pub.getContractEvents({ address: manager.address, abi: manager.abi, eventName: 'ProtectionExecuted', args: { id: pid }, fromBlock: from + 1n })).length;
+  const withOtherInstance = async (port, other, run) => {
+    let sends = 0;
+    const proxy = createServer(async (req, res) => {
+      let body = '';
+      for await (const c of req) body += c;
+      if (body.includes('eth_sendRawTransaction') && ++sends === 1) await other();
+      const r = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+      res.writeHead(r.status, { 'content-type': 'application/json' });
+      res.end(await r.text());
+    });
+    await new Promise((r) => proxy.listen(port, r));
+    try { return { ...(await run(`http://127.0.0.1:${port}`)), sends: () => sends }; } finally { proxy.close(); }
+  };
+  const nonceNow = () => pub.getTransactionCount({ address: k1.address, blockTag: 'pending' });
+
+  // 18a: the other instance executes the same policy first. This keeper gets "nonce too low", sees the other
+  //      execution and sends nothing more, although quote() still allows a repayment.
+  {
+    const from = await pub.getBlockNumber({ cacheTime: 0 });
+    const n0 = await pub.getTransactionCount({ address: k1.address });
+    let otherTx = null;
+    const r = await withOtherInstance(PROXY_PORT + 5, async () => {
+      const p = await read(manager, 'policy', [pid]);
+      otherTx = await w(k1).writeContract({ address: manager.address, abi: manager.abi, functionName: 'executeProtection', args: [pid, p.version], nonce: await nonceNow(), gas: 1_000_000n });
+      await pub.waitForTransactionReceipt({ hash: otherTx });
+    }, async (url) => { const k = runKeeper(['--once'], { key: KEYS[1], rpc: url }); return { k, code: await k.done }; });
+    const skipped = r.k.find('policy no longer executable at send time; nothing sent').find((l) => l.id === pid.toString());
+    ok(r.code === 0 && r.k.find('nonce conflict: another sender with this key used the nonce').length === 1 && skipped?.reason === 'ExecutedByAnother' && skipped?.otherTx === otherTx
+      && skipped?.level === 'warn' && r.sends() === 1 && (await events(from)) === 1 && (await pub.getTransactionCount({ address: k1.address })) === n0 + 1
+      && !r.k.find('execution failed').length,
+    '18a same key, other instance executed first: nonce conflict logged as warn, no re-send, one repayment', { code: r.code, reason: skipped?.reason, level: skipped?.level, sameTx: skipped?.otherTx === otherTx, sends: r.sends(), conflicts: r.k.find('nonce conflict: another sender with this key used the nonce').length, events: await events(from), nonce: (await pub.getTransactionCount({ address: k1.address })) - n0, failed: r.k.find('execution failed').length, warnErr: r.k.lines.filter((l) => l.level !== 'info').map((l) => l.msg) });
+  }
+
+  // 18b: the other instance used the nonce for something else. The policy is still executable and nobody executed
+  //      it, so this keeper simulates again, takes a fresh nonce and executes exactly once.
+  {
+    const from = await pub.getBlockNumber({ cacheTime: 0 });
+    const n0 = await pub.getTransactionCount({ address: k1.address });
+    const r = await withOtherInstance(PROXY_PORT + 6, async () => {
+      const h = await w(k1).sendTransaction({ to: k1.address, value: 0n, nonce: await nonceNow() });
+      await pub.waitForTransactionReceipt({ hash: h });
+    }, async (url) => { const k = runKeeper(['--once'], { key: KEYS[1], rpc: url }); return { k, code: await k.done }; });
+    ok(r.code === 0 && r.k.find('nonce conflict: another sender with this key used the nonce').length === 1
+      && r.k.find('policy still executable after a nonce conflict; simulating again with a fresh nonce').length === 1
+      && r.k.find('executed').filter((l) => l.id === pid.toString()).length === 1 && r.sends() === 2 && (await events(from)) === 1
+      && (await pub.getTransactionCount({ address: k1.address })) === n0 + 2,
+    '18b same key, nonce taken by an unrelated transaction: one re-send with a fresh nonce, one repayment', { code: r.code, sends: r.sends(), events: await events(from), nonce: (await pub.getTransactionCount({ address: k1.address })) - n0, msgs: r.k.lines.filter((l) => l.level !== 'info' || /executed|sent/.test(l.msg ?? '')).map((l) => `${l.level}:${l.msg}${l.error ? ` ${l.error}` : ''}`) });
+  }
+
+  // 18c: two real keeper processes with the same key and the same policy, one block every 3 s.
+  {
+    await tx(admin, feed, 'setPrice', [55_000n * 10n ** 8n]); // carol HF about 1.24; 50 left of today's 500 limit
+    const from = await pub.getBlockNumber({ cacheTime: 0 });
+    await rpc('evm_setAutomine', [false]);
+    await rpc('evm_setIntervalMining', [3]);
+    const a = runKeeper(['--once'], { key: KEYS[1] });
+    const b = runKeeper(['--once'], { key: KEYS[1] });
+    const codes = await Promise.all([a.done, b.done]);
+    await rpc('evm_setIntervalMining', [0]);
+    await rpc('evm_setAutomine', [true]);
+    const sent = [...a.find('execution sent'), ...b.find('execution sent')];
+    const lines = [...a.lines, ...b.lines];
+    ok(codes.every((c) => c === 0) && (await events(from)) === 1 && a.find('execution sent').length <= 1 && b.find('execution sent').length <= 1
+      && !lines.some((l) => l.msg === 'execution failed' || l.level === 'error'),
+    '18c two keeper processes, same key, same policy: one repayment, at most one send each, no error, both exit 0',
+    { codes, sent: sent.map((l) => l.tx), receipt: sent[0] ? await pub.getTransactionReceipt({ hash: sent[0].tx }).then((r) => ({ status: r.status, gasUsed: r.gasUsed, block: r.blockNumber })) : null,
+      gasLimit: sent[0] ? (await pub.getTransaction({ hash: sent[0].tx })).gas : null,
+      outcomes: lines.filter((l) => l.level !== 'info' || /executed|nothing sent|nonce conflict|another executor/.test(l.msg ?? '')).map((l) => `${l.level}:${l.msg}${l.reason ? ` (${l.reason})` : ''}${l.error ? ` ${l.error}` : ''}`) });
+  }
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall keeper checks passed');

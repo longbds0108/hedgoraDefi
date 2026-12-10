@@ -114,21 +114,46 @@ One JSON object per line. Messages are stable so a log drain can alert on them:
 
 Each transaction is simulated, signed once, and the same signed bytes are re-sent on a transient RPC error (`method not
 supported`, timeout, 5xx). A retry can therefore never become a second transaction. Each round starts again from chain state,
-so a restart needs no local state.
+so a restart needs no local state. The gas limit is the estimate + 20 %: a bare estimate can fall a few hundred gas short of
+what an execution needs (an execution on anvil reverted at exactly its 306,006 limit).
+
+## Running more than one keeper
+
+Several processes may run with the same key, on purpose (redundancy) or not (an old deployment, a second environment, a
+local copy). On Arc Testnet in December 2026 a keeper instance outside Railway did use the testnet keeper key. This is
+safe for funds and for the repayment amounts, because the contract, not the keeper, decides whether a policy runs and how
+much it repays, and each instance simulates before it sends. What overlapping instances cause is wasted work:
+
+- **Lost race, one block apart.** Both quote the same block; the later transaction reverts on chain (`NotExecutable`,
+  usually `AboveTrigger`) and pays its gas. Logged as warn: `another executor executed this policy first; this transaction
+  reverted`.
+- **Same nonce.** With one key the instances compete for nonces. When the node answers `nonce too low`,
+  `replacement transaction underpriced` or similar, the keeper does not retry in a loop: it waits until that nonce is
+  mined, then reads chain state. If any sender executed the policy since the quoted block, or `quote()` no longer allows
+  it, nothing more is sent (`policy no longer executable at send time; nothing sent`, reason `ExecutedByAnother`, level
+  warn). Otherwise it simulates again and sends once with a fresh pending nonce; a second conflict ends the attempt until
+  the next round. Identical signed bytes from two instances are simply the same transaction (`already known`).
+- **What to look for in the logs.** `nonce conflict: another sender with this key used the nonce` (warn) and transactions
+  from the keeper address that no instance logged as `execution sent`.
+
+Proofs that depend on the keeper not acting must not rely on "the keeper was stopped": the permissionless proof of
+2026-12-10 took the keeper wallet's gas away for its duration (`bench/keeper-gas.mjs`), so the keeper could not send at all.
+Tested in `test/e2e.mjs` scenario 18.
+
 
 ## Tests
 
 `npm test` starts a local anvil chain (Foundry), deploys the contracts from `../contracts/out` (`forge build` first) and
 runs the keeper as a child process: dry-run, `--once`, cooldown, two keepers in one block, daily limit, an RPC outage with
 recovery, a restart, a non-allowlisted key skipping a keeperOnly policy, a lost send response, and a non-allowlisted
-executor earning the capped tip on an open policy, a Stork price update fetched from a local stand-in for the Stork REST API and verified on chain, alert webhook delivery (low gas, round failure, URL never logged), and a refused WebSocket falling back to polling, a refusal to start with the deprecated v1 manager, and rounds throttled to one per `ROUND_MIN_INTERVAL_MS` with block numbers that only increase. 23 checks.
+executor earning the capped tip on an open policy, a Stork price update fetched from a local stand-in for the Stork REST API and verified on chain, alert webhook delivery (low gas, round failure, URL never logged), and a refused WebSocket falling back to polling, a refusal to start with the deprecated v1 manager, rounds throttled to one per `ROUND_MIN_INTERVAL_MS` with block numbers that only increase, an owner edit pending during execution (`VersionChanged`), and several instances sharing one key (nonce conflicts, no re-send after another execution, two processes repaying once). The e2e script prints one `PASS` line per check; the unit tests cover the price sources.
 
 ## Price-drop benchmark
 
-See [`../bench/README.md`](../bench/README.md). It uses prepared, funded Arc Testnet policies and owner-controlled mock feeds. The driver writes receipt evidence to `bench/results/<date>/runs.csv`; `bench/summary.mjs` derives the Markdown summary. Keep the keeper active for the 30 automatic cases. For the 10 permissionless cases, stop every keeper first; the driver starts a separate executor for each case. Live runs require testnet keys and prepared policies; do not use production keys or real oracles.
+See [`../bench/README.md`](../bench/README.md). It uses prepared, funded Arc Testnet policies and owner-controlled mock feeds. The driver writes receipt evidence to `bench/results/<date>/runs.csv`; `bench/summary.mjs` derives the Markdown summary. Keep the keeper active for the 12 automatic cases. For the 5 permissionless cases no keeper may send: stop every instance, or take the keeper wallet's gas for the duration (`bench/keeper-gas.mjs`, as on 2026-12-10); the driver starts a separate executor for each case and checks the keeper's nonce and balance around every run. Live runs require testnet keys and prepared policies; do not use production keys or real oracles.
 
 ## Operating notes
 
-- Use a dedicated keeper wallet that holds only gas money. For keeperOnly policies the admin allowlists it with `setKeeper(address, true)` and removes an old one with `setKeeper(old, false)`. On the current testnet deployment the keeper is `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`; it also owns both mock price feeds.
-- Run more than one keeper for redundancy. When two send in the same block, the contract executes only the first; the second either sees the new state in its pre-send simulation and sends nothing, or reverts on-chain and pays a little gas.
+- Use a dedicated keeper wallet that holds only gas money. For keeperOnly policies the admin allowlists it with `setKeeper(address, true)` and removes an old one with `setKeeper(old, false)`. On the current testnet deployment the keeper is `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`; the mock price feeds belong to a separate feed-owner wallet.
+- Run more than one keeper for redundancy, preferably with different keys. When two send in the same block, the contract executes only the first; the second either sees the new state in its pre-send simulation and sends nothing, or reverts on-chain and pays a little gas. With the same key see [Running more than one keeper](#running-more-than-one-keeper).
 - The app cannot see whether a keeper is running, so it never shows the keeper as "running". Add your own uptime monitoring before relying on it: alert when no `round` line arrives for a minute, on `round failed` at level error, and on `keeper gas balance is low`; or poll `/health` with `HEALTH_PORT` set.

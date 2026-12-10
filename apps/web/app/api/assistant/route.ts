@@ -122,7 +122,7 @@ export async function POST(req: Request) {
         snapBlock = p.block.toString();
         const empty = !p.positions.some((x) => x.debt > 0n || x.collateral > 0n) && !p.policies.length && !STABLES.some((k) => p.reserves[k].free > 0n || p.reserves[k].allocated > 0n);
         snap = empty ? 'empty' : 'ok';
-        context = `ON-CHAIN SNAPSHOT (read by the server from the Hedgora contracts just now):\n${JSON.stringify(s)}${empty ? '\nThis wallet has no Hedgora position, reserve or policy yet: say so plainly and point to the Get started steps; do not invent numbers.' : ''}`;
+        context = `ON-CHAIN SNAPSHOT (read by the server from the Hedgora contracts just now):\n${JSON.stringify(s)}${empty ? '\nThis wallet has no Hedgora position, reserve or policy yet: say so plainly and point to the test-loan card on Home or Protect (mint test BTC, open a test loan, then protect it); do not invent numbers.' : ''}`;
       } catch (e: any) { snap = 'failed'; context = `ON-CHAIN SNAPSHOT: the read failed (${e?.shortMessage || e?.message || 'RPC error'}). Do not guess the numbers; say the data could not be read.`; }
     }
   }

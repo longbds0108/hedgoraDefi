@@ -186,52 +186,103 @@ log('info', 'keeper started', {
   stork: STORK_ADAPTERS.size ? { adapters: [...STORK_ADAPTERS].map(([a, s]) => `${a}:${s}`), apiKey: STORK_API_KEY ? 'set' : 'missing' } : 'off',
 });
 
+// The node already holds these exact signed bytes: the first attempt got through.
+const SAME_BYTES = /already known|known transaction|already imported/i;
+// Another sender used this nonce: another keeper instance with the same key, or any other transaction from it.
+const NONCE_TAKEN = /nonce too low|replacement transaction underpriced|transaction underpriced|nonce has already been used|nonce .* already/i;
+const NONCE_WAIT_MS = Number(env('NONCE_WAIT_MS', '15000'));
+
+/** ProtectionExecuted for this policy since fromBlock, from any sender: the first one, or null. */
+async function executedSince(id, fromBlock) {
+  const logs = await pub.getContractEvents({ address: MANAGER, abi: pmAbi, eventName: 'ProtectionExecuted', args: { id }, fromBlock, toBlock: 'latest' }).catch(() => []);
+  return logs[0] ?? null;
+}
+
+/**
+ * After a nonce conflict: wait (bounded) until the conflicting transaction is mined, then decide from chain state.
+ * Returns { changed } when this keeper must not send again, or null when the policy is still executable and nobody
+ * executed it meanwhile.
+ */
+async function afterNonceConflict(id, nonce, fromBlock) {
+  const until = Date.now() + NONCE_WAIT_MS;
+  while (Date.now() < until && (await pub.getTransactionCount({ address: account.address, blockTag: 'latest' })) <= nonce) await sleep(500);
+  const other = await executedSince(id, fromBlock);
+  if (other) return { changed: 'ExecutedByAnother', by: other.args.keeper, otherTx: other.transactionHash };
+  const q = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'quote', args: [id] });
+  if (q.skip !== 0) return { changed: SKIP[q.skip] ?? `skip ${q.skip}` };
+  return null;
+}
+
 /**
  * Simulate, sign once, send the same raw bytes until the node accepts them.
- * Returns { hash } or { changed: reason } when the simulation says the policy is no longer executable.
+ * Returns { hash } or { changed: reason } when the policy is no longer executable (nothing sent, or nothing more).
+ *
+ * Several keeper instances may share a key. When the node says the nonce is taken, this keeper does not loop: it waits
+ * until that nonce is mined, then reads chain state. If any sender executed the policy since this round's block, or
+ * quote() no longer allows it, nothing more is sent. Otherwise it simulates again, takes a fresh pending nonce and
+ * sends once more; a second conflict ends the attempt for this round (the next round starts from chain state).
  */
-async function send(req) {
-  try {
-    await pub.simulateContract({ account, ...req });
-  } catch (e) {
-    const r = revertOf(e);
-    if (r?.name === 'NotExecutable') return { changed: r.reason };
-    // The owner edited the policy after this round's snapshot: re-quote next round, never execute on unseen terms.
-    if (r?.name === 'VersionChanged') return { changed: 'VersionChanged' };
-    throw e;
-  }
-  let prepared;
-  try {
-    // gas estimation runs against the pending state, which may already hold the owner's edit or another execution
-    prepared = await wallet.prepareTransactionRequest({
-      account, chain, to: req.address, data: encodeFunctionData({ abi: req.abi, functionName: req.functionName, args: req.args }),
-      ...(req.value ? { value: req.value } : {}),
-    });
-  } catch (e) {
-    const r = revertOf(e);
-    if (r?.name === 'VersionChanged' || r?.name === 'NotExecutable') return { changed: r.reason ?? r.name };
-    throw e;
-  }
-  const raw = await wallet.signTransaction(prepared);
-  const hash = keccak256(raw);
-  for (let i = 0; ; i++) {
-    // The wallet transport has retryCount 0: every re-send is decided (and logged) here.
-    try { await wallet.request({ method: 'eth_sendRawTransaction', params: [raw] }); return { hash, nonce: prepared.nonce }; }
-    catch (e) {
-      const parts = [];
-      for (let c = e; c; c = c.cause) parts.push(errText(c), c.details ?? '', c.status ?? '');
-      const m = parts.join(' ');
-      // The node already has these exact bytes: the first attempt got through.
-      if (/already known|known transaction|already imported|nonce too low/i.test(m)) return { hash, nonce: prepared.nonce, resent: true };
-      // The public Arc RPC sometimes answers "method not supported"; timeouts and 5xx are transient too.
-      if (i < 5 && /not supported|timeout|timed out|fetch failed|ECONNRESET|ECONNREFUSED|socket|50[234]|rate limit|429/i.test(m)) {
-        log('warn', 'send retry with the same signed transaction', { hash, attempt: i + 1, error: errText(e) });
-        await sleep(1500 * (i + 1));
-        continue;
-      }
+async function send(req, id, fromBlock) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await pub.simulateContract({ account, ...req });
+    } catch (e) {
+      const r = revertOf(e);
+      if (r?.name === 'NotExecutable') return { changed: r.reason };
+      // The owner edited the policy after this round's snapshot: re-quote next round, never execute on unseen terms.
+      if (r?.name === 'VersionChanged') return { changed: 'VersionChanged' };
       throw e;
     }
+    let prepared;
+    try {
+      // gas estimation runs against the pending state, which may already hold the owner's edit or another execution;
+      // the nonce is the pending count, so it already skips this key's transactions waiting in the pool
+      prepared = await wallet.prepareTransactionRequest({
+        account, chain, to: req.address, data: encodeFunctionData({ abi: req.abi, functionName: req.functionName, args: req.args }),
+        ...(req.value ? { value: req.value } : {}),
+      });
+    } catch (e) {
+      const r = revertOf(e);
+      if (r?.name === 'VersionChanged' || r?.name === 'NotExecutable') return { changed: r.reason ?? r.name };
+      throw e;
+    }
+    // Estimates can fall a few hundred gas short of what the call needs (seen on Arc and on anvil: a reverted execution
+    // used exactly its 306,006 limit). Send with estimate + 20 %; only the limit changes, the fee is for gas used.
+    prepared.gas = (prepared.gas * 12n) / 10n;
+    const raw = await wallet.signTransaction(prepared);
+    const hash = keccak256(raw);
+    let conflict = false;
+    for (let i = 0; ; i++) {
+      // The wallet transport has retryCount 0: every re-send is decided (and logged) here.
+      try { await wallet.request({ method: 'eth_sendRawTransaction', params: [raw] }); return { hash, nonce: prepared.nonce }; }
+      catch (e) {
+        const parts = [];
+        for (let c = e; c; c = c.cause) parts.push(errText(c), c.details ?? '', c.status ?? '');
+        const m = parts.join(' ');
+        if (SAME_BYTES.test(m)) return { hash, nonce: prepared.nonce, resent: true };
+        if (NONCE_TAKEN.test(m)) {
+          // A lost response may mean our own bytes were mined already: then the nonce is ours.
+          if (await pub.getTransaction({ hash }).then(() => true, () => false)) return { hash, nonce: prepared.nonce, resent: true };
+          conflict = true;
+          log('warn', 'nonce conflict: another sender with this key used the nonce', { id, nonce: prepared.nonce, tx: hash, attempt: attempt + 1, error: errText(e) });
+          break;
+        }
+        // The public Arc RPC sometimes answers "method not supported"; timeouts and 5xx are transient too.
+        if (i < 5 && /not supported|timeout|timed out|fetch failed|ECONNRESET|ECONNREFUSED|socket|50[234]|rate limit|429/i.test(m)) {
+          log('warn', 'send retry with the same signed transaction', { hash, attempt: i + 1, error: errText(e) });
+          await sleep(1500 * (i + 1));
+          continue;
+        }
+        throw e;
+      }
+    }
+    if (!conflict) break;
+    const decision = await afterNonceConflict(id, prepared.nonce, fromBlock);
+    if (decision) return decision;
+    if (attempt === 1) return { changed: 'NonceConflict' };
+    log('warn', 'policy still executable after a nonce conflict; simulating again with a fresh nonce', { id });
   }
+  return { changed: 'NonceConflict' };
 }
 
 // A feed's owner changes only on an ownership transfer, so it is read at most every 10 minutes (saves RPC reads).
@@ -451,16 +502,26 @@ async function round(blockNumber) {
     try {
       const r = await send(priceUpdate
         ? { address: MANAGER, abi: pmAbi, functionName: 'executeProtectionWithPrice', args: execArgs(id, version, priceUpdate), value: STORK_FEE_WEI }
-        : { address: MANAGER, abi: pmAbi, functionName: 'executeProtection', args: execArgs(id, version) });
+        : { address: MANAGER, abi: pmAbi, functionName: 'executeProtection', args: execArgs(id, version) }, id, head.number + 1n);
       if (r.changed) {
-        // Another keeper, the owner or a price move got there first. Nothing was sent.
-        log('info', 'policy no longer executable at send time; nothing sent', { id, reason: r.changed, quotedAmount: amt(q.amount, m) });
+        // Another keeper, the owner or a price move got there first. Nothing (more) was sent.
+        log(r.changed === 'ExecutedByAnother' || r.changed === 'NonceConflict' ? 'warn' : 'info', 'policy no longer executable at send time; nothing sent',
+          { id, reason: r.changed, quotedAmount: amt(q.amount, m), ...(r.by ? { executedBy: r.by, otherTx: r.otherTx } : {}) });
         changed++;
         continue;
       }
       log('info', 'execution sent', { id, tx: r.hash, nonce: r.nonce, quotedAmount: amt(q.amount, m), quotedTip: amt(q.tip, m) });
       const rcpt = await pub.waitForTransactionReceipt({ hash: r.hash, timeout: RECEIPT_TIMEOUT_MS });
-      if (rcpt.status !== 'success') throw Object.assign(new Error(`reverted on-chain (${r.hash})`), { tx: r.hash });
+      if (rcpt.status !== 'success') {
+        // Lost a race: another executor's transaction landed first in the same or an earlier block.
+        const other = await executedSince(id, head.number + 1n);
+        if (other && other.transactionHash !== r.hash) {
+          log('warn', 'another executor executed this policy first; this transaction reverted', { id, tx: r.hash, otherTx: other.transactionHash, executedBy: other.args.keeper, gasUsed: rcpt.gasUsed });
+          changed++;
+          continue;
+        }
+        throw Object.assign(new Error(`reverted on-chain (${r.hash})`), { tx: r.hash });
+      }
       const ev = parseEventLogs({ abi: pmAbi, logs: rcpt.logs, eventName: 'ProtectionExecuted' })[0]?.args;
       log('info', 'executed', {
         id, tx: r.hash, block: rcpt.blockNumber, sender: keeperAddress, gasUsed: rcpt.gasUsed,

@@ -49,17 +49,17 @@ From contract v3 (on testnet since 2026-12-09), adapter changes and the oracle w
 | Claim | Where it is proven | Evidence |
 |---|---|---|
 | v3 contracts deployed and source-verified | Arc Testnet | [contracts/deployments/arc-testnet.json](contracts/deployments/arc-testnet.json), explorer verification (14 contracts, full match, 2026-12-09); v2 in `arc-testnet-v2.json` |
-| Permissionless execution with a tip | Arc Testnet, on chain (v2) | tx `0x56d817e41d4f21f20bb8d87e111608ee3d2705fda3d50a337e5a4c6acb12a364` ([TESTNET_EVIDENCE.md](docs/TESTNET_EVIDENCE.md)) |
-| Automatic repayment by the keeper on v3 | **Not run yet** (the feed owner moves the price, then the keeper executes). v1 history only: tx `0xa35c6abed7994f1c768df8c046fc9ce0ba8a046a4dee1ce1b955ef5a4d8181a1` | [JUDGE.md](JUDGE.md) |
-| Executor gas cost | Arc Testnet, two real receipts | 290,752 gas × 25 gwei = 0.0072688 USDC (tx `0x56d817e4…2a364`); the v1 keeper execution used 269,785 gas ([JUDGE.md](JUDGE.md)) |
+| Protected loan survives, unprotected loan is liquidated (v3, USDC and EURC) | Arc Testnet, on chain, 2026-12-10 | keeper repaid 3 s / 2 s after the price step; protected HF 1.3217 reverts `NotLiquidatable`, unprotected HF 0.95 liquidated ([JUDGE.md](JUDGE.md#60-second-proof), [bench/results/2026-12-10/proof-v3.md](bench/results/2026-12-10/proof-v3.md)) |
+| Automatic repayment by the keeper on v3 | Arc Testnet, on chain, 12 runs | 12 of 12 executed; p50 5 s, p95 9 s; p50 10 blocks, p95 19 blocks ([bench/results/2026-12-10/summary.md](bench/results/2026-12-10/summary.md)) |
+| Permissionless execution with a tip (v3) | Arc Testnet, on chain, 5 runs | executed by a wallet with no role while the keeper wallet held 0 USDC (blocks 76532367–76532677); 5 of 5, tip 0.01, p50 1 s, p95 2 s ([JUDGE.md](JUDGE.md)); v2 history: tx `0x56d817e41d4f21f20bb8d87e111608ee3d2705fda3d50a337e5a4c6acb12a364` |
+| Executor gas cost and tip | Arc Testnet, real receipts | v3: 285,372–319,624 gas × 25 gwei = 0.0071–0.0080 USDC; the 0.01 minimum tip is 1.25–1.40 × the gas ([JUDGE.md](JUDGE.md)); v2: 290,752 gas (tx `0x56d817e4…2a364`) |
 | Circle CCTP V2 top-up to a reserve | Base Sepolia and Arc Testnet, on chain | burn `0x636c674ca54575db281b7ed9641d62888405a73d6828eb583bfb2882858f4547`, mint `0xd4c9cee867d0cc763a3100fb4ef5aef5caad8b002bf5ff87d31c6e53c44dbde9`. The transfer ran through the script; the browser flow on `/topup` was not run with a wallet |
 | Limits: caps, daily limit, cooldown, expiry, stale price, tip maths | local Foundry | 220 tests passed, 0 failed, 4 skipped (fork tests), 224 in total on the v3 source, counted by `contracts/script/test-summary.sh` (each of the 5 invariants counts as one test; Foundry 1.8.4's own line reads 216/0/4); with `FORK_TESTS=true` the fork tests run. Run on 2026-12-10 |
 | Stork signature check and adapter | local harness, and read-only fork of Arc Testnet | `test/StorkPrice.t.sol` (16) and `test/fork/ArcStorkFork.t.sol` (3) |
 | Morpho Blue adapter | fork of Arc Mainnet (live Morpho market; USDC is simulated because Arc's USDC precompile cannot run in forge) | `test/fork/MorphoArcMainnetFork.t.sol` (5, opt-in with `FORK_TESTS=true`) |
 | Aave V4 adapter | fork of Ethereum mainnet | `test/fork/AaveV4MainnetFork.t.sol` (3, opt-in) |
-| Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal, expected policy version | local anvil | `keeper/test/e2e.mjs`, 25 checks (plus 10 unit tests) |
-| App maths match the contract; tip default, gas warning and the 2.00 floor | local Node tests | `apps/web/tests/*.test.ts`, 57 tests |
-| Execution latency p50 and p95 | **not measured yet** | the price-drop benchmark (`bench/`) has not been run on Arc Testnet |
+| Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal, expected policy version, several instances on one key | local anvil | `keeper/test/e2e.mjs`, 28 checks (plus 10 unit tests) |
+| App maths match the contract; tip default, gas warning and the 2.00 floor | local Node tests, and against `previewPolicy` on chain | `apps/web/tests/*.test.ts`, 64 tests; `npm run test:onchain`: 36 of 36 previews equal on 6 real loans (2026-12-10) |
 | Audit | **not done** | none |
 
 ## Run it

@@ -80,7 +80,7 @@ Protected wallet `0x42614A8782C36D94125d995f14BD12260e6E31D4`, unprotected walle
 | Foundry fork tests (`FORK_TESTS=true`, network needed; last run at the expected-version change) | 12 passed (Stork on Arc Testnet; Morpho Blue on Arc Mainnet and Ethereum; Aave V4 on Ethereum) |
 | Coverage (lines / branches) | ProtectionManager 100 % / 98.63 %, RepayExecutor and ReserveVault 100 % / 100 % ([docs/STATIC_ANALYSIS.md](docs/STATIC_ANALYSIS.md)) |
 | Slither 0.11.6 | no Medium or High finding left; every one triaged in [docs/STATIC_ANALYSIS.md](docs/STATIC_ANALYSIS.md) |
-| Keeper tests | 10 unit tests and 25 e2e checks on anvil passed |
+| Keeper tests | 10 unit tests and 28 e2e checks on anvil passed (including several instances on one key) |
 | Bench summary generator (fixture) | 8 checks passed |
 | Web unit tests (`npm test`) | 64 passed |
 | Web typecheck and production build | passed |
@@ -95,6 +95,8 @@ Protected wallet `0x42614A8782C36D94125d995f14BD12260e6E31D4`, unprotected walle
 - Admin pause: each pause lasts at most 7 days; the admin can pause again. A pause only blocks new exposure; protection, revokes and withdrawals keep working. A gap between pauses is left to the next version.
 - `expectedVersion` does not cover `decreaseAllocation`: an owner can empty the allocation after an executor's quote, and the executor loses its gas (no funds at risk). Pinned by `test_DecreaseAllocation_DoesNotBumpVersion_KnownLimit`; THREAT_MODEL T18.
 - The testnet keeper has no alert webhook configured yet.
+- A second keeper instance, outside Railway, also uses the testnet keeper key (seen on 2026-12-10, location not yet found). Because every keeper simulates before sending and the contract alone decides whether and how much to repay, overlapping instances mostly cause skipped sends, reverted duplicates that pay gas, or nonce errors; they do not affect funds or the correctness of a repayment. The keeper handles nonce conflicts without retry loops ([keeper/README.md](keeper/README.md#running-more-than-one-keeper)). The permissionless proof above rests on the keeper wallet holding 0 USDC for its duration, not on the keeper being switched off.
+- The mock markets share their price feeds with the cirBTC markets (USD: `mock-usdc` and `cirbtc-usdc`; EUR: `mock-eurc` and `cirbtc-eurc`), so moving one market's price moves the other's. Benchmarks revoke or pause the proof policies first ([bench/README.md](bench/README.md)).
 - On v2 a tip could be smaller than the gas (observed above: 0.003855 USDC against 0.0072688 USDC). v3 has a 0.01 floor, measured at 1.25–1.40 × the gas.
 
 Details: [README.md](README.md) (what is proven where), [docs/TESTNET_EVIDENCE.md](docs/TESTNET_EVIDENCE.md), [docs/SOURCES.md](docs/SOURCES.md).
