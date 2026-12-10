@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '@/lib/app-state';
 import { ECOSYSTEM, NETWORKS, NETWORK_IDS, type NetworkId } from '@/lib/chain';
-import { fmtBlock, setSelectedNetwork, useNetworkStatus, useSelectedNetwork } from '@/lib/network';
+import { setSelectedNetwork, useNetworkStatus, useSelectedNetwork } from '@/lib/network';
 import { LuminousCore } from './luminous-core';
 import { IClose, IMenu, IMoon, ISun } from './icons';
 
@@ -26,33 +26,36 @@ export function BrandMark({ compact = false }: { compact?: boolean }) {
   );
 }
 
-/** Live readout of the selected Arc network's public RPC. Shows "offline" rather than a stale or invented value. */
+/** Arc logo with the network's live dot on its corner (green online, red offline, grey checking). */
+function NetLogo({ state }: { state: 'online' | 'offline' | string }) {
+  return (
+    <span className="net-logo" aria-hidden>
+      <img src="/eco/arc.png" alt="" width={16} height={16} />
+      <span className={`status-dot ${state === 'online' ? 'is-monitoring' : state === 'offline' ? 'is-danger' : 'is-idle'}`} />
+    </span>
+  );
+}
+
+/** The selected Arc network: logo, name, and "offline" only when its public RPC does not answer. */
 export function NetworkStatus({ variant = 'pill' }: { variant?: 'pill' | 'inline' }) {
   const id = useSelectedNetwork();
-  const n = NETWORKS[id];
   const net = useNetworkStatus(id);
-  const tone = net.state === 'online' ? '' : net.state === 'offline' ? 'is-danger' : 'is-idle';
-  const text = net.state === 'online' ? `#${fmtBlock(net.block)}` : net.state === 'offline' ? 'RPC unreachable' : '';
   return (
-    <span className={variant === 'pill' ? 'net-status' : 'net-inline'} title={net.latency !== null ? `${n.label} RPC · ${net.latency} ms` : `${n.label} RPC`}>
-      <span className={`status-dot ${tone} ${net.state === 'online' ? 'is-monitoring' : ''}`} />
-      <span className="muted">{n.label}</span>
-      <span aria-live="polite">{text}</span>
+    <span className={variant === 'pill' ? 'net-status' : 'net-inline'}>
+      <NetLogo state={net.state} />
+      <span>{NETWORKS[id].label}</span>
+      {net.state === 'offline' && <span className="t-danger" aria-live="polite">offline</span>}
     </span>
   );
 }
 
 function NetworkOption({ id, active, onPick }: { id: NetworkId; active: boolean; onPick: () => void }) {
-  const n = NETWORKS[id];
   const st = useNetworkStatus(id);
   return (
     <button role="menuitemradio" aria-checked={active} className="net-option" onClick={onPick}>
-      <span className="net-option-logo">
-        <img src="/eco/arc.png" alt="" aria-hidden width={28} height={28} />
-        <span className={`status-dot ${st.state === 'online' ? 'is-monitoring' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />
-      </span>
-      <span className="net-option-name">{n.label}</span>
-      <span className="net-option-block">{st.state === 'online' ? `#${fmtBlock(st.block)}` : st.state === 'offline' ? 'offline' : ''}</span>
+      <NetLogo state={st.state} />
+      <span className="net-option-name">{NETWORKS[id].label}</span>
+      {st.state === 'offline' && <span className="net-option-state t-danger">offline</span>}
     </button>
   );
 }
