@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { erc20Abi, type Address } from 'viem';
 import { AmountField, NumField, TxPanel, ago, fmtDate, fmtTok, hfAfter, parseAmount, plain, priceAtHf } from '@/components/hedgora-ui';
 import { ConfirmDialog, Drawer, HfValue, Kv, Modal, Notice, Pair, PolicyBadge } from '@/components/ui';
+import { InfoTip } from '@/components/info-tip';
 import { IPause, IPlay, IPlus, ITrash } from '@/components/icons';
 import { protectionManagerAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
@@ -49,8 +50,8 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
         <PolicyBadge status={pol.expired ? 'expired' : pol.status === 'paused' ? 'paused' : 'active'} />
       </div>
       <Kv items={[
-        [`Acts if ${asset} falls below`, pv && pos ? <span key="t" title={`Trigger health factor ${fmtHf(pol.params.trigger)} → target ${fmtHf(pol.params.target)}`}>{money(priceAt(pos.price, pv.triggerPriceRatio))}</span> : '—'],
-        [<span key="l" title="Allocation">Protection funds</span>, cash(pol.allocation)],
+        [`Acts if ${asset} falls below`, pv && pos ? <span key="t">{money(priceAt(pos.price, pv.triggerPriceRatio))} <InfoTip term={`HF ${fmtHf(pol.params.trigger)} → ${fmtHf(pol.params.target)}`}>At this price the loan's health factor reaches the trigger, {fmtHf(pol.params.trigger)}. Hedgora then repays enough debt to bring it back to {fmtHf(pol.params.target)}.</InfoTip></span> : '—'],
+        ['Protection funds', cash(pol.allocation)],
         ['Repayments covered', pv && pv.repayAtTrigger > 0n ? String(repaymentsCovered(pol.allocation, pv.repayAtTrigger, pv.tipAtTrigger)) : '—'],
         ['Liquidation price', liq && pos ? <span key="q">{money(liq)} <span className="muted tiny">({distanceToLiquidationPct(pos.price, liq)?.toFixed(1)} % lower)</span></span> : '—'],
         ['Most per repayment · per day', `${cash(pol.params.maxPerExecution)} · ${cash(pol.params.dailyLimit)}`],
@@ -216,7 +217,7 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
         </div>
         <label className="row tiny" style={{ gap: 8, alignItems: 'flex-start' }}>
           <input type="checkbox" checked={f.keeperOnly} onChange={(ev) => setF((s) => ({ ...s, keeperOnly: ev.target.checked }))} disabled={busy} />
-          <span title="keeperOnly">Only Hedgora's allowlisted bots may repay. Off by default, so anyone can repay for you if Hedgora's bot is down.</span>
+          <span>Only Hedgora's allowlisted bots may repay. Off by default, so anyone can repay for you if Hedgora's bot is down.</span>
         </label>
         {!existing && (
           <AmountField label="Allocate from free reserve" value={f.alloc} onChange={set('alloc')} symbol={stable} decimals={d} max={free} error={e.alloc} disabled={busy}

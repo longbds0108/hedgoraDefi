@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/risk.test.ts tests/tip.test.ts tests/readonly.test.ts tests/morpho.test.ts tests/markets.test.ts tests/borrow.test.ts tests/market-sources.test.ts tests/liquidation.test.ts tests/presets.test.ts",
+    "test": "node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/risk.test.ts tests/tip.test.ts tests/readonly.test.ts tests/morpho.test.ts tests/markets.test.ts tests/borrow.test.ts tests/market-sources.test.ts tests/liquidation.test.ts tests/presets.test.ts tests/funding.test.ts",
     "test:onchain": "node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/preview-onchain.test.ts"
   },
   "dependencies": {

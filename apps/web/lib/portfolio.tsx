@@ -17,7 +17,8 @@ export interface TxCall { address: Address; abi: Abi; functionName: string; args
  * (an EIP-2612 permit, no gas): it runs instead of a transaction. `call` may be a function, built when the step
  * starts, so it can use what an earlier `sign` step produced.
  */
-export interface TxStepDef { label: string; call?: TxCall | (() => TxCall); sign?: (wallet: WalletClient) => Promise<void> }
+/** call may be a function, run right before its step: it can use a signature or a read made after earlier steps. */
+export interface TxStepDef { label: string; call?: TxCall | (() => TxCall | Promise<TxCall>); sign?: (wallet: WalletClient) => Promise<void> }
 export type TxStepState = 'waiting' | 'simulating' | 'signing' | 'mining' | 'done' | 'failed';
 /** `to`: the contract called, linked on the explorer when a step fails before it has a hash. */
 export interface TxStep { label: string; state: TxStepState; hash?: Hex; error?: string; to?: Address }
@@ -155,7 +156,8 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
           update(i, { state: 'done' });
           continue;
         }
-        const call = typeof def.call === 'function' ? def.call() : def.call;
+        update(i, { state: 'simulating' });
+        const call = typeof def.call === 'function' ? await def.call() : def.call;
         if (!call) throw new Error('Nothing to send.');
         update(i, { state: 'simulating', to: call.address });
         // Simulation catches every revert before the wallet opens, with the decoded reason.
@@ -190,7 +192,9 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
 
   const sendBatch = useCallback(async (title: string, defs: TxStepDef[]) => {
     if (typeof window === 'undefined' || !address || !enabled || readOnly) return false;
-    const calls = defs.map((d) => (typeof d.call === 'function' ? d.call() : d.call)).filter(Boolean) as TxCall[];
+    // A step whose call is computed at run time (it reads chain state left by an earlier step) cannot go in one batch.
+    if (defs.some((d) => typeof d.call === 'function' && d.call.constructor.name === 'AsyncFunction')) return send(title, defs);
+    const calls = defs.map((d) => (typeof d.call === 'function' ? d.call() : d.call)).filter((c) => c && !(c instanceof Promise)) as TxCall[];
     let atomic = false;
     let wallet: WalletClient | undefined;
     try {

@@ -1,0 +1,124 @@
+{
+  "generatedBy": "bench/recover-funds.mjs v4",
+  "version": "v4",
+  "manager": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+  "vault": "0xfBf76f90a15229e6c1De55286067c7E5BA85C1db",
+  "date": "2026-12-10T08:11:52.507Z",
+  "wallets": [
+    {
+      "wallet": "BENCH_EXECUTOR",
+      "address": "0xe56215b0b64bca8Bb0ee456314C0a8b32beC63d9",
+      "before": {
+        "live": [],
+        "free": {
+          "USDC": "0.000000",
+          "EURC": "0.000000"
+        }
+      },
+      "txs": [],
+      "after": {
+        "live": 0,
+        "free": {
+          "USDC": "0.000000",
+          "EURC": "0.000000"
+        },
+        "quotes": []
+      }
+    },
+    {
+      "wallet": "PROOF_PROTECTED",
+      "address": "0x42614A8782C36D94125d995f14BD12260e6E31D4",
+      "before": {
+        "live": [
+          {
+            "id": "9",
+            "status": "Active",
+            "token": "EURC",
+            "allocation": "15.000000"
+          },
+          {
+            "id": "10",
+            "status": "Active",
+            "token": "USDC",
+            "allocation": "22.250000"
+          }
+        ],
+        "free": {
+          "USDC": "0.000000",
+          "EURC": "16.172973"
+        }
+      },
+      "txs": [
+        {
+          "action": "revokePolicy",
+          "policy": "9",
+          "token": "EURC",
+          "amount": "15.000000",
+          "tx": "0x7baf404380aca41c2da1206f11504a90d27bbd7a6c8a8fc751ee509299ba9430",
+          "block": "76565264"
+        },
+        {
+          "action": "revokePolicy",
+          "policy": "10",
+          "token": "USDC",
+          "amount": "22.250000",
+          "tx": "0x18bb75f0b1629048b9fe7636f6c39b6fc6cbc3f18a0f11070145a7d01e3c8fba",
+          "block": "76565267"
+        },
+        {
+          "action": "withdraw",
+          "token": "USDC",
+          "amount": "22.250000",
+          "to": "0x42614A8782C36D94125d995f14BD12260e6E31D4",
+          "tx": "0x8e844350e0ddb4d21baf11a1dd2a5aee2e746093b58a3ae020edc1a38c5cb3f7",
+          "block": "76565270"
+        },
+        {
+          "action": "withdraw",
+          "token": "EURC",
+          "amount": "31.172973",
+          "to": "0x42614A8782C36D94125d995f14BD12260e6E31D4",
+          "tx": "0x1f957c70124b356a3884e3167b28bbb2a91e9966b8311f89aae9a11a9d299e1a",
+          "block": "76565273"
+        }
+      ],
+      "after": {
+        "live": 0,
+        "free": {
+          "USDC": "0.000000",
+          "EURC": "0.000000"
+        },
+        "quotes": [
+          {
+            "id": "9",
+            "skip": "NotActive"
+          },
+          {
+            "id": "10",
+            "skip": "NotActive"
+          }
+        ]
+      }
+    },
+    {
+      "wallet": "PROOF_UNPROTECTED",
+      "address": "0x098Ca371DB842c725DE34a184BFF9aac743Ca9b1",
+      "before": {
+        "live": [],
+        "free": {
+          "USDC": "0.000000",
+          "EURC": "0.000000"
+        }
+      },
+      "txs": [],
+      "after": {
+        "live": 0,
+        "free": {
+          "USDC": "0.000000",
+          "EURC": "0.000000"
+        },
+        "quotes": []
+      }
+    }
+  ]
+}

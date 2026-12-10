@@ -7,7 +7,7 @@
  *   node bench/keeper-gas.mjs status    # keeper balance and nonce
  *   node bench/keeper-gas.mjs restore   # bench wallet → keeper, exactly the drained amount
  *
- * Keys: KEEPER_PRIVATE_KEY and BENCH_EXECUTOR_PRIVATE_KEY from the git-ignored .env files, never printed.
+ * Keys: BENCH_EXECUTOR_PRIVATE_KEY from the git-ignored .env files; KEEPER_PRIVATE_KEY (drain only) from the shell, never printed.
  * Record: bench/results/<date>/keeper-gas.json, or <BENCH_OUT_DIR>/keeper-gas.json (one folder per contract version).
  *
  * A plain value transfer between wallets uses exactly 21,000 gas. Sent as a legacy transaction with a fixed gas
@@ -59,7 +59,14 @@ if (cmd === 'status') {
   console.log(JSON.stringify(await status()));
 } else if (cmd === 'drain') {
   if (data.drain && !data.restore) throw new Error('Already drained and not restored yet; run "restore" first.');
-  const keeper = wallet('KEEPER_PRIVATE_KEY');
+  // The keeper key is not kept on this machine (removed from keeper/.env on 2026-12-10; it lives in the Railway keeper
+  // service). Only this step needs it: stop with a plain message, before anything is sent, when it is not given.
+  let keeper;
+  try { keeper = wallet('KEEPER_PRIVATE_KEY'); } catch {
+    console.error('keeper-gas drain needs the keeper key, which is not stored on this machine. Give it for this one run only:\n'
+      + '  KEEPER_PRIVATE_KEY=<key> node keeper-gas.mjs drain\nNothing was sent.');
+    process.exit(2);
+  }
   if (keeper.address.toLowerCase() !== KEEPER.toLowerCase()) throw new Error('KEEPER_PRIVATE_KEY is not the keeper wallet; stopping.');
   const gasPrice = await pub.getGasPrice();
   const balance = await pub.getBalance({ address: KEEPER });

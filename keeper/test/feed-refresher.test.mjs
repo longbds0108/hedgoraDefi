@@ -88,3 +88,17 @@ test('start.mjs: HEDGORA_ROLE unset or "keeper" runs the keeper; "feed-refresher
   assert.equal(roleOf('feed-refresher'), 'feed-refresher');
   assert.throws(() => roleOf('feed_refresher'), /HEDGORA_ROLE must be one of/);
 });
+
+test('FEED_DEVIATION_BPS sets the move threshold (default 10 = 0.1 %), older FEED_MIN_MOVE_BPS still read', async () => {
+  const { deviationBps } = await import('../feed-refresher.mjs');
+  assert.equal(deviationBps({}), 10n);
+  assert.equal(deviationBps({ FEED_DEVIATION_BPS: '50' }), 50n);
+  assert.equal(deviationBps({ FEED_DEVIATION_BPS: ' 50 ', FEED_MIN_MOVE_BPS: '20' }), 50n, 'the new name wins');
+  assert.equal(deviationBps({ FEED_MIN_MOVE_BPS: '20' }), 20n);
+  assert.equal(deviationBps({ FEED_DEVIATION_BPS: '' }), 10n);
+  for (const bad of ['0', '-5', '0.5', 'abc', '2000']) assert.throws(() => deviationBps({ FEED_DEVIATION_BPS: bad }), /FEED_DEVIATION_BPS/);
+  // at 50 bps a 0.4 % move waits, a 0.6 % move updates, and the 10-minute age rule still applies
+  assert.equal(due(100_000_00000000n, 100_400_00000000n, 60, 50n), null);
+  assert.equal(due(100_000_00000000n, 100_600_00000000n, 60, 50n), 'move');
+  assert.equal(due(100_000_00000000n, 100_000_00000000n, 601, 50n), 'age');
+});

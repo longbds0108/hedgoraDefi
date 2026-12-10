@@ -5,24 +5,26 @@
  * Every price on this page comes from ProtectionManager.previewPolicy (BigInt ratios times the feed price).
  */
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { erc20Abi, type Address } from 'viem';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, NumField, TxPanel, fmtDate, fmtTok, parseAmount, plain } from '@/components/hedgora-ui';
 import { HfValue, Notice, Pair, PolicyBadge } from '@/components/ui';
+import { InfoTip } from '@/components/info-tip';
 import { PolicyCard, PolicyDrawer } from '@/components/policy-manage';
 import { TestLoan } from '@/components/test-loan';
 import { protectionManagerAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
 import { READ_ONLY_REASON, explorerAddress } from '@/lib/chain';
 import { explainError, readClient, type PositionLive } from '@/lib/hedgora';
+import { fundingPlan, maxProtectionFunds, type FundingStep } from '@/lib/funding';
 import { signPermit, type PermitSig } from '@/lib/permit';
 import { usePortfolio } from '@/lib/portfolio';
 import { fmtHf } from '@/lib/risk';
 import { MAX_TIP_BPS_CONTRACT, MIN_TIP_6DP } from '@/lib/tip';
 import {
-  DEFAULT_PRESET, MIN_MAX_PER_EXECUTION_DISPLAY, PRESETS, PRESET_NOTE, WAD, assetName, coversFallTo, defaultTerms, distanceToLiquidationPct, fmtMoney,
+  ADVANCED_FIELDS, DEFAULT_PRESET, MIN_MAX_PER_EXECUTION_DISPLAY, editedFields, presetSwitchAction, PRESETS, PRESET_NOTE, WAD, assetName, coversFallTo, defaultTerms, distanceToLiquidationPct, fmtMoney,
   liquidationPrice, maxFunds, maxPerExecutionError, minRepayBudget, openTerms, priceAt, suggestedFunds, type PresetKey, type Terms,
 } from '@/lib/presets';
 
@@ -94,6 +96,10 @@ type Field = 'trigger' | 'target' | 'maxPer' | 'daily' | 'cooldown' | 'days' | '
 interface OnChainPreview { triggerPriceRatio: bigint; liquidationPriceRatio: bigint; liquidationPriceRatioAfter: bigint; repayAtTrigger: bigint; tipAtTrigger: bigint; hfAfter: bigint; skipAtTrigger: number }
 /** ProtectionManager.Skip.RepayTooSmall (v4): a repayment under 2 units that would not clear the loan is refused. */
 const SKIP_REPAY_TOO_SMALL = 11;
+const FIELD_LABEL: Record<Field, string> = {
+  trigger: 'Act at health factor', target: 'Repay up to health factor', maxPer: 'Most per repayment', daily: 'Most per day',
+  cooldown: 'Wait between repayments', days: 'Ends in', tipBps: 'Fee rate', tipMax: 'Fee cap',
+};
 
 function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () => void }) {
   const { net, address } = useApp();
@@ -105,6 +111,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
   const vault = net.deployment.reserveVault as Address;
   const wallet = data!.reserves[stable].wallet;
   const allowance = data!.reserves[stable].allowance;
+  const free = data!.reserves[stable].free;
   const money = (x: bigint, dp = 0) => fmtMoney(x, stable, pos.feedDecimals, dp);
   const cash = (x: bigint) => fmtMoney(x, stable, d, 2);
   const asset = assetName(pos.market.collateral.symbol);
@@ -113,6 +120,9 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
   const [fundsStr, setFundsStr] = useState<string | null>(null);
   const [over, setOver] = useState<Partial<Record<Field, string>>>({});
   const [mode, setMode] = useState<'permit' | 'approve'>('permit');
+  const [useReserve, setUseReserve] = useState(true);
+  const [pendingPreset, setPendingPreset] = useState<PresetKey | null>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<Record<PresetKey, OnChainPreview> | null>(null);
   const [funded, setFunded] = useState<Record<PresetKey, OnChainPreview | null> | null>(null);
   const [readErr, setReadErr] = useState<string | null>(null);
@@ -142,6 +152,10 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
   const fundsText = fundsStr ?? (suggestion !== null ? plain(suggestion, d) : '');
   const funds = parseAmount(fundsText, d);
   const maxFromWallet = maxFunds(wallet, stable);
+  // Funds come from the free reserve first (when the option is on), then from the wallet (lib/funding.ts).
+  const plan = funds !== null && funds > 0n ? fundingPlan({ funds, free, useReserve, allowance, mode }) : null;
+  const maxTotal = maxProtectionFunds(maxFromWallet, free, useReserve);
+  const fromReserveMax = useReserve ? free : 0n;
 
   // 2. Terms: the preset's defaults for these funds, then anything changed under Advanced.
   const defaults = open && funds !== null ? defaultTerms(PRESETS[preset], repayOpen, funds, d) : null;
@@ -161,8 +175,8 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
   const e: Partial<Record<Field | 'funds', string>> = {};
   if (funds === null) e.funds = 'Enter an amount, for example 4.00';
   else if (funds < minRepayBudget(d)) e.funds = `At least ${fmtTok(minRepayBudget(d), d, 2)} ${stable}: one ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee, the least the contract acts on.`;
-  else if (funds > wallet) e.funds = `Your wallet holds ${cash(wallet)}.`;
-  else if (stable === 'USDC' && funds > maxFromWallet) e.funds = `Leave ${cash(10n ** BigInt(d - 1))} in the wallet for network fees (USDC pays gas on Arc).`;
+  else if (plan && plan.fromWallet > wallet) e.funds = fromReserveMax > 0n ? `Your reserve has ${cash(fromReserveMax)} and your wallet ${cash(wallet)}.` : `Your wallet holds ${cash(wallet)}.`;
+  else if (plan && stable === 'USDC' && plan.fromWallet > maxFromWallet) e.funds = `Leave ${cash(10n ** BigInt(d - 1))} in the wallet for network fees (USDC pays gas on Arc).`;
   if (trigger === null || trigger <= WAD) e.trigger = 'Above 1.00';
   if (target === null || (trigger !== null && target <= trigger)) e.target = 'Above the level that triggers it';
   else if (target > MAX_TARGET) e.target = 'At most 10.00';
@@ -206,29 +220,59 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
   const priceStale = pos.priceUpdatedAt > 0 && priceAge > data!.maxOracleAge;
   const liqNow = liquidationPrice(pos.price, pos);
   const cover = terms && funds ? coversFallTo(pos.price, pos, funds, terms) : null;
-  const needApproval = funds !== null && allowance < funds;
-  const permitFailed = mode === 'permit' && !!run?.done && !run.ok && run.steps[0]?.state === 'failed' && needApproval && !/rejected|denied/i.test(run.steps[0]?.error ?? '');
+  const needApproval = !!plan && (plan.steps.includes('permit') || plan.steps.includes('approve'));
+  const permitFailed = mode === 'permit' && !!run?.done && !run.ok && run.steps[0]?.state === 'failed' && plan?.steps[0] === 'permit' && !/rejected|denied/i.test(run.steps[0]?.error ?? '');
+  const edited = editedFields(over);
 
   const submit = async () => {
-    if (!terms || funds === null || !address) return;
+    if (!terms || funds === null || !address || !plan || !plan.prompts) return;
     const params = base(terms, cooldown!, days!);
-    const create = { address: pm, abi: protectionManagerAbi, functionName: 'createPolicyWithDeposit', args: [params, funds] } as const;
-    let ok: boolean;
-    if (!needApproval) {
-      ok = await send('Protect', [{ label: 'Protect this loan', call: create }]);
-    } else if (mode === 'permit') {
-      let sig: PermitSig | null = null;
-      ok = await send('Approve & protect', [
-        { label: `Step 1 of 2: allow Hedgora to take ${cash(funds)} (a signature, no fee)`, sign: async (w) => { sig = await signPermit(readClient(net), w, net.chainId, { token, owner: address as Address, spender: vault, value: funds, now: Math.floor(Date.now() / 1000) }); } },
-        { label: 'Step 2 of 2: protect this loan', call: () => ({ address: pm, abi: protectionManagerAbi, functionName: 'createPolicyWithDepositPermit', args: [params, funds, sig!.deadline, sig!.v, sig!.r, sig!.s] }) },
-      ]);
-    } else {
-      ok = await send('Approve & protect', [
-        { label: `Step 1 of 2: approve ${cash(funds)}`, call: { address: token, abi: erc20Abi, functionName: 'approve', args: [vault, funds] } },
-        { label: 'Step 2 of 2: protect this loan', call: create },
-      ]);
-    }
+    const { fromReserve, fromWallet, steps } = plan;
+    let sig: PermitSig | null = null;
+    const n = steps.length;
+    const label = (i: number, text: string) => (n > 1 ? `Step ${i + 1} of ${n}: ${text}` : text);
+    const defs = steps.map((step: FundingStep, i) => {
+      switch (step) {
+        case 'createFromReserve':
+          return { label: label(i, `protect this loan with ${cash(fromReserve)} from your reserve`), call: { address: pm, abi: protectionManagerAbi, functionName: 'createPolicy', args: [params, fromReserve] } as const };
+        case 'permit':
+          return { label: label(i, `allow Hedgora to take ${cash(fromWallet)} from your wallet (a signature, no fee)`), sign: async (w: Parameters<typeof signPermit>[1]) => { sig = await signPermit(readClient(net), w, net.chainId, { token, owner: address as Address, spender: vault, value: fromWallet, now: Math.floor(Date.now() / 1000) }); } };
+        case 'approve':
+          return { label: label(i, `approve ${cash(fromWallet)}`), call: { address: token, abi: erc20Abi, functionName: 'approve', args: [vault, fromWallet] } as const };
+        case 'createWithDepositPermit':
+          return { label: label(i, `protect this loan with ${cash(fromWallet)} from your wallet`), call: () => ({ address: pm, abi: protectionManagerAbi, functionName: 'createPolicyWithDepositPermit', args: [params, fromWallet, sig!.deadline, sig!.v, sig!.r, sig!.s] } as const) };
+        case 'createWithDeposit':
+          return { label: label(i, `protect this loan with ${cash(fromWallet)} from your wallet`), call: { address: pm, abi: protectionManagerAbi, functionName: 'createPolicyWithDeposit', args: [params, fromWallet] } as const };
+        case 'addFromReserve':
+          // the policy id is known only once the previous step is mined: read the loan's live policy then
+          return { label: label(i, `add ${cash(fromReserve)} from your reserve`), call: async () => {
+            const id = await readClient(net).readContract({ address: pm, abi: protectionManagerAbi, functionName: 'livePolicyOf', args: [params.adapter, params.positionId] });
+            if (id === 0n) throw new Error('The new protection was not found on chain yet. Add the reserve funds from Home.');
+            return { address: pm, abi: protectionManagerAbi, functionName: 'increaseAllocation', args: [id, fromReserve] } as const;
+          } };
+      }
+    });
+    const ok = await send(needApproval ? 'Approve & protect' : 'Protect', defs);
     if (ok) onProtected();
+  };
+
+  /** A preset click: switch at once, or ask first when it would reset edits under Advanced. */
+  const choosePreset = (k: PresetKey) => {
+    const action = presetSwitchAction(preset, k, edited);
+    if (action === 'switch') { setPreset(k); setPendingPreset(null); }
+    else if (action === 'confirm') setPendingPreset(k);
+  };
+  useEffect(() => { if (pendingPreset) confirmRef.current?.focus(); }, [pendingPreset]);
+  const usePresetValues = () => { if (pendingPreset) setPreset(pendingPreset); setOver({}); setPendingPreset(null); };
+  const presetValue: Record<Field, string> = {
+    trigger: fmtHf(PRESETS[preset].trigger), target: fmtHf(PRESETS[preset].target),
+    maxPer: defaults ? plain(defaults.maxPerExecution, d) : '', daily: defaults ? plain(defaults.dailyLimit, d) : '',
+    cooldown: String(defaults?.cooldown ?? 60), days: String(defaults?.expiryDays ?? 90), tipBps: String(defaults?.tipBps ?? 10), tipMax: defaults ? plain(defaults.tipMax, d) : '',
+  };
+  /** Field hint: marks a field changed from the preset, with the preset's value. */
+  const hint = (k: Field, base?: string) => (over[k] !== undefined ? `${base ? `${base} · ` : ''}Edited (preset: ${presetValue[k] || '—'})` : base);
+  const PROMPT_WORDS: Record<FundingStep, string> = {
+    permit: 'a free signature', approve: 'an approval', createFromReserve: 'protect', createWithDeposit: 'protect', createWithDepositPermit: 'protect', addFromReserve: 'add the reserve part',
   };
 
   const blocked = readOnly ? READ_ONLY_REASON : data!.paused ? 'New protection is paused by the admin for now. Each pause lasts at most 7 days; existing protection keeps working.'
@@ -247,7 +291,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
             You owe <strong>{cash(pos.debt)}</strong>. {asset} is at <strong>{money(pos.price)}</strong>; the loan can be liquidated if it falls to <strong>{liqNow ? money(liqNow) : '—'}</strong>
             {liqNow ? <> ({distanceToLiquidationPct(pos.price, liqNow)?.toFixed(1)} % lower)</> : null}.
           </p>
-          <span className="tiny muted" title="Health factor: collateral value × liquidation threshold ÷ debt. Below 1.00 the loan can be liquidated.">Health factor <HfValue hf={pos.hf} /></span>
+          <span className="tiny muted">Health factor <HfValue hf={pos.hf} /> <InfoTip term="Health factor">Collateral value × liquidation threshold ÷ debt. Below 1.00 the loan can be liquidated; higher is safer.</InfoTip></span>
           {priceStale && (
             <Notice tone="warning" title="The price is out of date">
               The {asset} price was last updated {fmtDate(pos.priceUpdatedAt)}, longer ago than the {Math.round(data!.maxOracleAge / 60)}-minute limit. You can set up protection now, but no repayment can be sent until the price is updated.
@@ -256,7 +300,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
         </div>
 
         <div className="card stack-sm">
-          <div className="card-title">How early should it act?</div>
+          <div className="card-title">How early should it act? <InfoTip term="HF 1.30 → 1.60">Each preset names two health factors: the level that starts a repayment, and the level the repayment brings the loan back up to.</InfoTip></div>
           {readErr && <Notice tone="danger" role="alert" title="Could not preview this loan">{readErr}</Notice>}
           <div role="radiogroup" aria-label="Preset" className="grid-3" style={{ gap: 10 }}>
             {KEYS.map((k) => {
@@ -267,7 +311,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
               const after = fp ?? o;
               return (
                 <button key={k} type="button" role="radio" aria-checked={preset === k} aria-pressed={preset === k} className="option-card"
-                  onClick={() => { setPreset(k); setOver((x) => { const { trigger: _t, target: _g, maxPer: _m, daily: _d, tipMax: _x, ...rest } = x; return rest; }); }}>
+                  onClick={() => choosePreset(k)}>
                   <span className="between"><strong>{p.name}</strong>{k === DEFAULT_PRESET && <span className="badge badge-accent">Default</span>}</span>
                   <span className="tiny muted">{p.line}</span>
                   {pos.hf !== null && pos.hf <= p.trigger
@@ -276,35 +320,53 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
                   {o?.skipAtTrigger === SKIP_REPAY_TOO_SMALL
                     ? <span className="t-warning">Too small for this loan: the first repayment would be under {MIN_MAX_PER_EXECUTION_DISPLAY} {stable}</span>
                     : <span>Moves your liquidation price to <strong className="num">{after ? money(priceAt(pos.price, after.liquidationPriceRatioAfter)) : '…'}</strong></span>}
-                  <span className="tiny muted" title="Health factor that triggers a repayment → health factor it repays up to">HF {fmtHf(p.trigger)} → {fmtHf(p.target)}</span>
+                  <span className="tiny muted">HF {fmtHf(p.trigger)} → {fmtHf(p.target)}</span>
                 </button>
               );
             })}
           </div>
+          {pendingPreset && (
+            <Notice tone="warning" role="alert" title={`Switching to ${PRESETS[pendingPreset].name} resets your Advanced changes`}>
+              <span className="tiny">Changed: {edited.map((k) => FIELD_LABEL[k]).join(', ')}.</span>
+              <div className="row-wrap" style={{ gap: 8, marginTop: 8 }}>
+                <button ref={confirmRef} type="button" className="btn btn-secondary btn-sm" onClick={() => setPendingPreset(null)}>Keep my changes</button>
+                <button type="button" className="btn btn-primary btn-sm" onClick={usePresetValues}>Use preset values</button>
+              </div>
+            </Notice>
+          )}
           <p className="tiny muted" style={{ margin: 0 }}>{PRESET_NOTE}</p>
         </div>
 
         <div className="card stack-sm">
-          <AmountField label="Protection funds" value={fundsText} onChange={setFundsStr} symbol={stable} decimals={d} max={maxFromWallet} error={e.funds ?? null} disabled={busy}
+          <AmountField label="Protection funds" value={fundsText} onChange={setFundsStr} symbol={stable} decimals={d} max={maxTotal} error={e.funds ?? null} disabled={busy}
             hint={<>
               {suggestion !== null && <>Suggested {cash(suggestion)}: {suggestion === minRepayBudget(d) ? <>one {MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee, the least the contract acts on</> : 'two repayments'}. </>}
               {cover ? <>Covers a fall to about <strong>{money(cover)}</strong>. </> : null}
-              Wallet: {cash(wallet)}.{stable === 'USDC' ? ' Max keeps 0.10 for network fees.' : ''}
+              Wallet: {cash(wallet)}{free > 0n ? <>, reserve: {cash(free)}</> : null}.{stable === 'USDC' ? ' Max keeps 0.10 in the wallet for network fees.' : ''}
             </>} />
-          {wallet === 0n && <Notice tone="warning" title={`No ${stable} in this wallet`}>Get test {stable} from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">{net.funding.label} ↗</a>, then come back.</Notice>}
+          {free > 0n && (
+            <label className="row small" style={{ gap: 8 }}>
+              <input type="checkbox" checked={useReserve} onChange={(ev) => setUseReserve(ev.target.checked)} disabled={busy} />
+              <span>Use {cash(free)} already in your reserve</span>
+            </label>
+          )}
+          {wallet === 0n && free === 0n && <Notice tone="warning" title={`No ${stable} in this wallet`}>Get test {stable} from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">{net.funding.label} ↗</a>, then come back.</Notice>}
 
           <details className="inset">
-            <summary style={{ cursor: 'pointer' }}>Advanced</summary>
+            <summary style={{ cursor: 'pointer' }}>Advanced{edited.length ? ` · ${edited.length} changed` : ''}</summary>
             <div className="grid-2" style={{ gap: 12, marginTop: 12 }}>
-              <NumField label="Act at health factor" value={f.trigger} onChange={setO('trigger')} error={e.trigger} hint="Trigger HF" />
-              <NumField label="Repay up to health factor" value={f.target} onChange={setO('target')} error={e.target} hint="Target HF" />
-              <NumField label="Most per repayment" value={f.maxPer} onChange={setO('maxPer')} suffix={stable} error={e.maxPer} hint={`At least ${fmtTok(minRepayBudget(d, tipBps ?? 0, tipMax ?? 0n), d, 2)}: a ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee`} />
-              <NumField label="Most per day (UTC)" value={f.daily} onChange={setO('daily')} suffix={stable} error={e.daily} />
-              <NumField label="Wait between repayments" value={f.cooldown} onChange={setO('cooldown')} suffix="s" error={e.cooldown} />
-              <NumField label="Ends in" value={f.days} onChange={setO('days')} suffix="days" error={e.days} />
-              <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={setO('tipBps')} suffix="bps" error={e.tipBps} hint="10 bps = 0.1 %" />
-              <NumField label="Fee cap per repayment" value={f.tipMax} onChange={setO('tipMax')} suffix={stable} error={e.tipMax} />
+              <NumField label="Act at health factor" value={f.trigger} onChange={setO('trigger')} error={e.trigger} hint={hint('trigger', 'Trigger HF')} />
+              <NumField label="Repay up to health factor" value={f.target} onChange={setO('target')} error={e.target} hint={hint('target', 'Target HF')} />
+              <NumField label="Most per repayment" value={f.maxPer} onChange={setO('maxPer')} suffix={stable} error={e.maxPer} hint={hint('maxPer', `At least ${fmtTok(minRepayBudget(d, tipBps ?? 0, tipMax ?? 0n), d, 2)}: a ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee`)} />
+              <NumField label="Most per day (UTC)" value={f.daily} onChange={setO('daily')} suffix={stable} error={e.daily} hint={hint('daily')} />
+              <NumField label="Wait between repayments" value={f.cooldown} onChange={setO('cooldown')} suffix="s" error={e.cooldown} hint={hint('cooldown')} />
+              <NumField label="Ends in" value={f.days} onChange={setO('days')} suffix="days" error={e.days} hint={hint('days')} />
+              <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={setO('tipBps')} suffix="bps" error={e.tipBps} hint={hint('tipBps', '10 bps = 0.1 %')} />
+              <NumField label="Fee cap per repayment" value={f.tipMax} onChange={setO('tipMax')} suffix={stable} error={e.tipMax} hint={hint('tipMax')} />
             </div>
+            {edited.length > 0 && (
+              <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop: 12 }} onClick={() => setOver({})}>Reset to preset</button>
+            )}
             {needApproval && (
               <label className="row tiny" style={{ gap: 8, marginTop: 12 }}>
                 <input type="checkbox" checked={mode === 'approve'} onChange={(ev) => setMode(ev.target.checked ? 'approve' : 'permit')} />
@@ -328,7 +390,11 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
         )}
         {tooSmall ? null : terms && funds !== null && sel ? (
           <ul className="stack-sm" style={{ margin: 0, paddingLeft: 18 }}>
-            <li><strong>{cash(funds)}</strong> leaves your wallet and is set aside for this loan only.</li>
+            <li>{plan && plan.fromReserve > 0n && plan.fromWallet > 0n
+              ? <><strong>{cash(funds)}</strong> is set aside for this loan only: <strong>{cash(plan.fromReserve)}</strong> from your Hedgora reserve and <strong>{cash(plan.fromWallet)}</strong> from your wallet.</>
+              : plan && plan.fromReserve > 0n
+                ? <><strong>{cash(funds)}</strong> from your Hedgora reserve is set aside for this loan only. Nothing leaves your wallet.</>
+                : <><strong>{cash(funds)}</strong> leaves your wallet and is set aside for this loan only.</>}</li>
             <li>{pos.hf !== null && pos.hf <= terms.trigger ? <>{asset} is already below <strong>{money(priceAt(pos.price, (funded?.[preset] ?? open![preset]).triggerPriceRatio))}</strong>, so right after you protect it</> : <>If {asset} falls below <strong>{money(priceAt(pos.price, (funded?.[preset] ?? open![preset]).triggerPriceRatio))}</strong></>}, about <strong>{cash(sel.repayAtTrigger)}</strong> of the loan is repaid from it, moving your liquidation price from {money(priceAt(pos.price, sel.liquidationPriceRatio))} to <strong>{money(priceAt(pos.price, sel.liquidationPriceRatioAfter))}</strong>.</li>
             <li>At most {cash(terms.maxPerExecution)} per repayment and {cash(terms.dailyLimit)} per day. Whoever sends a repayment receives a fee of at most {cash(terms.tipMax)} from these funds{sel.tipAtTrigger ? <> (about {cash(sel.tipAtTrigger)} at that price)</> : null}.</li>
             <li>Anyone may send a repayment once the price is reached, so it does not depend on Hedgora&apos;s own bot. Nothing else can be done with the funds.</li>
@@ -341,7 +407,12 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
           {busy ? 'Waiting for your wallet…' : needApproval ? 'Approve & protect' : 'Protect'}
         </button>
         {blocked && <span className="tiny muted">{blocked}</span>}
-        {needApproval && !busy && <span className="tiny muted">{mode === 'permit' ? 'Two steps: a free signature, then one transaction.' : 'Two transactions: approve, then protect.'}</span>}
+        {plan && plan.prompts > 1 && !busy && (
+          <span className="tiny muted">
+            {plan.prompts} wallet prompts: {plan.steps.map((st) => PROMPT_WORDS[st]).join(', then ')}.
+            {plan.fromReserve > 0n && plan.fromWallet > 0n ? ' One more than taking it all from one place: the contract funds a new protection from the reserve or the wallet in one transaction, not both.' : ''}
+          </span>
+        )}
         {permitFailed && (
           <Notice tone="warning" role="alert" title="Your wallet could not sign the permission">
             <button className="btn btn-secondary btn-sm" onClick={() => setMode('approve')}>Use an approval transaction instead</button>

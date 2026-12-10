@@ -102,7 +102,8 @@ No oracle publishes a live, public, keyless BTC/USD or EUR/USD price on Arc Test
 | cirBTC/USD `0x5B234eFa8e6A9A2De78C123B4db39c147711263C` | Coinbase `BTC-USD` spot |
 | cirBTC/EUR `0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5` | Coinbase `BTC-USD` ÷ `EUR-USD` spot |
 
-A feed is updated only when the live price moved more than 0.1 % (`FEED_MIN_MOVE_BPS=10`) or the feed is 10 minutes old
+A feed is updated only when the live price moved more than `FEED_DEVIATION_BPS` basis points (default 10 = 0.1 %; the Railway
+service uses 50 = 0.5 % since 2026-12-10) or the feed is 10 minutes old
 (`FEED_MAX_AGE_SEC=600`); the contract treats a price older than 1 hour as stale. It checks every 30 s
 (`FEED_INTERVAL_MS`) and logs one `price check` line per pass. Nothing is sent, and a log line says why, when:
 - the price source fails (`price source failed`);
@@ -149,7 +150,9 @@ Variables of the `feed-refresher` service (names only; values live in Railway):
 - `FEED_OWNER_PRIVATE_KEY` (secret; the feed-owner key, never the keeper key)
 - `ARC_RPC_URL` (the keeper uses the same default, `https://rpc.testnet.arc.io`); `KEEPER_RPC_URLS` optional
 - `MOCK_PRICE_SOURCE=coinbase` (the only source accepted)
-- optional: `FEED_REFRESHER_PAUSED`, `FEED_MIN_MOVE_BPS`, `FEED_MAX_AGE_SEC`, `FEED_INTERVAL_MS`; no `HEALTH_PORT`
+- `FEED_DEVIATION_BPS=50` (0.5 %; a whole number from 1 to 1999, anything else stops the service at start; the older
+  name `FEED_MIN_MOVE_BPS` is still read when `FEED_DEVIATION_BPS` is not set)
+- optional: `FEED_REFRESHER_PAUSED`, `FEED_MAX_AGE_SEC`, `FEED_INTERVAL_MS`; no `HEALTH_PORT`
 
 How it was set up, all with the Railway CLI (no dashboard step):
 ```bash
@@ -170,7 +173,7 @@ railway variable delete FEED_REFRESHER_PAUSED --service feed-refresher      # or
 Stopping the service's deployment also works; a later push or redeploy starts it again.
 
 **Logs.** `railway logs --service feed-refresher`: a `feed refresher started` line (feed owner, both feeds, source,
-0.1 %, 10 min), one `price check` line per pass, and `feed updated` with the transaction for each update.
+0.5 % (FEED_DEVIATION_BPS=50), 10 min), one `price check` line per pass, and `feed updated` with the transaction for each update.
 
 **Gas.** Fund the feed-owner wallet with USDC on Arc Testnet (for example from the Circle faucet). One update used
 40,453 gas at 25 gwei, 0.00101 USDC (2026-12-10). On 2026-12-10 the two feeds needed 37 updates an hour over 1.3 hours on

@@ -159,3 +159,19 @@ test('minRepayBudget: the least budget whose repayment is still 2.00 after the t
   assert.equal(defaultTerms(PRESETS.balanced, 1_125_000n, 2_000_000n, 6), null);
   assert.equal(defaultTerms(PRESETS.balanced, 1_125_000n, 2_010_000n, 6)!.maxPerExecution, 2_010_000n);
 });
+
+// Preset switch with Advanced edits (/protect): ask before resetting them.
+import { ADVANCED_FIELDS, editedFields, presetSwitchAction } from '../lib/presets.ts';
+
+test('editedFields lists only the Advanced fields the user changed', () => {
+  assert.deepEqual(editedFields({}), []);
+  assert.deepEqual(editedFields({ cooldown: '120', trigger: '1.4' }), ['trigger', 'cooldown']);
+  assert.deepEqual(editedFields({ other: 'x' }), []);
+  assert.equal(ADVANCED_FIELDS.length, 8);
+});
+
+test('presetSwitchAction: switch at once without edits, confirm with edits, nothing on the same preset', () => {
+  assert.equal(presetSwitchAction('balanced', 'safe', []), 'switch');
+  assert.equal(presetSwitchAction('balanced', 'safe', ['cooldown']), 'confirm');
+  assert.equal(presetSwitchAction('balanced', 'balanced', ['cooldown']), 'none');
+});

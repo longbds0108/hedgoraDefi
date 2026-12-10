@@ -7,7 +7,7 @@
  *   cirBTC/USD feed  <- Coinbase BTC-USD
  *   cirBTC/EUR feed  <- Coinbase BTC-USD / EUR-USD
  * Signed by the feed owner (FEED_OWNER_PRIVATE_KEY), never by the keeper. A feed is updated only when the live price
- * moved more than FEED_MIN_MOVE_BPS (default 10 = 0.1 %) from the feed, or the feed is older than FEED_MAX_AGE_SEC
+ * moved more than FEED_DEVIATION_BPS (default 10 = 0.1 %; 50 = 0.5 % on Railway) from the feed, or the feed is older than FEED_MAX_AGE_SEC
  * (default 600 = 10 minutes).
  *
  * Guards (nothing is sent, a log line says why, the next pass tries again):
@@ -42,7 +42,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const env = (k, d) => (process.env[k] ?? '').trim() || d;
 const TESTNET_ID = 5042002;
 const RPC = env('ARC_RPC_URL', 'https://rpc.testnet.arc.io');
-const MIN_MOVE_BPS = BigInt(env('FEED_MIN_MOVE_BPS', '10'));
+const MIN_MOVE_BPS = deviationBps(process.env);
 const MAX_AGE_SEC = Number(env('FEED_MAX_AGE_SEC', '600'));
 const INTERVAL_MS = Number(env('FEED_INTERVAL_MS', '30000'));
 const PAUSE_FILE = env('FEED_REFRESHER_PAUSE_FILE', join(here, '.feed-refresher-paused'));
@@ -51,6 +51,18 @@ const PRICE_SOURCE = env('MOCK_PRICE_SOURCE', 'coinbase');
 const COINBASE_URL = env('PRICE_SOURCE_BASE_URL', 'https://api.coinbase.com');
 
 /** A reading further than this from the last accepted one (within ABNORMAL_WINDOW_SEC) is not used. */
+/**
+ * Price move (basis points) that triggers an update: FEED_DEVIATION_BPS, else the older name FEED_MIN_MOVE_BPS, else 10.
+ * A whole number from 1 to 1999 (below the 20 % abnormal-jump guard); anything else stops the process at start.
+ */
+export function deviationBps(e) {
+  const raw = (e.FEED_DEVIATION_BPS ?? '').trim() || (e.FEED_MIN_MOVE_BPS ?? '').trim() || '10';
+  if (!/^\d+$/.test(raw) || BigInt(raw) < 1n || BigInt(raw) >= 2000n) {
+    throw new Error(`FEED_DEVIATION_BPS must be a whole number of basis points from 1 to 1999 (50 = 0.5 %); got "${raw}".`);
+  }
+  return BigInt(raw);
+}
+
 export const ABNORMAL_BPS = 2000n;
 export const ABNORMAL_WINDOW_SEC = 600;
 /** Under this balance (1 USDC, Arc's 18-decimal native unit) the refresher warns on every send. */
@@ -166,7 +178,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
   log('info', 'feed refresher started', {
     feedOwner: account.address, feeds: FEEDS.map((f) => ({ feed: f.label, address: f.address, source: f.source })),
-    priceSource: `${PRICE_SOURCE} (${COINBASE_URL})`, minMove: `${Number(MIN_MOVE_BPS) / 100} %`, maxAge: `${MAX_AGE_SEC / 60} min`,
+    priceSource: `${PRICE_SOURCE} (${COINBASE_URL})`, minMove: `${Number(MIN_MOVE_BPS) / 100} % (FEED_DEVIATION_BPS=${MIN_MOVE_BPS})`, maxAge: `${MAX_AGE_SEC / 60} min`,
     intervalMs: INTERVAL_MS, abnormalReading: `> ${Number(ABNORMAL_BPS) / 100} % from the last accepted reading within ${ABNORMAL_WINDOW_SEC / 60} min`,
     rpc: rpcHosts(urls), paused: paused(), pausedBy: PAUSED_ENV ? 'FEED_REFRESHER_PAUSED' : existsSync(PAUSE_FILE) ? PAUSE_FILE : null,
   });

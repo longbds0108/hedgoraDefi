@@ -1435,3 +1435,12 @@ input[type='range']:focus-visible { outline-offset: 2px; }
   .mk-avg > div { grid-template-columns: 52px repeat(5, minmax(0, 1fr)); }
   .mk-avg span { padding: 8px 6px; }
 }
+
+/* InfoTip (components/info-tip.tsx): a tappable term explanation. The button's hit area is 44 × 44 px; negative
+   margins keep the small icon from changing the line height. */
+.info-tip { position: relative; display: inline-flex; vertical-align: middle; }
+.info-tip-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -14px -12px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.info-tip-btn:hover, .info-tip-btn[aria-expanded='true'] { color: var(--accent); }
+.info-tip-pop { position: absolute; top: calc(100% + 16px); left: -8px; z-index: 40; display: block; width: max-content; max-width: min(280px, calc(100vw - 32px)); padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-xs); background: var(--surface); box-shadow: var(--shadow); color: var(--text); font-size: 0.8rem; line-height: 1.45; text-align: left; white-space: normal; font-weight: 400; }
+.info-tip-pop[hidden] { display: none; }
+.info-tip-pop strong { display: block; margin-bottom: 2px; }

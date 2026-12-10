@@ -101,7 +101,7 @@ const msgs = (r, m) => r.lines.filter((l) => l.msg === m);
   const r = await run(['once']);
   const started = msgs(r, 'feed refresher started')[0];
   ok(r.code === 0 && !!started, '1: starts through start.mjs with HEDGORA_ROLE=feed-refresher', { code: r.code });
-  ok(started?.feedOwner === owner.address && started?.feeds?.length === 2 && started?.minMove === '0.1 %' && started?.maxAge === '10 min' && /coinbase/.test(started?.priceSource ?? ''), '1: start line names the feed owner, both feeds, the source, 0.1 % and 10 min', started);
+  ok(started?.feedOwner === owner.address && started?.feeds?.length === 2 && started?.minMove === '0.1 % (FEED_DEVIATION_BPS=10)' && started?.maxAge === '10 min' && /coinbase/.test(started?.priceSource ?? ''), '1: start line names the feed owner, both feeds, the source, 0.1 % and 10 min', started);
   ok(!r.out.includes(KEYS[0].slice(2)), '1: the key never appears in the output');
   ok(await priceOf(USD) === 50_000n * 10n ** 8n, '1: USD feed at the live BTC-USD', await priceOf(USD));
   ok(await priceOf(EUR) === 40_000n * 10n ** 8n, '1: EUR feed at BTC-USD / EUR-USD', await priceOf(EUR));

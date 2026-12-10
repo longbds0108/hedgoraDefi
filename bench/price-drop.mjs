@@ -45,7 +45,11 @@ const feedKey = env('BENCH_FEED_OWNER_PRIVATE_KEY', env('FEED_OWNER_PRIVATE_KEY'
 const execKey = env('BENCH_EXECUTOR_PRIVATE_KEY');
 const startKeeper = env('BENCH_START_KEEPER', 'yes') === 'yes';
 if (!/^0x[0-9a-fA-F]{64}$/.test(feedKey)) throw new Error('Set BENCH_FEED_OWNER_PRIVATE_KEY or FEED_OWNER_PRIVATE_KEY; the key is never printed.');
-if (phase === 'automatic' && startKeeper && !/^0x[0-9a-fA-F]{64}$/.test(env('KEEPER_PRIVATE_KEY'))) throw new Error('A local keeper needs KEEPER_PRIVATE_KEY; to measure the hosted keeper set BENCH_START_KEEPER=no.');
+if (phase === 'automatic' && startKeeper && !/^0x[0-9a-fA-F]{64}$/.test(env('KEEPER_PRIVATE_KEY'))) {
+  // the keeper key is not stored on this machine (it lives in the Railway keeper service)
+  console.error('A local keeper needs KEEPER_PRIVATE_KEY, which is not stored on this machine. Measure the hosted keeper with BENCH_START_KEEPER=no, or give the key for this one run in the shell. Nothing was sent.');
+  process.exit(2);
+}
 if (phase === 'permissionless' && !/^0x[0-9a-fA-F]{64}$/.test(execKey)) throw new Error('Permissionless phase requires BENCH_EXECUTOR_PRIVATE_KEY.');
 const execAddress = phase === 'permissionless' ? privateKeyToAccount(execKey).address : null;
 const cases = JSON.parse(await readFile(casesFile, 'utf8'));

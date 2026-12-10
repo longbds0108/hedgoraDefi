@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { BlockStamp, LiveData, TxPanel, fmtDate } from '@/components/hedgora-ui';
 import { HfValue, Notice, Pair, PolicyBadge } from '@/components/ui';
+import { InfoTip } from '@/components/info-tip';
 import { IGauge, IPause, IPlay, IPlus, IShield, IWallet } from '@/components/icons';
 import { TopUpModal } from '@/components/policy-manage';
 import { TestLoan } from '@/components/test-loan';
@@ -111,7 +112,7 @@ function UnprotectedCard({ pos }: { pos: PositionLive }) {
       <div className="stack-sm">
         <span className="tiny muted">Liquidation price</span>
         <span style={{ fontSize: 26, fontVariantNumeric: 'tabular-nums' }}>{liq ? fmtMoney(liq, stable, pos.feedDecimals) : '—'}</span>
-        <span className="small">{pct !== null ? <>{assetName(pos.market.collateral.symbol)} is {pct.toFixed(1)} % above it, at {fmtMoney(pos.price, stable, pos.feedDecimals)}.</> : null} <span className="tiny muted">Health factor <HfValue hf={pos.hf} /></span></span>
+        <span className="small">{pct !== null ? <>{assetName(pos.market.collateral.symbol)} is {pct.toFixed(1)} % above it, at {fmtMoney(pos.price, stable, pos.feedDecimals)}.</> : null} <span className="tiny muted">Health factor <HfValue hf={pos.hf} /> <InfoTip term="Health factor">Collateral value × liquidation threshold ÷ debt. Below 1.00 the loan can be liquidated; higher is safer.</InfoTip></span></span>
       </div>
       <StalePrice pos={pos} />
       <Link className="btn btn-primary" href={`/protect?loan=${pos.market.key}`} style={{ justifySelf: 'start' }}><IShield size={16} />Protect this loan</Link>
@@ -155,7 +156,7 @@ function ProtectedCard({ pos, pol, items }: { pos: PositionLive; pol: PolicyLive
         <div className="stack-sm"><span className="tiny muted">Protection funds</span><span>{cash(pol.allocation)}</span></div>
         <div className="stack-sm"><span className="tiny muted">Repayments covered</span><span>{covered}</span></div>
       </div>
-      <span className="tiny muted">Health factor <HfValue hf={pos.hf} trigger={pol.params.trigger} /></span>
+      <span className="tiny muted">Health factor <HfValue hf={pos.hf} trigger={pol.params.trigger} /> <InfoTip term="Health factor">Collateral value × liquidation threshold ÷ debt. Below 1.00 the loan can be liquidated; higher is safer. Hedgora repays when it falls to the trigger.</InfoTip></span>
       {low && (
         <Notice tone="warning" role="status" title="Protection funds are almost empty">
           {cash(pol.allocation)} left{pv.repayAtTrigger > 0n ? <>, less than one repayment ({cash(pv.repayAtTrigger + pv.tipAtTrigger)})</> : null}{tooLittle ? ', too little for a 2.00 repayment once the fee is taken out' : ''}. Top up so the next fall is covered.

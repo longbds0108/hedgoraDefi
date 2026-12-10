@@ -265,3 +265,21 @@ export function fmtMoney(x: bigint, symbol: string, decimals: number, dp = 0): s
 
 /** "BTC" for the BTC test tokens (cirBTC, mcirBTC), the symbol otherwise. */
 export const assetName = (symbol: string) => (/btc$/i.test(symbol) ? 'BTC' : symbol);
+
+/** The fields under Advanced on /protect. A field the user typed in is "edited" until reset. */
+export const ADVANCED_FIELDS = ['trigger', 'target', 'maxPer', 'daily', 'cooldown', 'days', 'tipBps', 'tipMax'] as const;
+export type AdvancedField = (typeof ADVANCED_FIELDS)[number];
+
+/** The Advanced fields the user changed, in display order. */
+export function editedFields(over: Partial<Record<string, string>>): AdvancedField[] {
+  return ADVANCED_FIELDS.filter((k) => over[k] !== undefined);
+}
+
+/**
+ * What a click on another preset does: 'none' on the current one; 'switch' at once when nothing under Advanced was
+ * edited; 'confirm' otherwise, because switching resets those edits ("Keep my changes" / "Use preset values").
+ */
+export function presetSwitchAction(current: PresetKey, next: PresetKey, edited: readonly string[]): 'none' | 'switch' | 'confirm' {
+  if (current === next) return 'none';
+  return edited.length ? 'confirm' : 'switch';
+}
