@@ -127,7 +127,7 @@ For moderated sessions of about 30 minutes, one participant at a time, in person
 2. **Network.** Add Arc Testnet: chain ID 5042002, RPC `https://rpc.testnet.arc.io`, currency USDC, explorer `https://explorer.testnet.arc.io`. Or let the participant add it from the network chip in Hedgora, and note whether they manage.
 3. **Funds.** Get test USDC (and EURC for the euro market) for the account from the Circle faucet (`https://faucet.circle.com`, Arc Testnet). USDC also pays the network fees. About 20 USDC is enough.
 4. **Loan.** Leave the account without a loan: the first task opens one from /protect ("Mint test BTC", then "Open test loan"). Check beforehand that the test market can still lend (section "Still open", Liquidity); top it up if it cannot.
-5. **Price.** The BTC price follows Coinbase through the feed refresher on Railway; check that /home shows a recent price. Do not move the price during a session.
+5. **Price.** The BTC price comes from Pyth Pro, relayed by the feed refresher on Railway; check that /home shows a recent price. Do not move the price during a session.
 6. **Recording.** Ask for consent to record the screen and voice (form below). Keep the recording and the notes under a participant number, never a name.
 7. **Reset.** After the session: stop the protection, withdraw, and do not reuse the account.
 

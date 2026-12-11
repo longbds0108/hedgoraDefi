@@ -69,14 +69,14 @@ Result: no adapter for a real feed was deployed or queued through the timelock. 
 
 ### Feed refresher: the mock feeds follow the live BTC price
 
-`keeper/feed-refresher.mjs`, signed by the feed-owner wallet `0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4` (the owner of both mock feeds), keeps them on a live price:
+`keeper/feed-refresher.mjs`, paying gas from the feed-owner wallet `0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4`, keeps both mock feeds on a live price. Since 2026-12-10 it runs with `MOCK_PRICE_SOURCE=pyth-pro` and sends Pyth Pro–signed updates through the relays (next section); before that it wrote Coinbase prices itself as the feed owner. Coinbase stays available as `MOCK_PRICE_SOURCE=coinbase`.
 
 | Feed | Address | Source |
 |---|---|---|
-| cirBTC/USD (8 dp) | `0x5B234eFa8e6A9A2De78C123B4db39c147711263C` | Coinbase `BTC-USD` spot, `https://api.coinbase.com/v2/prices/BTC-USD/spot` |
-| cirBTC/EUR (8 dp) | `0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5` | Coinbase `BTC-USD` divided by `EUR-USD` |
+| cirBTC/USD (8 dp) | `0x5B234eFa8e6A9A2De78C123B4db39c147711263C` | Pyth Pro BTC/USD (feed 1); before 2026-12-10 Coinbase `BTC-USD` spot, `https://api.coinbase.com/v2/prices/BTC-USD/spot` |
+| cirBTC/EUR (8 dp) | `0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5` | Pyth Pro BTC/USD ÷ EUR/USD (feeds 1 and 327); before 2026-12-10 Coinbase `BTC-USD` divided by `EUR-USD` |
 
-It posts a new price when the live one has moved more than 0.5 % (`FEED_DEVIATION_BPS=50`; 0.1 % until 2026-12-10) or the feed is 10 minutes old, refuses a jump above 50 % in one update, refuses a reading more than 20 % from the last accepted one within 10 minutes, and sends nothing while paused (`FEED_REFRESHER_PAUSED=true` on Railway; the pause file locally). Proof runs and benchmarks pause it and move the price on purpose, then post the base price back. It runs 24/7 as its own Railway service, `feed-refresher`, since 2026-12-10 07:25 UTC, and ran from the project owner's machine before that (`bench/results/2026-12-10/feed-refresher.log`). Transactions: [TESTNET_EVIDENCE.md](TESTNET_EVIDENCE.md#feed-refresher-2026-12-10). Setup and operation: [keeper/README.md](../keeper/README.md#feed-refresher-on-railway). The testnet price therefore depends on one central API (Coinbase) and one key (the feed owner's).
+It posts a new price when the live one has moved more than 0.5 % (`FEED_DEVIATION_BPS=50`; 0.1 % until 2026-12-10) or the feed is 10 minutes old, refuses a jump above 50 % in one update, refuses a reading more than 20 % from the last accepted one within 10 minutes, and sends nothing while paused (`FEED_REFRESHER_PAUSED=true` on Railway; the pause file locally). Proof runs and benchmarks pause it and move the price on purpose, then post the base price back. It runs 24/7 as its own Railway service, `feed-refresher`, since 2026-12-10 07:25 UTC, and ran from the project owner's machine before that (`bench/results/2026-12-10/feed-refresher.log`). Transactions: [TESTNET_EVIDENCE.md](TESTNET_EVIDENCE.md#feed-refresher-2026-12-10). Setup and operation: [keeper/README.md](../keeper/README.md#feed-refresher-on-railway). The testnet price therefore depends on Pyth Pro, this service and one key (the feed owner's, which owns the relays).
 
 ### Pyth Pro relay: signed prices into the same feeds (deployed 2026-12-10)
 
@@ -204,6 +204,6 @@ These are deployed by `contracts/script/deploy-testnet.mjs` together with the co
 | Mock | Why |
 |---|---|
 | MockCirBTC (`mcirBTC`, 8 dp) | Fallback collateral that anyone can mint, for wallets without Circle cirBTC. The main markets use official cirBTC. |
-| MockPriceFeed cirBTC/USD and cirBTC/EUR (8 dp, Chainlink-style `latestRoundData`) | No live keyless feed on testnet (see above). Since v3 the owner is a separate feed-owner wallet, not the keeper; the feed refresher keeps both feeds on Coinbase's live BTC price. |
+| MockPriceFeed cirBTC/USD and cirBTC/EUR (8 dp, Chainlink-style `latestRoundData`) | No live keyless feed on testnet (see above). Since v3 the owner is a separate feed-owner wallet, not the keeper; since 2026-12-10 each feed is owned by a Pyth Pro relay, and the feed refresher relays Pyth-signed BTC prices into both. |
 | MockLendingMarket ×4: cirBTC/USDC, cirBTC/EURC (Circle cirBTC collateral), mcirBTC/USDC, mcirBTC/EURC (fallback) | No lending protocol on testnet. Simple interest at an owner-set rate (at most 100 % a year). Liquidation under HF 1.00, up to half of the debt per call (close factor 0.5), 5 % bonus. |
 | MockLendingAdapter ×4 | Connects ProtectionManager to the test markets through `ILendingAdapter`. |
