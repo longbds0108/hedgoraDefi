@@ -219,9 +219,8 @@ export function ReserveFlow() {
           </g>
         ))}
         <g transform="translate(500 176)">
-          <rect x="-30" y="-30" width="60" height="60" fill="var(--background)" stroke="var(--accent)" />
-          <rect x="-12" y="-12" width="24" height="24" fill="none" stroke="var(--accent)" transform="rotate(45)" />
-          <circle r="3" fill="#fff" />
+          <rect x="-30" y="-30" width="60" height="60" fill="#ffffff" stroke="var(--accent)" />
+          <image href="/brand/hedgora-mark.png" x="-21" y="-21" width="42" height="42" />
         </g>
         <text x="460" y="128" style={{ fill: 'var(--accent)' }}>[ REPAY_EXECUTOR ]</text>
         {out.map((d, i) => (
