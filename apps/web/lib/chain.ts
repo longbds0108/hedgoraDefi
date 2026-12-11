@@ -202,4 +202,8 @@ export const ECOSYSTEM: { name: string; role: string; status: IntegrationStatus;
   { name: 'Circle CCTP', role: 'USDC top-up', status: 'testnet', note: `Top-up page · ${INTEGRATIONS.cctp.short}`, logo: '/eco/usdc.png', desc: 'Moves testnet USDC from five chains to Arc, then into the reserve.' },
   { name: 'RainbowKit', role: 'Wallet connection', status: 'testnet', note: 'Wallet modal on Arc Testnet · WalletConnect needs a project ID', logo: '/eco/rainbow.png', desc: 'Connects the wallet through wagmi 2; switches the network before each transaction.' },
   { name: 'Morpho', role: 'Lending adapter', status: 'planned', note: `Adapter v1 · ${INTEGRATIONS.morpho.short}`, logo: '/eco/morpho.png', desc: 'Morpho Blue markets, with accrued debt and the oracle price.' },
+  { name: 'Safe', role: 'Admin multisig', status: 'planned', note: 'Safe v1.4.1 on both Arc networks · handover script rehearsed on a fork', logo: '/eco/safe.png', desc: 'Takes over ProtectionManager ownership on a mainnet deployment; admin changes then need several signers.' },
+  { name: 'Railway', role: 'Keeper & price relay', status: 'testnet', note: 'Keeper and feed refresher run 24/7 against Arc Testnet', logo: '/eco/railway.png', desc: 'Hosts the keeper that executes policies and the service that relays Pyth Pro prices.' },
+  { name: 'Vercel', role: 'Web hosting', status: 'live', note: 'hedgora.vercel.app · redeploys on every push to main', logo: '/eco/vercel.png', desc: 'Serves this app and its server routes.' },
+  { name: 'DeepSeek', role: 'AI assistant', status: 'live', note: 'Assistant page · on-chain context read on the server', logo: '/eco/deepseek.png', desc: 'Explains a position from on-chain data read on the server; the API key never reaches the browser.' },
 ];
