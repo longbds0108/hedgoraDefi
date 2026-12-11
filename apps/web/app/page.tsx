@@ -5,14 +5,17 @@ import { PolicyLab, ReserveFlow, RiskStudy } from '@/components/landing-sections
 import { LuminousCore } from '@/components/luminous-core';
 import { TokenIcon } from '@/components/ui';
 import { AppTour, BuildStatus, SecurityActors } from '@/components/landing-app';
+import { LandingMotion } from '@/components/landing-motion';
+import { ScrubText, SplitHeading, type HeadlinePart } from '@/components/landing-text';
 
-function Index({ label, title, lead }: { label: string; title: React.ReactNode; lead?: React.ReactNode }) {
+/** Section head: label, two-tone headline (second clause in the muted tone) and an optional lead that inks in on scroll. */
+function Index({ label, title, lead }: { label: string; title: HeadlinePart[]; lead?: string }) {
   return (
     <div className="ed-index">
-      <span className="technical-label">{label}</span>
+      <span className="technical-label" data-reveal="">{label}</span>
       <div>
-        <h2 className="ed-title">{title}</h2>
-        {lead && <p className="ed-lead">{lead}</p>}
+        <SplitHeading className="ed-title" parts={title} />
+        {lead && <ScrubText className="ed-lead" text={lead} />}
       </div>
     </div>
   );
@@ -21,6 +24,7 @@ function Index({ label, title, lead }: { label: string; title: React.ReactNode; 
 export default function Landing() {
   return (
     <div className="landing-root landing-home" data-theme="dark">
+      <LandingMotion />
       <SiteNav />
       <main id="main">
         {/* ---------- HERO ---------- */}
@@ -29,13 +33,11 @@ export default function Landing() {
             <div className="hero-stage">
               <div className="hero-copy-col">
                 <div>
-                  <h1 id="hero-title" className="editorial-heading">
-                    Intelligent Protection.<br /><span className="dim">Resilient Capital.</span>
-                  </h1>
-                  <p className="hero-sub">Loan protection on Arc. A USDC or EURC reserve repays part of a loan when its health factor reaches a trigger you set, within limits the contract enforces.</p>
-                  <div className="hero-actions">
-                    <Link href="/simulator" className="luminous-button">Try the simulator</Link>
-                    <a href="#system" className="text-link">How it works ↓</a>
+                  <SplitHeading as="h1" id="hero-title" className="editorial-heading" parts={['Intelligent Protection.', { br: true }, { tone: 'Resilient Capital.' }]} />
+                  <p className="hero-sub" data-reveal="" style={{ '--d': '320ms' } as React.CSSProperties}>Loan protection on Arc. A USDC or EURC reserve repays part of a loan when its health factor reaches a trigger you set, within limits the contract enforces.</p>
+                  <div className="hero-actions" data-reveal="" style={{ '--d': '440ms' } as React.CSSProperties}>
+                    <Link href="/simulator" className="luminous-button" data-magnetic="">Try the simulator</Link>
+                    <a href="#system" className="text-link">How it works <span className="arr arr-down" aria-hidden>↓</span></a>
                   </div>
                 </div>
               </div>
@@ -49,38 +51,38 @@ export default function Landing() {
         {/* ---------- 01 THE RISK ---------- */}
         <section className="ed-section" id="product">
           <div className="landing-container">
-            <Index label="The risk" title="Prices fall. Debt doesn’t." />
-            <RiskStudy />
+            <Index label="The risk" title={['Prices fall.', { tone: 'Debt doesn’t.' }]} />
+            <div data-reveal=""><RiskStudy /></div>
           </div>
         </section>
 
         {/* ---------- 02 THE SYSTEM ---------- */}
         <section className="ed-section technical-canvas" id="system">
           <div className="landing-container">
-            <Index label="How it works" title="Monitor. Trigger. Repay." />
-            <ProtectionFlow />
-            <dl className="arc-facts" aria-label="Why Arc">
+            <Index label="How it works" title={['Monitor. Trigger.', { tone: 'Repay.' }]} />
+            <div data-reveal=""><ProtectionFlow /></div>
+            <dl className="arc-facts" aria-label="Why Arc" data-reveal="">
               <div><dt>~0.5 s</dt><dd>Block time, measured on Arc Testnet: 400 blocks in 202 s (2026-12-06). The testnet keeper runs at most one round every 2 s; see the status section.</dd></div>
               <div><dt>&lt; 1 s</dt><dd>Finality, per docs.arc.io. The repayment is final once its block commits.</dd></div>
               <div><dt>USDC</dt><dd>Native gas. Fees are paid in dollars, not a volatile token.</dd></div>
             </dl>
-            <Link href="/docs#architecture" className="text-link" style={{ marginTop: 40, display: 'inline-block' }}>Full architecture →</Link>
+            <Link href="/docs#architecture" className="text-link" style={{ marginTop: 40, display: 'inline-block' }}>Full architecture <span className="arr" aria-hidden>→</span></Link>
           </div>
         </section>
 
         {/* ---------- 03 THE POLICY ---------- */}
         <section className="ed-section" id="policy">
           <div className="landing-container">
-            <Index label="The policy" title="Five numbers. One policy." />
-            <PolicyLab />
+            <Index label="The policy" title={['Five numbers.', { tone: 'One policy.' }]} />
+            <div data-reveal=""><PolicyLab /></div>
           </div>
         </section>
 
         {/* ---------- 04 THE RESERVE ---------- */}
         <section className="ed-section" id="reserve">
           <div className="landing-container">
-            <Index label="The reserve" title="Your stablecoins. One direction." />
-            <div className="reserve-flow">
+            <Index label="The reserve" title={['Your stablecoins.', { tone: 'One direction.' }]} />
+            <div className="reserve-flow" data-reveal="">
               <ReserveFlow />
               <div className="stack-lg">
               <div className="coin coin-lg">
@@ -101,20 +103,20 @@ export default function Landing() {
         {/* ---------- 05 THE APP ---------- */}
         <section className="ed-section technical-canvas" id="app">
           <div className="landing-container">
-            <Index label="The app" title="Ten screens. One loan, fully watched." />
-            <AppTour />
+            <Index label="The app" title={['Ten screens.', { tone: 'One loan, fully watched.' }]} />
+            <div data-reveal=""><AppTour /></div>
           </div>
         </section>
 
         {/* ---------- 06 THE EVIDENCE ---------- */}
         <section className="ed-section" id="evidence">
           <div className="landing-container">
-            <Index label="The evidence" title="Every execution leaves a receipt." lead="Arc finality is deterministic: once the block commits, the receipt is final." />
-            <div className="lh-receipt-head">
+            <Index label="The evidence" title={['Every execution', { tone: 'leaves a receipt.' }]} lead="Arc finality is deterministic: once the block commits, the receipt is final." />
+            <div className="lh-receipt-head" data-reveal="">
               <span className="technical-label">Execution receipt</span>
               <span className="lh-status">Illustrative example</span>
             </div>
-            <div className="evidence lh-bracket">
+            <div className="evidence lh-bracket" data-reveal="" style={{ '--d': '120ms' } as React.CSSProperties}>
               <div className="state">
                 <div className="between"><span className="label">Before</span><span className="pair-icons"><TokenIcon symbol="cirBTC" size={30} /><TokenIcon symbol="USDC" size={30} /></span></div>
                 <div><span className="label">Health factor</span><div className="big t-warning">1.20</div></div>
@@ -139,16 +141,16 @@ export default function Landing() {
         {/* ---------- 07 THE SECURITY ---------- */}
         <section className="ed-section technical-canvas" id="security">
           <div className="landing-container">
-            <Index label="The security" title="Bounded by design." lead="Four roles. Each one can do only what the contract allows." />
-            <SecurityActors />
+            <Index label="The security" title={['Bounded', { tone: 'by design.' }]} lead="Four roles. Each one can do only what the contract allows." />
+            <div data-reveal=""><SecurityActors /></div>
           </div>
         </section>
 
         {/* ---------- 08 STATUS ---------- */}
         <section className="ed-section status-section" id="status">
           <div className="landing-container">
-            <Index label="Status" title="Where it stands." lead="What runs today, what comes next, and what is only planned." />
-            <BuildStatus />
+            <Index label="Status" title={['Where it', { tone: 'stands.' }]} lead="What runs today, what comes next, and what is only planned." />
+            <div data-reveal=""><BuildStatus /></div>
           </div>
         </section>
 
@@ -156,17 +158,17 @@ export default function Landing() {
         <section className="access" id="access">
           <LuminousCore variant="access" />
           <div className="access-copy">
-            <span className="technical-label">Access the system</span>
-            <h2 className="editorial-heading">Hold the line.</h2>
-            <div className="hero-actions" style={{ marginTop: 0, justifyContent: 'center' }}>
-              <Link href="/home" className="luminous-button">Launch app</Link>
-              <Link href="/simulator" className="text-link">Open the simulator →</Link>
+            <span className="technical-label" data-reveal="">Access the system</span>
+            <SplitHeading className="editorial-heading" parts={['Hold the line.']} />
+            <div className="hero-actions" data-reveal="" style={{ marginTop: 0, justifyContent: 'center', '--d': '240ms' } as React.CSSProperties}>
+              <Link href="/home" className="luminous-button" data-magnetic="">Launch app</Link>
+              <Link href="/simulator" className="text-link">Open the simulator <span className="arr" aria-hidden>→</span></Link>
             </div>
           </div>
         </section>
 
       </main>
-      <SiteFooter />
+      <SiteFooter wordmark />
     </div>
   );
 }

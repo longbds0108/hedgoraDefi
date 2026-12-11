@@ -1593,3 +1593,58 @@ input[type='range']:focus-visible { outline-offset: 2px; }
   .stage-card { transition: none; }
   .stage-link path { animation: none; }
 }
+
+/* ==========================================================================
+   LANDING — text and motion (after github.com/longbds0108/linkse, in Hedgora's dark palette)
+   Two-tone headlines, small spaced labels, masked word rise, reveal on scroll, word-by-word ink,
+   magnetic buttons, sweeping link underlines and an engraved wordmark. Scoped to the landing page.
+   ========================================================================== */
+.landing-home { --ease-premium: cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* Text */
+.landing-home .editorial-heading, .landing-home .ed-title { letter-spacing: -0.045em; text-wrap: balance; }
+.landing-home .tone { color: var(--muted); }
+.landing-home .ed-lead, .landing-home .hero-sub { text-wrap: pretty; }
+.landing-home .technical-label { font-family: var(--font-ui); font-size: 10.5px; font-weight: 500; letter-spacing: 0.14em; line-height: 1.4; }
+
+/* Masked word rise (SplitHeading): each word slides up out of its own mask, one after another. */
+.split .w-mask { display: inline-block; overflow: hidden; vertical-align: top; padding-block: 0.1em 0.08em; margin-block: -0.1em -0.08em; }
+.split .w-in { display: inline-block; transition: transform 1000ms var(--ease-premium, ease); transition-delay: calc(var(--wi, 0) * 45ms + 80ms + var(--d, 0ms)); }
+
+/* Reveal on scroll: fade and rise, staggered with --d. */
+.landing-home [data-reveal] { transition: opacity 800ms var(--ease-premium) var(--d, 0ms), transform 900ms var(--ease-premium) var(--d, 0ms); }
+
+/* Hidden states apply only when scripts run and motion is welcome. If LandingMotion never runs,
+   the failsafe animation shows everything after 4 s. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .landing-home [data-reveal]:not(.is-in) { opacity: 0; transform: translateY(22px); animation: landing-failsafe 1ms 4s forwards; }
+  .landing-home .split:not(.is-in) .w-in { transform: translateY(108%); animation: landing-failsafe 1ms 4s forwards; }
+}
+@keyframes landing-failsafe { to { opacity: 1; transform: none; } }
+
+/* Word-by-word ink (ScrubText): LandingMotion sets --a from 0.22 to 1 as the paragraph scrolls up. */
+.landing-home [data-scrub] .sw { opacity: var(--a, 1); transition: opacity 250ms linear; }
+
+/* Magnetic buttons and arrow nudge */
+.landing-home .luminous-button { transform: translate(var(--mx, 0px), var(--my, 0px)); transition: transform 400ms var(--ease-premium), box-shadow 200ms, background 200ms; }
+.landing-home .luminous-button:active { transform: translate(var(--mx, 0px), var(--my, 0px)) scale(0.97); transition-duration: 150ms; }
+.landing-home .text-link .arr { display: inline-block; transition: transform 300ms var(--ease-premium); }
+.landing-home .text-link:hover .arr { transform: translateX(4px); }
+.landing-home .text-link:hover .arr-down { transform: translateY(3px); }
+
+/* Sweeping underline: grows from the left on hover, leaves to the right. */
+.landing-home .site-nav .links a, .landing-home .footer-grid ul a { position: relative; }
+.landing-home .site-nav .links a::after, .landing-home .footer-grid ul a::after {
+  content: ''; position: absolute; left: 16px; right: 16px; bottom: 4px; height: 1px; background: currentColor;
+  transform: scaleX(0); transform-origin: right; transition: transform 400ms var(--ease-premium);
+}
+.landing-home .footer-grid ul a::after { left: 0; right: 0; bottom: -2px; }
+.landing-home .site-nav .links a:hover::after, .landing-home .footer-grid ul a:hover::after { transform: scaleX(1); transform-origin: left; }
+
+/* Engraved wordmark: same colour as the page, cut with a rim of light and a shadow. */
+.footer-wordmark {
+  margin: clamp(28px, 5vw, 64px) 0 clamp(4px, 1vw, 12px); text-align: center; user-select: none;
+  font-size: clamp(96px, 22vw, 340px); font-weight: 300; letter-spacing: -0.06em; line-height: 1;
+  color: var(--background);
+  text-shadow: -1px -1px 0 rgba(180, 223, 255, 0.16), 2px 3px 4px rgba(0, 0, 0, 0.9), 0 0 1px rgba(180, 223, 255, 0.28);
+}

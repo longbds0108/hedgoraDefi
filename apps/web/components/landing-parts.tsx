@@ -252,7 +252,8 @@ export function HeroStrip() {
   );
 }
 
-export function SiteFooter() {
+/** `wordmark` adds the engraved Hedgora wordmark (landing page only). */
+export function SiteFooter({ wordmark = false }: { wordmark?: boolean }) {
   return (
     <footer className="site-footer">
       <div className="landing-container">
@@ -265,6 +266,7 @@ export function SiteFooter() {
           <div><h4>Application</h4><ul><li><Link href="/home">Home</Link></li><li><Link href="/protect">Protect</Link></li><li><Link href="/reserve">Reserve</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>
           <div><h4>Network</h4><ul><li><a href="https://docs.arc.io" target="_blank" rel="noreferrer">Arc docs ↗</a></li><li><a href={NETWORKS.mainnet.explorer} target="_blank" rel="noreferrer">Mainnet explorer ↗</a></li><li><a href={NETWORKS.testnet.explorer} target="_blank" rel="noreferrer">Testnet explorer ↗</a></li><li><a href={NETWORKS.testnet.funding.url} target="_blank" rel="noreferrer">Testnet faucet ↗</a></li></ul></div>
         </div>
+        {wordmark && <p className="footer-wordmark" aria-hidden>hedgora</p>}
         <div className="footer-base">
           <span>Hedgora · unaudited</span>
         </div>
