@@ -133,6 +133,9 @@ export function SiteNav() {
 /* ---------------- Hero annotations ---------------- */
 
 /** World-space anchors on the core (units match lib/core-scene). Labels are placed as fractions of the art box. */
+/** Phones: one code per row, top to bottom, alternating sides, so no two codes share a row or cross. */
+const PHONE_ROW: Record<string, number> = { POLICY_LAYER: -2, AUTO_REPAY: -1, RISK_ENGINE: 0, STABLE_RESERVE: 1, ONCHAIN_PROOF: 2 };
+
 const ANNOTATIONS: { code: string; at: [number, number]; label: [number, number]; side: 'l' | 'r' }[] = [
   { code: 'POLICY_LAYER', at: [-1.22, 1.36], label: [0.03, 0.07], side: 'l' },
   { code: 'RISK_ENGINE', at: [-0.12, 0.06], label: [0.02, 0.53], side: 'l' },
@@ -144,7 +147,7 @@ const ANNOTATIONS: { code: string; at: [number, number]; label: [number, number]
 export function HeroArt() {
   const art = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const [geo, setGeo] = useState<{ w: number; h: number; cx: number; cy: number; u: number; compact: boolean } | null>(null);
+  const [geo, setGeo] = useState<{ w: number; h: number; cx: number; cy: number; u: number; compact: boolean; phone: boolean } | null>(null);
 
   useLayoutEffect(() => {
     const a = art.current, s = stage.current;
@@ -155,12 +158,25 @@ export function HeroArt() {
       // Camera: fov 32°, so half the shorter stage side spans tan(16°) × 8.6 ≈ 2.466 world units.
       const u = Math.min(rs.width, rs.height) / 2 / 2.466;
       const compact = window.matchMedia('(max-width: 900px)').matches;
-      setGeo({ w: ra.width, h: ra.height, cx: rs.left - ra.left + rs.width / 2, cy: rs.top - ra.top + rs.height / 2, u, compact });
+      const phone = window.matchMedia('(max-width: 600px)').matches;
+      setGeo({ w: ra.width, h: ra.height, cx: rs.left - ra.left + rs.width / 2, cy: rs.top - ra.top + rs.height / 2, u, compact, phone });
     };
     measure();
     const ro = new ResizeObserver(measure); ro.observe(a);
     return () => ro.disconnect();
   }, []);
+
+  /** Where an annotation's inspection box sits. Phones use evenly spaced rows instead of points on the core. */
+  const point = (a: (typeof ANNOTATIONS)[number]): [number, number] => {
+    if (!geo) return [0, 0];
+    if (geo.phone) {
+      const gap = Math.min(64, (geo.h - 48) / 4);
+      const spread = Math.min(geo.w / 2 - 36, 1.7 * geo.u);
+      const x = a.code === 'RISK_ENGINE' ? geo.cx - 0.12 * geo.u : geo.cx + (a.side === 'l' ? -spread : spread);
+      return [x, geo.cy + PHONE_ROW[a.code] * gap];
+    }
+    return [geo.cx + a.at[0] * geo.u, geo.cy - a.at[1] * geo.u];
+  };
 
   return (
     <div className="hero-art" ref={art}>
@@ -169,7 +185,7 @@ export function HeroArt() {
         <div className="annotations">
           <svg viewBox={`0 0 ${geo.w} ${geo.h}`} preserveAspectRatio="none">
             {ANNOTATIONS.map((a, i) => {
-              const px = geo.cx + a.at[0] * geo.u, py = geo.cy - a.at[1] * geo.u;
+              const [px, py] = point(a);
               const lx = a.label[0] * geo.w + (a.side === 'l' ? 190 : -8), ly = a.label[1] * geo.h + 8;
               const ex = a.side === 'l' ? Math.max(lx + 24, px - 60) : Math.min(lx - 24, px + 60);
               // Phones and tablets: a short horizontal leader from the box to its code, the same draw-in as desktop.
@@ -191,7 +207,7 @@ export function HeroArt() {
             const delay = `${0.9 + i * 0.18}s`;
             if (geo.compact) {
               // Phones and tablets: each code sits beside its inspection box, so the artwork keeps its annotations.
-              const px = geo.cx + a.at[0] * geo.u, py = geo.cy - a.at[1] * geo.u;
+              const [px, py] = point(a);
               // Left-side codes start right of their leader; right-side codes end left of it.
               const pos = a.side === 'l' ? { left: px + 34, top: py - 8 } : { right: geo.w - px + 34, top: py - 8 };
               return (
