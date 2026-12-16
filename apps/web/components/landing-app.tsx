@@ -135,7 +135,7 @@ export function AppTour() {
     <>
       <div className="tour-grid">
         {TILES.map((t) => (
-          <Link key={t.href} href={t.href} className="tour-tile">
+          <Link prefetch={false} key={t.href} href={t.href} className="tour-tile">
             <div className="tour-head">
               <h3>{t.title}</h3>
               <span className={`tour-tag is-${t.tone}`}>{t.tag}</span>
@@ -148,7 +148,7 @@ export function AppTour() {
       </div>
       <div className="tour-foot">
         <p>Screens fill with real on-chain data once a wallet is connected on Arc Testnet. Without one they say what to connect, with no sample numbers.</p>
-        <Link href="/simulator" className="text-link">Open the simulator →</Link>
+        <Link prefetch={false} href="/simulator" className="text-link">Open the simulator →</Link>
       </div>
     </>
   );

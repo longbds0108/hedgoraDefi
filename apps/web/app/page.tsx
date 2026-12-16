@@ -37,8 +37,8 @@ export default function Landing() {
                   <SplitHeading as="h1" id="hero-title" className="editorial-heading" parts={['Intelligent Protection.', { br: true }, { tone: 'Resilient Capital.' }]} />
                   <p className="hero-sub d-320" data-reveal="">Loan protection on Arc. A USDC or EURC reserve repays part of a loan when its health factor reaches a trigger you set, within limits the contract enforces.</p>
                   <div className="hero-actions d-440" data-reveal="">
-                    <Link href="/home" className="luminous-button" data-magnetic="">Launch app</Link>
-                    <Link href="/simulator" className="text-link">Try the simulator</Link>
+                    <Link prefetch={false} href="/home" className="luminous-button" data-magnetic="">Launch app</Link>
+                    <Link prefetch={false} href="/simulator" className="text-link">Try the simulator</Link>
                     <a href="#system" className="text-link">How it works <span className="arr arr-down" aria-hidden>↓</span></a>
                   </div>
                   <p className="hero-status d-440" data-reveal="">Live on Arc Testnet · Unaudited</p>
@@ -150,8 +150,8 @@ export default function Landing() {
             <span className="technical-label" data-reveal="">Access the system</span>
             <SplitHeading className="editorial-heading" parts={['Hold the line.']} />
             <div className="hero-actions mt-0 justify-center d-240" data-reveal="">
-              <Link href="/home" className="luminous-button" data-magnetic="">Launch app</Link>
-              <Link href="/simulator" className="text-link">Open the simulator <span className="arr" aria-hidden>→</span></Link>
+              <Link prefetch={false} href="/home" className="luminous-button" data-magnetic="">Launch app</Link>
+              <Link prefetch={false} href="/simulator" className="text-link">Open the simulator <span className="arr" aria-hidden>→</span></Link>
             </div>
           </div>
         </section>

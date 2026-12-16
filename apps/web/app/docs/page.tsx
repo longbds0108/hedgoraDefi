@@ -119,7 +119,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
                 );
               })}
             </div>
-            <p>Token metadata was read on-chain (symbol and decimals) and every infrastructure address checked for bytecode on both networks on 2026-12-04. The app's <Link className="link" href="/topup">Top up</Link> page uses Circle CCTP V2 to bring testnet USDC to Arc. Gateway, StableFX and Permit2 are not integrated.</p>
+            <p>Token metadata was read on-chain (symbol and decimals) and every infrastructure address checked for bytecode on both networks on 2026-12-04. The app's <Link prefetch={false} className="link" href="/topup">Top up</Link> page uses Circle CCTP V2 to bring testnet USDC to Arc. Gateway, StableFX and Permit2 are not integrated.</p>
           </section>
 
           <section id="addresses">
@@ -150,7 +150,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
               <div><dt>{INTEGRATIONS.morpho.name} adapter</dt><dd className="t-warning">{INTEGRATIONS.morpho.short}: {INTEGRATIONS.morpho.detail}</dd></div>
               <div><dt>{INTEGRATIONS.aaveV4.name} adapter</dt><dd className="t-warning">{INTEGRATIONS.aaveV4.short}: {INTEGRATIONS.aaveV4.detail}</dd></div>
             </dl>
-            <p>The app shows only real on-chain reads. Until contracts are deployed, screens say so instead of showing sample data. <Link className="link" href="/home">Open the app →</Link></p>
+            <p>The app shows only real on-chain reads. Until contracts are deployed, screens say so instead of showing sample data. <Link prefetch={false} className="link" href="/home">Open the app →</Link></p>
           </section>
           <section id="sources">
             <span className="technical-label">Sources</span>
