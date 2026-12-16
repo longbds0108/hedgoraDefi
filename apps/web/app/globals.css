@@ -1344,7 +1344,7 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .mk-token .token-icon { border-width: 0; }
 .mk-token-id { display: grid; gap: 2px; }
 .mk-addr { font-size: var(--text-xs); font-weight: 400; color: var(--muted); }
-.token-fallback { font-size: calc(var(--size, 24px) * 0.45); background: color-mix(in srgb, var(--muted) 35%, var(--elevated)); color: var(--foreground); font-weight: 600; }
+.token-fallback { font-size: var(--text-xs); background: color-mix(in srgb, var(--muted) 35%, var(--elevated)); color: var(--foreground); font-weight: 600; }
 .mk-market-id { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .mk-market { display: inline-flex; align-items: center; gap: var(--space-2); }
 .mk-market .pair-icons { display: inline-flex; }
