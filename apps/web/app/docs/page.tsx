@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { ArchitectureDiagram } from '@/components/architecture';
 import { SiteFooter, SiteNav } from '@/components/landing-parts';
 import { CCTP_DOMAIN_ARC, NETWORKS, NETWORK_IDS } from '@/lib/chain';
+import { AddressCards } from '@/components/landing-proof';
+import { CORE_CONTRACTS, MAINNET_CONTRACTS } from '@/components/landing-proof-data';
 
 export const metadata: Metadata = { title: 'Documentation — Hedgora', description: 'How Hedgora policies, reserves and executions work, and what is and is not built yet.' };
 
@@ -16,7 +18,7 @@ const FAQ: [string, string][] = [
 
 const TOC = [
   ['overview', 'Overview'], ['risk-model', 'Risk model'], ['policy', 'Policy parameters'], ['reserve', 'Reserve ledger'],
-  ['execution', 'Execution flow'], ['security', 'Security model'], ['network', 'Networks'], ['status', 'Build status'], ['sources', 'Sources'], ['architecture', 'Architecture'], ['faq', 'FAQ'],
+  ['execution', 'Execution flow'], ['security', 'Security model'], ['network', 'Networks'], ['addresses', 'Addresses'], ['status', 'Build status'], ['sources', 'Sources'], ['architecture', 'Architecture'], ['faq', 'FAQ'],
 ] as const;
 
 export default function Docs() {
@@ -30,7 +32,6 @@ export default function Docs() {
         </nav>
         <article className="doc-body">
           <header className="stack">
-            <span className="technical-label">System notes · v0 · testnet design</span>
             <h1 className="editorial-heading">How Hedgora protects a loan.</h1>
             <p className="ed-lead mt-0">A reference for the policy model, the maths and the trust boundaries. Where something is not built, this page says so.</p>
           </header>
@@ -91,13 +92,15 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
               <div><dt>Executor (anyone)</dt><dd>trigger only: cannot choose amount, recipient or limits; earns the policy&apos;s optional tip (≤ 0.5 %, capped). A policy can opt into keeper-only.</dd></div>
               <div><dt>Admin</dt><dd>no path to user reserves</dd></div>
               <div><dt>Assistant</dt><dd>read and draft — no keys, cannot sign</dd></div>
+              <div><dt>Pause</dt><dd>blocks new exposure only. Protection, revokes and withdrawals keep working. A pause lasts at most 7 days, and the next one needs a 7-day wait.</dd></div>
+              <div><dt>Admin changes</dt><dd>adapter changes and the oracle window take effect only after a 24-hour timelock (ADMIN_DELAY). The owner is one key on each network today; a multisig is planned for any new deployment.</dd></div>
             </dl>
           </section>
 
           <section id="network">
             <span className="technical-label">Network</span>
             <h2>Arc Mainnet and Testnet.</h2>
-            <p>Hedgora can read either network; pick one from the network menu. Both share the same rules: USDC is the gas token (native 18 decimals and the 6-decimal ERC-20 interface are one balance), ~0.5 s blocks, deterministic sub-second finality with no reorgs (Malachite BFT), a 20 Gwei minimum base fee, CCTP domain {CCTP_DOMAIN_ARC}, and no native oracle (third-party providers: Chainlink, Chronicle, Pyth, RedStone, Stork). Hedgora contracts are deployed on Arc Testnet only, not on Arc Mainnet.</p>
+            <p>Hedgora can read either network; pick one from the network menu. Both share the same rules: USDC is the gas token (native 18 decimals and the 6-decimal ERC-20 interface are one balance), ~0.5 s blocks, deterministic sub-second finality with no reorgs (Malachite BFT), a 20 Gwei minimum base fee, CCTP domain {CCTP_DOMAIN_ARC}, and no native oracle (third-party providers: Chainlink, Chronicle, Pyth, RedStone, Stork). The v4 contracts are deployed on Arc Testnet. Arc Mainnet has v1 contracts, deployed for integration testing and unaudited, with a single-key owner; the app reads them and never sends to them.</p>
             <div className="doc-net-grid">
               {NETWORK_IDS.map((id) => {
                 const n = NETWORKS[id];
@@ -119,13 +122,24 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
             <p>Token metadata was read on-chain (symbol and decimals) and every infrastructure address checked for bytecode on both networks on 2026-12-04. The app's <Link className="link" href="/topup">Top up</Link> page uses Circle CCTP V2 to bring testnet USDC to Arc. Gateway, StableFX and Permit2 are not integrated.</p>
           </section>
 
+          <section id="addresses">
+            <span className="technical-label">Addresses</span>
+            <h2>Every contract, both networks.</h2>
+            <p>Copy an address or open it in the explorer. Testnet is the v4 deployment at block 76,541,139. Mainnet is the v1 deployment for integration testing.</p>
+            <h3>Arc Testnet · v4</h3>
+            <AddressCards rows={CORE_CONTRACTS} network="testnet" />
+            <h3>Arc Mainnet · v1, read-only in the app</h3>
+            <AddressCards rows={MAINNET_CONTRACTS} network="mainnet" />
+            <p className="tiny muted mt-3">Manifests: <code>contracts/deployments/arc-testnet.json</code> and <code>arc-mainnet.json</code>.</p>
+          </section>
+
           <section id="status">
             <span className="technical-label">Build status</span>
             <h2>What exists today.</h2>
             <dl className="kv">
               <div><dt>Web app</dt><dd className="t-success">built · reads Arc Mainnet or Testnet</dd></div>
               <div><dt>Risk engine (client)</dt><dd className="t-success">built</dd></div>
-              <div><dt>Contracts</dt><dd className="t-warning">Arc Testnet = live, unaudited · Arc Mainnet = contracts deployed for integration testing, paused, unaudited, single-key owner, do not use with real funds</dd></div>
+              <div><dt>Contracts</dt><dd className="t-warning">Arc Testnet = v4, live, unaudited · Arc Mainnet = v1, deployed for integration testing, unaudited, single-key owner, read-only in the app</dd></div>
               <div><dt>Keeper</dt><dd className="t-warning">testnet keeper on Railway, operator-run, follows new Arc blocks over WebSocket with at most one round every 2 s · no alert webhook configured yet · execution is permissionless, so the keeper is not a single point of failure</dd></div>
               <div><dt>Audit</dt><dd className="t-warning">none</dd></div>
               <div><dt>EURC reserve & EURC debt</dt><dd>same-asset repay · on Arc Testnet</dd></div>
@@ -145,7 +159,10 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
             <dl className="kv">
               <div><dt>USDC · EURC · cirBTC</dt><dd>docs.arc.io contract addresses · symbol and decimals read on chain</dd></div>
               <div><dt>CCTP V2 (TokenMessengerV2, MessageTransmitterV2, Arc domain 26)</dt><dd>docs.arc.io and developers.circle.com · attestations from Circle&apos;s Iris sandbox</dd></div>
-              <div><dt>Stork on Arc</dt><dd>docs.stork.network · contract read on chain: its BTCUSD value was 171 days old on 2026-12-10, so it cannot price a loan</dd></div>
+              <div><dt>Stork</dt><dd>docs.stork.network · superseded by Pyth Pro on 2026-12-10 and not used by Hedgora. Its BTCUSD value, read on chain on 2026-12-10, was 171 days old, so it could not price a loan.</dd></div>
+              <div><dt>PythProFeedRelay</dt><dd>a Hedgora contract on Arc Testnet. It writes only Pyth Pro–signed BTC/USD and EUR/USD values to the mock feed of its market.</dd></div>
+              <div><dt>mcirBTC</dt><dd>Hedgora’s test token on Arc Testnet. Anyone can mint it. It is the fallback collateral when a wallet holds no Circle cirBTC.</dd></div>
+              <div><dt>Gateway · StableFX</dt><dd>addresses listed in the app; not integrated. No flow calls them.</dd></div>
               <div><dt>Chainlink and Pyth on Arc</dt><dd>Chainlink BTC/USD and EUR/USD and Pyth Core are listed for Arc Mainnet only; Arc Testnet has Pyth Pro, which stores no price</dd></div>
               <div><dt>Morpho Blue</dt><dd>deployed on Arc Mainnet only · no code at that address on Arc Testnet</dd></div>
               <div><dt>Aave V4</dt><dd>deployed on Arc Mainnet (Main Spoke, Forex Spoke) and Ethereum · no code on Arc Testnet</dd></div>

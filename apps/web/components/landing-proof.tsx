@@ -5,6 +5,8 @@ import { NETWORKS, explorerAddress, explorerTx } from '@/lib/chain';
 import { IExternal } from './icons';
 import { CORE_CONTRACTS, PROOF_TX, REPO } from './landing-proof-data';
 
+type Row = { name: string; address: string; role: string };
+
 const repoFile = (path: string) => `${REPO}/blob/main/${path}`;
 const short = (hash: string) => `${hash.slice(0, 10)}…`;
 
@@ -51,7 +53,7 @@ export function ProofV4() {
   );
 }
 
-function CopyAddress({ address }: { address: string }) {
+export function CopyAddress({ address }: { address: string }) {
   const [done, setDone] = useState(false);
   return (
     <button type="button" className="btn btn-secondary btn-sm" aria-label={`Copy ${address}`}
@@ -61,27 +63,35 @@ function CopyAddress({ address }: { address: string }) {
   );
 }
 
+/** Contract cards: name, role, shortened address, copy and explorer link. Used on the landing page and in the docs. */
+export function AddressCards({ rows, network = 'testnet' }: { rows: readonly Row[]; network?: 'testnet' | 'mainnet' }) {
+  const net = NETWORKS[network];
+  return (
+    <ul className="contract-list">
+      {rows.map((c) => (
+        <li key={c.address} className="contract">
+          <div className="contract-head">
+            <span className="contract-name">{c.name}</span>
+            <span className="badge badge-success">Source-verified</span>
+          </div>
+          <p className="contract-role">{c.role}</p>
+          <code className="contract-address" title={c.address}>{c.address.slice(0, 10)}…{c.address.slice(-6)}</code>
+          <div className="contract-actions">
+            <CopyAddress address={c.address} />
+            <a className="btn btn-ghost btn-sm" href={explorerAddress(net, c.address)} target="_blank" rel="noreferrer">Explorer <IExternal size={12} /></a>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function ContractsBlock() {
   return (
     <div className="contracts">
-      <ul className="contract-list">
-        {CORE_CONTRACTS.map((c) => (
-          <li key={c.address} className="contract">
-            <div className="contract-head">
-              <span className="contract-name">{c.name}</span>
-              <span className="badge badge-success">Source-verified</span>
-            </div>
-            <p className="contract-role">{c.role}</p>
-            <code className="contract-address" title={c.address}>{c.address.slice(0, 10)}…{c.address.slice(-6)}</code>
-            <div className="contract-actions">
-              <CopyAddress address={c.address} />
-              <a className="btn btn-ghost btn-sm" href={explorerAddress(NETWORKS.testnet, c.address)} target="_blank" rel="noreferrer">Explorer <IExternal size={12} /></a>
-            </div>
-          </li>
-        ))}
-      </ul>
+      <AddressCards rows={CORE_CONTRACTS} />
       <p className="tiny muted mt-3">
-        Arc Testnet, deploy block 76,541,139. <a className="link" href="/docs">All addresses in the docs</a> · <a className="link" href={repoFile('contracts/deployments/arc-testnet.json')} target="_blank" rel="noreferrer">deployment manifest</a>
+        Arc Testnet, deploy block 76,541,139. <a className="link" href="/docs#addresses">All addresses in the docs</a> · <a className="link" href={repoFile('contracts/deployments/arc-testnet.json')} target="_blank" rel="noreferrer">deployment manifest</a>
       </p>
     </div>
   );

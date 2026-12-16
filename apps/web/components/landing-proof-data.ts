@@ -17,3 +17,11 @@ export const CORE_CONTRACTS = [
   { name: 'ReserveVault', address: '0xfBf76f90a15229e6c1De55286067c7E5BA85C1db', role: 'USDC and EURC reserve: free and allocated' },
   { name: 'RepayExecutor', address: '0x8c82333fa9ACbC88131a1fa09E89ac7A50e2508d', role: 'Performs one repayment and checks it on the market' },
 ] as const;
+
+/* Arc Mainnet v1 contracts (integration testing, read-only in the app): contracts/deployments/arc-mainnet.json, "contracts". */
+export const MAINNET_CONTRACTS = [
+  { name: 'ProtectionManager', address: '0x2E44FC2C0ef6817c24Df7bB62d6CfbcD3f80c40f', role: 'Policies and execution checks (v1)' },
+  { name: 'ReserveVault', address: '0x91cc26085cb1a0a9a0B0dc8694426dB582Da7bBa', role: 'USDC reserve: free and allocated (v1)' },
+  { name: 'RepayExecutor', address: '0x0b9d49b04AF6aEeb375053A214883467c78E32d4', role: 'Performs one repayment (v1)' },
+  { name: 'MorphoBlueAdapter', address: '0x981EB9ea7662d07dDC190b5709CF23BDA76F2498', role: 'Reads the Morpho Blue market (v1)' },
+] as const;
