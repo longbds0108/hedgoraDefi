@@ -50,6 +50,7 @@
   --r-pill: 999px;
   --sidebar-width: 248px;
   --sidebar-collapsed: 72px;
+  --tabbar-h: 57px; /* phone tab bar: 56px row + 1px top border */
 
   --font-ui: var(--font-geist), 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --font-display: var(--font-geist), 'Helvetica Neue', Helvetica, Arial, sans-serif;
@@ -473,9 +474,10 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .mobile-only { display: none; }
 /* Phones: four places in a bar at the bottom (Home, Protect, Activity, More). */
 .bottom-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--background); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
-.bottom-nav a, .bottom-nav button { min-height: 56px; display: grid; place-items: center; font-size: var(--text-sm); color: var(--secondary); background: transparent; border: 0; border-top: 2px solid transparent; }
+.bottom-nav a, .bottom-nav button { min-height: calc(var(--tabbar-h) - 1px); display: grid; place-items: center; font-size: var(--text-sm); color: var(--secondary); background: transparent; border: 0; border-top: 2px solid transparent; }
 .bottom-nav [aria-current='page'] { color: var(--accent); border-top-color: var(--accent); }
-.app-main { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
+/* Below 1024px the tab bar is fixed over the page: keep its height, the home indicator and a gap free under the content. */
+.app-main { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--space-4)); }
 @media (min-width: 1024px) {
   .bottom-nav { display: none; }
   .app-main { padding-bottom: 0; }
