@@ -1646,6 +1646,7 @@ input[type='range']:focus-visible { outline-offset: 2px; }
   .wallet-btn { min-height: 38px; }
 }
 .btn.btn-lg { min-height: 48px; }
+.health-badge { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; }
 .btn-wrap { display: inline-grid; gap: var(--space-1); justify-items: start; max-width: 100%; }
 .btn-wrap.is-block { display: grid; justify-items: stretch; }
 .btn-reason { font-size: var(--text-xs); line-height: var(--lh-body); color: var(--muted); }

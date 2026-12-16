@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSS
 import { createPortal } from 'react-dom';
 import { IAlert, ICheck, IClose, IInfo, IRefresh } from './icons';
 import { InfoTip } from './info-tip';
+import { HEALTH_TIER_TEXT } from './health-tier-copy';
 import { fmtHf, riskTier, toNum, type RiskTier } from '@/lib/risk';
 import type { PolicyStatus } from '@/lib/types';
 import type { IntegrationStatus } from '@/lib/chain';
@@ -57,11 +58,15 @@ const TIER: Record<RiskTier, { cls: string; glyph: string; label: string }> = {
 export const healthLabel = (hf: bigint | null, trigger?: bigint) => TIER[riskTier(hf, trigger)].label;
 /** Health factor with its tier in words and a glyph: never colour alone. */
 export function HealthBadge({ hf, trigger, showHf = true }: { hf: bigint | null; trigger?: bigint; showHf?: boolean }) {
-  const t = TIER[riskTier(hf, trigger)];
+  const tier = riskTier(hf, trigger);
+  const t = TIER[tier];
   return (
-    <span className={`badge badge-health ${t.cls}`}>
-      <span className="glyph" aria-hidden>{t.glyph}</span>
-      {t.label}{showHf && hf !== null ? <span className="mono"> · HF {fmtHf(hf)}</span> : null}
+    <span className="health-badge">
+      <span className={`badge badge-health ${t.cls}`}>
+        <span className="glyph" aria-hidden>{t.glyph}</span>
+        {t.label}{showHf && hf !== null ? <span className="mono"> · HF {fmtHf(hf)}</span> : null}
+      </span>
+      <InfoTip term={t.label}>{HEALTH_TIER_TEXT[tier](trigger !== undefined ? fmtHf(trigger) : undefined)}</InfoTip>
     </span>
   );
 }
