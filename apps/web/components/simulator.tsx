@@ -4,12 +4,15 @@ import { formatUnits } from 'viem';
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { compute, fmtAmt, fmtHf, fmtMoney, fmtPct, toNum, toWad, w, type LimitReason, type RiskInputs } from '@/lib/risk';
 import { RiskCurve } from './charts';
+import { EXAMPLE, exampleDebt } from './landing-example';
 import type { Position, Policy } from '@/lib/types';
 
 type Form = Record<'quantity' | 'basePrice' | 'debt' | 'lt' | 'trigger' | 'target' | 'allocation' | 'maxPerExecution' | 'remainingDaily' | 'cooldownLeft', string>;
 
+// The same example as the landing (components/landing-example.ts), so the two never show different positions.
+// Debt is sized so the health factor starts at EXAMPLE.startHf (1.60) at the fallback price.
 const DEFAULTS: Form = {
-  quantity: '0.1', basePrice: '80000', debt: '4000', lt: '80', trigger: '1.30', target: '1.60',
+  quantity: '0.1', basePrice: String(EXAMPLE.price), debt: String(Math.round(toNum(exampleDebt(EXAMPLE.price)))), lt: '80', trigger: '1.30', target: '1.60',
   allocation: '1500', maxPerExecution: '1000', remainingDaily: '1500', cooldownLeft: '0',
 };
 const PRESETS = [0, -5, -10, -20, -25, -30];
@@ -39,7 +42,7 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
   onchain?: Record<string, ReactNode>;
 }) {
   const [form, setForm] = useState<Form>(DEFAULTS);
-  const [drop, setDrop] = useState(-25);
+  const [drop, setDrop] = useState(-EXAMPLE.defaultDrop);
   const [customDrop, setCustomDrop] = useState('');
   const [sourceId, setSourceId] = useState('hypothetical');
   const sym = positions.find((p) => p.id === sourceId)?.debt.symbol ?? 'USDC';
