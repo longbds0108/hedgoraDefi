@@ -56,7 +56,7 @@ export interface ArcNetwork {
 }
 /** Status wording used everywhere in the app and docs. Keep these identical to README, JUDGE.md and IMPLEMENTATION_STATUS.md. */
 export const STATUS_TESTNET = 'Arc Testnet = live, unaudited';
-export const STATUS_MAINNET = 'Arc Mainnet = contracts deployed for integration testing, paused, unaudited, single-key owner, do not use with real funds';
+export const STATUS_MAINNET = 'Arc Mainnet contracts are deployed for integration testing only; the app is read-only there.';
 /** Shown wherever a write action is blocked on a read-only network. */
 export const READ_ONLY_REASON = 'Mainnet is read-only in Hedgora: the contracts are for integration testing, are unaudited, and must not be used with real funds.';
 
