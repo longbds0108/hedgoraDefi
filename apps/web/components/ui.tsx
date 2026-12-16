@@ -137,16 +137,6 @@ export function IntegrationBadge({ status }: { status: IntegrationStatus }) {
   return <span className={`badge ${ISTAT[status].cls}`}>{ISTAT[status].label}</span>;
 }
 
-export function Metric({ label, value, foot, icon, tag }: { label: string; value: ReactNode; foot?: ReactNode; icon?: ReactNode; tag?: ReactNode }) {
-  return (
-    <div className="metric-card">
-      <div className="between"><span className="metric-label">{icon}{label}</span>{tag}</div>
-      <div className="metric-value">{value}</div>
-      {foot && <div className="metric-foot">{foot}</div>}
-    </div>
-  );
-}
-
 export function EmptyState({ icon, title, body, action }: { icon: ReactNode; title: string; body: ReactNode; action?: ReactNode }) {
   return (
     <div className="empty-state">
@@ -164,28 +154,6 @@ export function Notice({ tone = 'info', title, children, role }: { tone?: 'info'
     <div className={`notice notice-${tone}`} role={role}>
       <Icon size={16} className="notice-icon" />
       <div className="stack-sm gap-1">{title && <strong>{title}</strong>}{children && <div>{children}</div>}</div>
-    </div>
-  );
-}
-
-export type NoticeItem = { key: string; tone: 'info' | 'warning' | 'danger' | 'neutral'; title?: ReactNode; body?: ReactNode; role?: 'status' | 'alert' };
-/**
- * Page rule for notices: one stands out (the first danger, else the first warning, else the first one); the rest fold
- * into "n more things to check".
- */
-export function NoticeStack({ items }: { items: NoticeItem[] }) {
-  if (!items.length) return null;
-  const lead = items.find((x) => x.tone === 'danger') ?? items.find((x) => x.tone === 'warning') ?? items[0];
-  const rest = items.filter((x) => x !== lead);
-  return (
-    <div className="notice-stack">
-      <Notice tone={lead.tone} title={lead.title} role={lead.role}>{lead.body}</Notice>
-      {rest.length > 0 && (
-        <details className="notice-more">
-          <summary>{rest.length} more {rest.length === 1 ? 'thing' : 'things'} to check</summary>
-          <div className="stack-sm">{rest.map((x) => <Notice key={x.key} tone={x.tone} title={x.title} role={x.role}>{x.body}</Notice>)}</div>
-        </details>
-      )}
     </div>
   );
 }
@@ -237,30 +205,6 @@ export function Button({ variant = 'primary', size = 'md', block, loading, loadi
   );
   if (!showReason) return button;
   return <span className={`btn-wrap${block ? ' is-block' : ''}`}>{button}<span id={id} className="btn-reason">{disabledReason}</span></span>;
-}
-
-export function Card({ title, sub, actions, children, className }: { title?: ReactNode; sub?: ReactNode; actions?: ReactNode; children?: ReactNode; className?: string }) {
-  return (
-    <section className={`card${className ? ' ' + className : ''}`}>
-      {(title || actions) && (
-        <div className="card-header">
-          <div>{title && <h2 className="card-title">{title}</h2>}{sub && <div className="card-sub">{sub}</div>}</div>
-          {actions}
-        </div>
-      )}
-      {children}
-    </section>
-  );
-}
-
-/** A labelled number; `tip` explains the label, `delta` shows a change next to the value. */
-export function Stat({ label, value, delta, tip }: { label: ReactNode; value: ReactNode; delta?: ReactNode; tip?: { term: string; text: ReactNode } }) {
-  return (
-    <div className="stat">
-      <span className="stat-label">{label}{tip && <InfoTip term={tip.term}>{tip.text}</InfoTip>}</span>
-      <span className="stat-value">{value}{delta !== undefined && <span className="stat-delta">{delta}</span>}</span>
-    </div>
-  );
 }
 
 export type StepState = 'done' | 'current' | 'upcoming';
@@ -391,27 +335,6 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, children, confi
       <button className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => { onConfirm(); onClose(); }}>{confirmLabel}</button>
     </>}>{children}</Modal>
   );
-}
-
-/** Tweens between values instead of resetting to zero (Blueprint §9-D). */
-export function AnimatedNumber({ value, format }: { value: number; format: (n: number) => string }) {
-  const [shown, setShown] = useState(value);
-  const from = useRef(value);
-  useEffect(() => {
-    const start = performance.now(), a = from.current, b = value;
-    if (a === b || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setShown(b); from.current = b; return; }
-    let raf = 0;
-    const tick = (t: number) => {
-      const k = Math.min(1, (t - start) / 240);
-      const e = 1 - Math.pow(1 - k, 3);
-      const v = a + (b - a) * e;
-      setShown(v); from.current = v;
-      if (k < 1) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [value]);
-  return <>{format(shown)}</>;
 }
 
 export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {

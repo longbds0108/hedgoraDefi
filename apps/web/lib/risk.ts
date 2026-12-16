@@ -156,7 +156,6 @@ function fmtFixed(x: bigint, dp: number) {
   return n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
 }
 export const fmtUsd = (x: bigint, dp = 0) => `$${fmtFixed(x, dp)}`;
-export const fmtUsdc = (x: bigint, dp = 0) => `${fmtFixed(x, dp)} USDC`;
 export const fmtAmt = (x: bigint, dp = 0) => fmtFixed(x, dp);
 /** Money in a position's quote currency: USDC-quoted → $, EURC-quoted → €. */
 export const fmtMoney = (x: bigint, quote: string, dp = 0) => `${quote === 'EURC' ? '€' : '$'}${fmtFixed(x, dp)}`;

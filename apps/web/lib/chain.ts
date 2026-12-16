@@ -12,7 +12,6 @@ export type NetworkId = 'testnet' | 'mainnet';
 export const NETWORK_IDS: NetworkId[] = ['testnet', 'mainnet'];
 export type Stable = 'USDC' | 'EURC';
 export const STABLES: Stable[] = ['USDC', 'EURC'];
-export const isStable = (s: string): s is Stable => s === 'USDC' || s === 'EURC';
 export const STABLE_SIGN: Record<Stable, string> = { USDC: '$', EURC: '€' };
 
 type Token = { address: Address; decimals: number };

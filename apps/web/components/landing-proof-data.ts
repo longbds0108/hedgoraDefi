@@ -3,7 +3,6 @@
  * the hashes are the full ones from that table. tests/landing-proof.test.ts checks every hash against JUDGE.md.
  */
 export const REPO = 'https://github.com/longbds0108/hedgoraDefi';
-const repoFile = (path: string) => `${REPO}/blob/main/${path}`;
 
 export const PROOF_TX = {
   protected1: '0x046f73512d80013bf40ccf0168b77b18954807788ce57714a35d527cf88df51f',

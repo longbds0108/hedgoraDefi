@@ -4,7 +4,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { erc20Abi, type Address } from 'viem';
-import { AmountField, NumField, TxPanel, ago, fmtDate, fmtTok, hfAfter, parseAmount, plain, priceAtHf } from '@/components/hedgora-ui';
+import { AmountField, NumField, TxPanel, fmtDate, fmtTok, hfAfter, parseAmount, plain, priceAtHf } from '@/components/hedgora-ui';
 import { ConfirmDialog, Drawer, HfValue, Kv, Modal, Notice, Pair, PolicyBadge } from '@/components/ui';
 import { InfoTip } from '@/components/info-tip';
 import { IPause, IPlay, IPlus, ITrash } from '@/components/icons';

@@ -24,7 +24,7 @@ import { usePortfolio } from '@/lib/portfolio';
 import { fmtHf } from '@/lib/risk';
 import { MAX_TIP_BPS_CONTRACT, MIN_TIP_6DP } from '@/lib/tip';
 import {
-  ADVANCED_FIELDS, DEFAULT_PRESET, MIN_MAX_PER_EXECUTION_DISPLAY, editedFields, presetSwitchAction, PRESETS, PRESET_NOTE, WAD, assetName, coversFallTo, defaultTerms, distanceToLiquidationPct, fmtMoney,
+  DEFAULT_PRESET, MIN_MAX_PER_EXECUTION_DISPLAY, editedFields, presetSwitchAction, PRESETS, PRESET_NOTE, WAD, assetName, coversFallTo, defaultTerms, distanceToLiquidationPct, fmtMoney,
   liquidationPrice, maxFunds, maxPerExecutionError, minRepayBudget, openTerms, priceAt, suggestedFunds, type PresetKey, type Terms,
 } from '@/lib/presets';
 
