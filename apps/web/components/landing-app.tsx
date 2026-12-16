@@ -211,6 +211,9 @@ function StageArt({ state }: { state: Stage }) {
   );
 }
 
+/** Items shown on a closed card; the rest appear when the card is opened. */
+const STAGE_PREVIEW = 3;
+
 function StageCard({ state, title, items }: { state: Stage; title: string; items: string[] }) {
   const [open, setOpen] = useState(false);
   const id = `stage-${state}`;
@@ -226,7 +229,7 @@ function StageCard({ state, title, items }: { state: Stage; title: string; items
             : <><path d="M3 17l6-6M3 17h4M3 17v-4" /><path d="M17 3l-6 6M17 3h-4M17 3v4" /></>}</svg>
           <span className="sr-only">{open ? 'Hide' : 'Show'} the list</span>
         </button>
-        <ul id={id} className="stage-list">{items.map((i) => <li key={i}>{i}</li>)}</ul>
+        <ul id={id} className="stage-list">{items.map((i, n) => <li key={i} className={n >= STAGE_PREVIEW ? 'is-extra' : undefined}>{i}</li>)}</ul>
       </div>
     </article>
   );

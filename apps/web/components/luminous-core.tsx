@@ -26,10 +26,12 @@ export const LuminousCore = forwardRef<HTMLDivElement, { variant?: 'hero' | 'acc
     let cancelled = false;
 
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Reduced motion: no WebGL at all. The static vector composition (CoreFallback) stays on screen.
+    if (reduce) { setMode('fallback'); return; }
     const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
     const saveData = !!nav.connection?.saveData;
-    // Still frames are only for reduced-motion and data-saver requests. Every other device, phones included, starts at full quality.
-    const animate = !reduce && !saveData;
+    // Still frames are only for data-saver requests. Every other device, phones included, starts at full quality.
+    const animate = !saveData;
 
     const probe = document.createElement('canvas');
     const gl = probe.getContext('webgl2') || probe.getContext('webgl');
@@ -55,12 +57,16 @@ export const LuminousCore = forwardRef<HTMLDivElement, { variant?: 'hero' | 'acc
     };
     const start = () => mount(false);
 
-    // Defer until the stage is close to the viewport and the main thread is idle.
+    // Defer until the stage is close to the viewport, the page has loaded, and the main thread is idle.
+    // The first paint and the largest element come from HTML and CSS; WebGL starts after them.
+    const whenIdle = () => {
+      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+      setTimeout(() => { if (ric) ric(start, { timeout: 2000 }); else start(); }, 1000);
+    };
     const io = new IntersectionObserver(([e]) => {
       if (!e.isIntersecting) return;
       io.disconnect();
-      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-      if (ric) ric(start, { timeout: 900 }); else setTimeout(start, 120);
+      if (document.readyState === 'complete') whenIdle(); else window.addEventListener('load', whenIdle, { once: true });
     }, { rootMargin: '200px' });
     io.observe(el);
 
