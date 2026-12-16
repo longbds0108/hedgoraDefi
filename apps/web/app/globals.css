@@ -252,7 +252,7 @@ svg { flex-shrink: 0; }
 .stack-lg { display: grid; gap: var(--space-6); }
 .row { display: flex; align-items: center; gap: var(--space-3); }
 .row-wrap { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
-.between { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .grid-2-1 { display: grid; gap: var(--space-4); }
 .grid-sim { display: grid; gap: var(--space-4); align-items: start; }
 .grid-2 { display: grid; gap: var(--space-4); }
@@ -392,10 +392,17 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .token-icon + .token-icon { margin-left: -8px; }
 /* ---------- Key/value ---------- */
 .kv { display: grid; gap: 0; margin: 0; }
-.kv > div { display: flex; justify-content: space-between; gap: var(--space-4); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
+/* Key/value rows. Phones: the value sits under its label. From 480px: one row; the label keeps its width (up to half
+   the row), the value takes the rest, wraps anywhere and stays right-aligned. */
+.kv > div { display: grid; gap: var(--space-1); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
 .kv > div:last-child { border-bottom: 0; }
 .kv dt { color: var(--muted); }
-.kv dd { margin: 0; text-align: right; font-family: var(--font-ui); font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--foreground); }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-ui); font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--foreground); }
+@media (min-width: 480px) {
+  .kv > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
+  .kv dt { flex: none; max-width: 50%; }
+  .kv dd { flex: 1 1 0; text-align: right; }
+}
 /* ---------- Tabs / chips ---------- */
 .tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
 .tabs button { position: relative; padding: var(--space-3) var(--space-4); font: 400 var(--text-sm) var(--font-ui); color: var(--muted); white-space: nowrap; min-height: 44px; }
@@ -1003,7 +1010,7 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .tour-sim-row b { font-weight: 500; color: var(--text); }
 .tour-log { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); font: 400 var(--text-xs)/var(--lh-body) var(--font-data); color: var(--secondary); }
 .tour-log li { display: flex; gap: var(--space-2); align-items: baseline; min-width: 0; }
-.tour-log li span { color: var(--accent); min-width: 32px; }
+.tour-log li span { flex: none; width: 8ch; color: var(--accent); }
 .tour-log li em { margin-left: auto; font-style: normal; color: var(--muted); white-space: nowrap; }
 .tour-chat { display: grid; gap: var(--space-2); justify-items: start; }
 .tour-bubble { padding: var(--space-2) var(--space-3); border: 1px solid var(--border-strong); font-size: var(--text-sm); color: var(--text); background: color-mix(in srgb, var(--accent) 4%, transparent); }
