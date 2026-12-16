@@ -35,4 +35,3 @@ export interface Policy {
   lastExecution?: string;
 }
 
-export interface ReserveLedger { totalDeposited: bigint; totalWithdrawn: bigint; usedForRepayments: bigint }
