@@ -7,7 +7,7 @@ import { getAccount, getChainId, getWalletClient, switchChain } from 'wagmi/acti
 import { PageHeader } from '@/components/app-shell';
 import { wagmiConfig } from '@/lib/wallet-config';
 import { AmountField, fmtTok, parseAmount, plain } from '@/components/hedgora-ui';
-import { Kv, Notice } from '@/components/ui';
+import { Kv, Notice, SkeletonText } from '@/components/ui';
 import { ICheck, IAlert } from '@/components/icons';
 import { reserveVaultAbi } from '@/lib/abi';
 import { useApp, shortAddr } from '@/lib/app-state';
@@ -281,7 +281,7 @@ function TopUpFlow({ address }: { address: Address }) {
             <button aria-pressed={!fast} onClick={() => setFast(false)} disabled={!!busy}>Standard</button>
           </div>
           <Kv items={[
-            ['Circle fee (max)', fast ? (feeErr ? <span className="t-warning" key="f">{feeErr}</span> : fee ? `${fmtTok(fee.fee, USDC_DP, 6)} USDC (${fee.bps} bps)` : value ? 'Reading…' : '—') : '0 USDC'],
+            ['Circle fee (max)', fast ? (feeErr ? <span className="t-warning" key="f">{feeErr}</span> : fee ? `${fmtTok(fee.fee, USDC_DP, 6)} USDC (${fee.bps} bps)` : value ? <SkeletonText key="f" label="Reading the Circle fee" /> : '—') : '0 USDC'],
             ['You receive on Arc (at least)', value && maxFee !== null && value > maxFee ? `${fmtTok(value - maxFee, USDC_DP, 6)} USDC` : '—'],
             ['Finality threshold', fast ? `${FAST_THRESHOLD} (fast, soft finality)` : `${STANDARD_THRESHOLD} (standard, hard finality)`],
           ]} />

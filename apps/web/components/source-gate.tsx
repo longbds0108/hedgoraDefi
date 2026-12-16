@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { useApp } from '@/lib/app-state';
 import { explorerAddress, notDeployedReason } from '@/lib/chain';
 import { fmtAmt } from '@/lib/risk';
-import { EmptyState, Kv, Notice } from './ui';
+import { Button, EmptyState, Kv, Notice } from './ui';
 import { IAlert, ILayers, IRefresh, IWallet } from './icons';
 
 /**
@@ -69,7 +69,7 @@ export function LiveWalletCard() {
     <div className="card">
       <div className="card-header">
         <div><div className="card-title">Wallet on {net.label}</div><div className="card-sub">Read directly from RPC at a fixed block</div></div>
-        <button className="btn btn-secondary btn-sm" onClick={refresh} disabled={live.status === 'loading'}><IRefresh size={14} />{live.status === 'loading' ? 'Reading…' : 'Refresh'}</button>
+        <Button variant="secondary" size="sm" onClick={refresh} loading={live.status === 'loading'} loadingLabel="Reading…"><IRefresh size={14} />Refresh</Button>
       </div>
       {live.status === 'loading' && live.usdc === null ? (
         <div className="stack-sm"><div className="skeleton-loader" /><div className="skeleton-loader" /><div className="skeleton-loader" /></div>

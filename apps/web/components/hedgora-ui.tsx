@@ -6,7 +6,7 @@ import { useApp } from '@/lib/app-state';
 import { explorerAddress, explorerTx } from '@/lib/chain';
 import { usePortfolio, type TxStepState } from '@/lib/portfolio';
 import type { PositionLive } from '@/lib/hedgora';
-import { ErrorState, Notice, Skeleton, TxStatus, type TxState } from './ui';
+import { Button, ErrorState, Notice, Skeleton, TxStatus, type TxState } from './ui';
 import { IRefresh } from './icons';
 
 /* ---------- numbers ---------- */
@@ -124,7 +124,7 @@ export function BlockStamp() {
   return (
     <span className="row gap-2 tiny muted">
       Block {data.block.toLocaleString('en-US')} · {new Date(data.at).toLocaleTimeString()}
-      <button className="btn btn-ghost btn-sm" onClick={() => reload()} disabled={status === 'loading'} aria-label="Refresh on-chain data"><IRefresh size={14} />{status === 'loading' ? 'Reading…' : 'Refresh'}</button>
+      <Button variant="ghost" size="sm" onClick={() => reload()} loading={status === 'loading'} loadingLabel="Reading…" aria-label="Refresh on-chain data"><IRefresh size={14} />Refresh</Button>
     </span>
   );
 }

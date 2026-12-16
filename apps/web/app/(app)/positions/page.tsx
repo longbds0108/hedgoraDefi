@@ -6,7 +6,7 @@ import { erc20Abi, type Address } from 'viem';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, TxPanel, ago, fmtTok, hfAfter, oracleAge, parseAmount, priceAtHf, priceWad } from '@/components/hedgora-ui';
-import { Drawer, EmptyState, HfValue, Kv, Notice, Pair, PolicyBadge, HealthBadge } from '@/components/ui';
+import { Drawer, EmptyState, HfValue, Kv, Notice, Pair, PolicyBadge, HealthBadge, SkeletonText } from '@/components/ui';
 import { ILayers, IShield } from '@/components/icons';
 import { PriceLab } from '@/components/price-lab';
 import { mockErc20Abi, mockMarketAbi } from '@/lib/abi';
@@ -302,7 +302,7 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
           <div className="inset stack-sm" aria-live="polite">
             <div className="between">
               <span className="small">Available to borrow</span>
-              <strong className="mono">{lim.limit ? fmtDebt(lim.limit.available) : lim.status === 'error' ? '—' : 'Reading…'}</strong>
+              <strong className="mono">{lim.limit ? fmtDebt(lim.limit.available) : lim.status === 'error' ? '—' : <SkeletonText label="Reading the borrow limit" />}</strong>
             </div>
             {lim.status === 'error' ? (
               <div className="between">

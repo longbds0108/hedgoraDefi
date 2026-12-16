@@ -195,6 +195,11 @@ export function Skeleton({ lines = 3, label = 'Loading' }: { lines?: number; lab
   );
 }
 
+/** An inline placeholder for one value that is still being read. */
+export function SkeletonText({ label = 'Reading' }: { label?: string }) {
+  return <span className="skeleton-text" role="status" aria-busy="true"><span className="sr-only">{label}</span></span>;
+}
+
 /** A failed read or call: the real error text and a way to try again. */
 export function ErrorState({ title, error, onRetry, retryLabel = 'Try again' }: { title: string; error: ReactNode; onRetry?: () => void; retryLabel?: string }) {
   return (

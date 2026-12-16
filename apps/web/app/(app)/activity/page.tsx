@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { LiveData } from '@/components/hedgora-ui';
-import { EmptyState, Notice } from '@/components/ui';
+import { Button, EmptyState, Notice } from '@/components/ui';
 import { IList, IRefresh } from '@/components/icons';
 import { useApp } from '@/lib/app-state';
 import { usePortfolio } from '@/lib/portfolio';
@@ -28,7 +28,7 @@ function ActivityLive() {
     <div className="card">
       <div className="card-header">
         <div><div className="card-title">Events</div><div className="card-sub">{activity?.source === 'rpc' ? 'Read from RPC' : 'Read through the Arc explorer API'}</div></div>
-        <button className="btn btn-secondary btn-sm" onClick={() => loadActivity(true)} disabled={activityStatus === 'loading'}><IRefresh size={14} />{activityStatus === 'loading' ? 'Reading…' : 'Refresh'}</button>
+        <Button variant="secondary" size="sm" onClick={() => loadActivity(true)} loading={activityStatus === 'loading'} loadingLabel="Reading…"><IRefresh size={14} />Refresh</Button>
       </div>
       {activityStatus === 'error' && <Notice tone="danger" role="alert" title="Could not read events">{activityError}</Notice>}
       {!activity && activityStatus !== 'error' && <div className="stack-sm"><div className="skeleton-loader" /><div className="skeleton-loader" /><div className="skeleton-loader" /></div>}

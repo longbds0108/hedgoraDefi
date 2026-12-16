@@ -454,6 +454,7 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .empty-state .empty-icon::after { bottom: -4px; right: -4px; border-left: 0; border-top: 0; }
 .empty-state h3 { font-size: var(--text-xl); letter-spacing: -0.03em; }
 .empty-state p { color: var(--muted); max-width: 460px; font-size: var(--text-sm); }
+.skeleton-text { display: inline-block; width: 8ch; height: 1em; vertical-align: middle; border-radius: var(--r-sm); background: linear-gradient(90deg, var(--surface), var(--elevated), var(--surface)); background-size: 200% 100%; animation: shimmer 1.8s linear infinite; }
 .skeleton-loader { min-height: 18px; border-radius: var(--r-sm); background: linear-gradient(90deg, var(--surface), var(--elevated), var(--surface)); background-size: 200% 100%; animation: shimmer 1.8s linear infinite; }
 /* ---------- App shell ---------- */
 .app-shell { display: grid; min-height: 100dvh; transition: grid-template-columns 240ms var(--ease); }
