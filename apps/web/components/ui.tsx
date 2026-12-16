@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IAlert, IClose, IInfo } from './icons';
 import { fmtHf, riskTier, type RiskTier } from '@/lib/risk';
@@ -12,7 +12,8 @@ const GLYPH: Record<string, string> = { cirBTC: '₿', WETH: 'Ξ', USDC: '$', EU
 export const TOKEN_IMG: Record<string, string> = { cirBTC: '/tokens/btc.png', mcirBTC: '/tokens/btc.png', BTC: '/tokens/btc.png', WETH: '/tokens/eth.png', ETH: '/tokens/eth.png', USDC: '/tokens/usdc.png', EURC: '/tokens/eurc.png', WBTC: '/tokens/wbtc.png', USDT: '/tokens/usdt.png', LINK: '/tokens/link.png', AAVE: '/tokens/aave-token.png', wstETH: '/tokens/wsteth.png', cbBTC: '/tokens/cbbtc.webp', weETH: '/tokens/weeth.png', GHO: '/tokens/gho.png', frxUSD: '/tokens/frxusd.png', USDG: '/tokens/usdg.png', RLUSD: '/tokens/rlusd.png' };
 export function TokenIcon({ symbol, color, size, logo }: { symbol: string; color?: string; size?: number; logo?: string }) {
   const src = TOKEN_IMG[symbol] ?? logo;
-  const st = size ? { width: size, height: size } : undefined;
+  // --size sets the icon size; a context such as the landing coin sets --icon to override it without !important.
+  const st = size ? ({ '--size': `${size}px` } as CSSProperties) : undefined;
   if (src) return <img className="token-icon token-img" src={src} alt="" aria-hidden style={st} />;
   return <span className="token-icon" style={{ background: color, ...st }} aria-hidden>{GLYPH[symbol] ?? symbol.replace(/^cir/, '').slice(0, 1)}</span>;
 }
@@ -43,10 +44,10 @@ export function Pair({ c, d, sub }: { c: { symbol: string; color: string; logo?:
 }
 
 const TIER: Record<RiskTier, { cls: string; glyph: string; label: string }> = {
-  safe: { cls: 'badge-success', glyph: '●', label: 'Safe' },
-  watch: { cls: 'badge-info', glyph: '◐', label: 'Watch' },
-  risk: { cls: 'badge-warning', glyph: '▲', label: 'At risk' },
-  critical: { cls: 'badge-danger', glyph: '■', label: 'Critical' },
+  safe: { cls: 'badge-hf-safe', glyph: '●', label: 'Safe' },
+  watch: { cls: 'badge-hf-watch', glyph: '◐', label: 'Watch' },
+  risk: { cls: 'badge-hf-trigger', glyph: '▲', label: 'At risk' },
+  critical: { cls: 'badge-hf-critical', glyph: '■', label: 'Critical' },
   none: { cls: '', glyph: '○', label: 'No debt' },
 };
 /** Risk is always shown with glyph + text, never colour alone. */
@@ -61,7 +62,7 @@ export function RiskBadge({ hf, trigger, showHf }: { hf: bigint | null; trigger?
 }
 export function HfValue({ hf, trigger }: { hf: bigint | null; trigger?: bigint }) {
   const tier = riskTier(hf, trigger);
-  const cls = tier === 'safe' ? 't-success' : tier === 'watch' ? 't-primary' : tier === 'risk' ? 't-warning' : tier === 'critical' ? 't-danger' : 'muted';
+  const cls = tier === 'safe' ? 't-hf-safe' : tier === 'watch' ? 't-hf-watch' : tier === 'risk' ? 't-hf-trigger' : tier === 'critical' ? 't-hf-critical' : 'muted';
   return <span className={`mono ${cls}`}>{fmtHf(hf)}</span>;
 }
 

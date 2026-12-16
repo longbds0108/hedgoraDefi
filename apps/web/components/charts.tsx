@@ -167,7 +167,7 @@ export function HfGauge({ hf, trigger, target, size = 200 }: { hf: number | null
       <path d={arc(1, trigger)} stroke="var(--warning)" strokeWidth="3" fill="none" />
       <path d={arc(trigger, target)} stroke="var(--primary)" strokeWidth="3" fill="none" />
       <path d={arc(target, hi)} stroke="var(--success)" strokeWidth="3" fill="none" />
-      <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="var(--text)" strokeWidth="1.2" style={{ transition: 'all 240ms' }} />
+      <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="var(--text)" strokeWidth="1.2" className="hf-needle" />
       <rect x={cx - 4} y={cy - 4} width="8" height="8" fill="var(--accent)" transform={`rotate(45 ${cx} ${cy})`} />
     </svg>
   );
