@@ -284,7 +284,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
       <div className="stack">
         <div className="card stack-sm">
           <div className="between">
-            <Pair c={{ symbol: pos.market.collateral.symbol, color: '#f7931a' }} d={{ symbol: stable, color: '#2775ca' }} sub={pos.market.label} />
+            <Pair c={{ symbol: pos.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: stable, color: 'var(--usdc)' }} sub={pos.market.label} />
             <PolicyBadge status="none" />
           </div>
           <p className="m-0">

@@ -12,6 +12,7 @@ export const metadata: Metadata = {
   description: 'Loan protection on Arc: programmable risk policies and USDC or EURC reserves. Arc Testnet build, not audited.',
 };
 export const viewport: Viewport = {
+  // Browser UI colour (meta tag): must be a literal value.
   themeColor: [{ media: '(prefers-color-scheme: dark)', color: '#000000' }, { media: '(prefers-color-scheme: light)', color: '#f3f6f9' }],
 };
 

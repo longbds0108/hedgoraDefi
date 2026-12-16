@@ -93,7 +93,7 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
   return (
     <div className="card stack">
       <div className="card-header mb-0">
-        <Pair c={{ symbol: p.market.collateral.symbol, color: '#f7931a' }} d={{ symbol: p.market.debt, color: '#2775ca' }} sub={<>{p.market.label}{p.market.mock ? ' · testnet' : ''}</>} />
+        <Pair c={{ symbol: p.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: p.market.debt, color: 'var(--usdc)' }} sub={<>{p.market.label}{p.market.mock ? ' · testnet' : ''}</>} />
         {empty ? <span className="badge">No position</span> : <HealthBadge hf={p.hf} trigger={policy?.params.trigger} showHf />}
       </div>
       {empty ? (

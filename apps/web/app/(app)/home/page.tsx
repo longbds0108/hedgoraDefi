@@ -89,7 +89,7 @@ function HomeLive() {
 function CardHead({ pos, badge }: { pos: PositionLive; badge: React.ReactNode }) {
   return (
     <div className="card-header mb-0">
-      <Pair c={{ symbol: pos.market.collateral.symbol, color: '#f7931a' }} d={{ symbol: pos.market.debt, color: '#2775ca' }} sub={pos.market.label} />
+      <Pair c={{ symbol: pos.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: pos.market.debt, color: 'var(--usdc)' }} sub={pos.market.label} />
       {badge}
     </div>
   );

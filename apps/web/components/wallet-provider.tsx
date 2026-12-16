@@ -14,7 +14,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={queryClient}>
         <RainbowKitProvider
-          theme={darkTheme({ accentColor: '#b4dfff', accentColorForeground: '#000000', borderRadius: 'none', fontStack: 'system' })}
+          // RainbowKit takes plain colour values, not CSS variables; these match --accent.
+            theme={darkTheme({ accentColor: '#b4dfff', accentColorForeground: '#000000', borderRadius: 'none', fontStack: 'system' })}
           modalSize="compact"
         >
           {children}

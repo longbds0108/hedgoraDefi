@@ -2,6 +2,7 @@
 
 import { forwardRef, useEffect, useId, useRef, useState } from 'react';
 
+// Colours here are literal on purpose: WebGL and canvas cannot read CSS variables. They mirror the --accent and --art-core tokens.
 type Mode = 'pending' | 'animated' | 'still' | 'fallback';
 
 /**

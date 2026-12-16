@@ -220,8 +220,8 @@ export function ReserveFlow() {
         </g>
         {threads.map((d, i) => (
           <g key={i}>
-            <path className="thread" d={d} stroke={i < 5 ? 'rgba(180,223,255,.32)' : 'rgba(117,129,140,.22)'} />
-            {i < 5 && <path className="thread-pulse" d={d} stroke="#e6f4ff" style={{ animationDelay: `${i * 0.6}s` }} />}
+            <path className="thread" d={d} stroke={i < 5 ? 'var(--art-thread)' : 'var(--art-thread-dim)'} />
+            {i < 5 && <path className="thread-pulse" d={d} stroke="var(--art-core)" style={{ animationDelay: `${i * 0.6}s` }} />}
           </g>
         ))}
         <g transform="translate(500 176)">
@@ -231,7 +231,7 @@ export function ReserveFlow() {
         </g>
         <text className="f-accent" x="460" y="128">[ REPAY_EXECUTOR ]</text>
         {out.map((d, i) => (
-          <g key={i}><path className="thread" d={d} stroke="rgba(180,223,255,.4)" /><path className="thread-pulse" d={d} stroke="#fff" style={{ animationDelay: `${0.3 + i * 0.5}s` }} /></g>
+          <g key={i}><path className="thread" d={d} stroke="var(--art-thread-strong)" /><path className="thread-pulse" d={d} stroke="var(--art-core-white)" style={{ animationDelay: `${0.3 + i * 0.5}s` }} /></g>
         ))}
         <g>
           <rect x="700" y="132" width="64" height="88" fill="none" stroke="var(--border-strong)" />

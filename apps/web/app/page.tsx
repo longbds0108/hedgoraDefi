@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { ProtectionFlow } from '@/components/protection-flow';
-import { AnnotationList, HeroArt, HeroStrip, SiteFooter, SiteNav } from '@/components/landing-parts';
+import { AnnotationList, HeroStrip, SiteFooter, SiteNav } from '@/components/landing-parts';
+import { LazyHeroArt, LazyLuminousCore } from '@/components/landing-lazy';
 import { PolicyLab, ReserveFlow, RiskStudy } from '@/components/landing-sections';
-import { LuminousCore } from '@/components/luminous-core';
 import { TokenIcon } from '@/components/ui';
 import { AppTour, BuildStatus, SecurityActors } from '@/components/landing-app';
 import { LandingMotion } from '@/components/landing-motion';
@@ -44,7 +44,7 @@ export default function Landing() {
                   <p className="hero-status d-440" data-reveal="">Live on Arc Testnet · Unaudited</p>
                 </div>
               </div>
-              <HeroArt />
+              <LazyHeroArt />
             </div>
             <AnnotationList />
             <HeroStrip />
@@ -145,7 +145,7 @@ export default function Landing() {
 
         {/* ---------- 09 ACCESS ---------- */}
         <section className="access" id="access">
-          <LuminousCore variant="access" />
+          <LazyLuminousCore variant="access" />
           <div className="access-copy">
             <span className="technical-label" data-reveal="">Access the system</span>
             <SplitHeading className="editorial-heading" parts={['Hold the line.']} />

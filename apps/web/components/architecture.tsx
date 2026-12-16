@@ -63,8 +63,8 @@ export function ArchitectureDiagram() {
             return (
               <g key={a + b}>
                 <path d={d} fill="none" stroke={active ? 'var(--accent)' : hot ? 'var(--border-strong)' : 'var(--border)'} strokeWidth="1" markerEnd="url(#arrow)"
-                  style={active ? { filter: 'drop-shadow(0 0 4px rgba(180,223,255,.6))' } : undefined} />
-                {hot && <rect x="-2.5" y="-2.5" width="5" height="5" fill="#e6f4ff" className="flow-dot" style={{ offsetPath: `path('${d}')` }} />}
+                  style={active ? { filter: 'drop-shadow(0 0 4px var(--art-glow))' } : undefined} />
+                {hot && <rect x="-2.5" y="-2.5" width="5" height="5" fill="var(--art-core)" className="flow-dot" style={{ offsetPath: `path('${d}')` }} />}
               </g>
             );
           })}

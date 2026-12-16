@@ -46,7 +46,7 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
   return (
     <div className="card stack">
       <div className="card-header mb-0">
-        <Pair c={{ symbol: pos?.market.collateral.symbol ?? 'cirBTC', color: '#f7931a' }} d={{ symbol: stable, color: '#2775ca' }} sub={<span title={`Policy #${pol.id} · version ${pol.version}`}>{pos?.market.label ?? 'Protection'}</span>} />
+        <Pair c={{ symbol: pos?.market.collateral.symbol ?? 'cirBTC', color: 'var(--btc)' }} d={{ symbol: stable, color: 'var(--usdc)' }} sub={<span title={`Policy #${pol.id} · version ${pol.version}`}>{pos?.market.label ?? 'Protection'}</span>} />
         <PolicyBadge status={pol.expired ? 'expired' : pol.status === 'paused' ? 'paused' : 'active'} />
       </div>
       <Kv items={[

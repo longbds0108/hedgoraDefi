@@ -90,6 +90,13 @@
   --on-token: #ffffff; /* letter on a coloured token badge */
   --logo-plate: #ffffff; /* plate behind logos with a transparent background */
   --btc: #f7931a; /* token brand colour, like --usdc */
+  /* Hero and landing art strokes (SVG): one place for the literal values. */
+  --art-thread: rgba(180, 223, 255, 0.32);
+  --art-thread-dim: rgba(117, 129, 140, 0.22);
+  --art-thread-strong: rgba(180, 223, 255, 0.4);
+  --art-glow: rgba(180, 223, 255, 0.6);
+  --art-core: #e6f4ff;
+  --art-core-white: #ffffff;
   --mask-solid: #000000; /* masks read alpha only */
 
   /* Landing */
