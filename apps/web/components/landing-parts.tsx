@@ -157,8 +157,9 @@ export function HeroArt() {
       if (!ra.width || !rs.width) return;
       // Camera: fov 32°, so half the shorter stage side spans tan(16°) × 8.6 ≈ 2.466 world units.
       const u = Math.min(rs.width, rs.height) / 2 / 2.466;
-      const compact = window.matchMedia('(max-width: 900px)').matches;
-      const phone = window.matchMedia('(max-width: 600px)').matches;
+      // Same breakpoints as globals.css: below 1024px the descriptions go, below 768px the labels sit in rows.
+      const compact = !window.matchMedia('(min-width: 1024px)').matches;
+      const phone = !window.matchMedia('(min-width: 768px)').matches;
       setGeo({ w: ra.width, h: ra.height, cx: rs.left - ra.left + rs.width / 2, cy: rs.top - ra.top + rs.height / 2, u, compact, phone });
     };
     measure();
