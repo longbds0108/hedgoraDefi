@@ -42,7 +42,7 @@ test('status wording matches the agreed text', () => {
   assert.equal(STATUS_TESTNET, 'Arc Testnet = live, unaudited');
   assert.equal(
     STATUS_MAINNET,
-    'Arc Mainnet = contracts deployed for integration testing, paused, unaudited, single-key owner, do not use with real funds',
+    'Arc Mainnet contracts are deployed for integration testing only; the app is read-only there.',
   );
   assert.match(READ_ONLY_REASON, /read-only/);
 });
