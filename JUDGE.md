@@ -1,6 +1,6 @@
 # Hedgora: judge sheet
 
-**What it does.** Loan protection on Arc. You set aside USDC or EURC and sign a policy: when your loan's health factor (HF) falls to your trigger, that reserve repays part of the debt. The contract enforces every limit (per-repayment cap, daily cap, funds, cooldown, expiry, oracle age, and from v4 a 2.00 minimum repayment). Anyone may execute a policy for an optional capped tip, so protection does not depend on Hedgora's keeper. Live app: https://hedgora.vercel.app. Status: Arc Testnet live, unaudited.
+**What it does.** Loan protection on Arc. You set aside USDC or EURC and sign a policy: when your loan's health factor (HF) falls to your trigger, that reserve repays part of the debt. The contract enforces every limit (per-repayment cap, daily cap, funds, cooldown, expiry, oracle age, and from v4 a 2.00 minimum repayment). Anyone may execute a policy for an optional capped tip, so protection does not depend on Hedgora's keeper. Live app: https://www.hedgora.xyz (also https://hedgora.vercel.app). Status: Arc Testnet live, unaudited.
 
 **Proof on contract v4 (Arc Testnet, 2026-12-10).** Two identical loans per market (debt 12.00, HF 1.60 at the live BTC price). One is protected, one is not. The price falls in two steps.
 
@@ -31,7 +31,7 @@
 
 v4 changes against v3 ([docs/NEXT_CONTRACT_VERSION.md](docs/NEXT_CONTRACT_VERSION.md)): a repayment under 2 units of the debt token is refused unless it clears the loan (`RepayTooSmall`), and "max per repayment" must be at least 2 units; `decreaseAllocation` bumps the policy version, so an executor's stale quote reverts instead of wasting gas; after a pause the admin must wait 7 days before pausing again. Kept from v3: 24-hour timelock on adapter and oracle-window changes, a pause that blocks only new exposure (at most 7 days), 0.01 minimum tip, execution against the expected policy version, one-transaction funding with EIP-2612 permit, `previewPolicy`. The adapters, markets and feeds are the v3 ones, re-registered in the v4 constructor. Owner: the deployer `0xB154F7928c3C38b2e44AaED02b63ee47952228Be` (a mainnet deployment would use a multisig, [contracts/script/safe-handover.mjs](contracts/script/safe-handover.mjs)); keeper `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`, allowlisted with `setKeeper`; feed owner `0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4`. Manifest: [contracts/deployments/arc-testnet.json](contracts/deployments/arc-testnet.json); v3 in `arc-testnet-v3.json`, v2 in `arc-testnet-v2.json`.
 
-Arc Mainnet: v1 contracts deployed for integration testing, paused, unaudited, single-key owner; the app only reads mainnet.
+Arc Mainnet: v1 contracts deployed for integration testing, unaudited, single-key owner; the app only reads mainnet.
 
 **Why Arc.** USDC is the gas token, so fees are in dollars; USDC and EURC are native; blocks take about 0.5 s (400 blocks in 202 s); Circle CCTP V2 brings USDC in from other chains; Circle's testnet cirBTC is the collateral on the main test markets.
 
@@ -93,12 +93,24 @@ The v3 proof (2026-12-10, Circle cirBTC markets, keeper 3 s / 2 s, protected HF 
 | Slither 0.11.6 | no Medium or High finding; every finding triaged in [docs/STATIC_ANALYSIS.md](docs/STATIC_ANALYSIS.md) |
 | Keeper tests | 26 unit tests, 29 keeper e2e checks and 27 feed refresher e2e checks on anvil passed (several instances on one key, RPC fallback; refresher: pause, gas, RPC retry, abnormal reading) |
 | Bench summary generator (fixture) | 8 checks passed |
-| Web unit tests (`npm test`) | 66 passed |
+| Web unit tests (`npm test`) | 81 passed (2026-12-16) |
 | Web typecheck and production build | passed |
+
+## Why a reserve instead of repaying now?
+
+Repaying from the collateral would mean selling it, or swapping it, while its price is falling: at the worst price and with slippage. A reserve is stablecoins you hold in advance, so a repayment is a same-asset transfer of the debt token (USDC for USDC debt, EURC for EURC debt). It needs no swap and no new approval at the moment prices move.
+
+The reserve costs little while the loan is healthy. Free reserve funds can be withdrawn at any time, and only the amount a policy allocates can repay, within that policy's limits. The trade-off is capital: the allocated part sits idle until the trigger fires. Hedgora accepts that because the repayment has to succeed when prices fall fastest.
+
+## Business model (planned, not live)
+
+Nothing here is in the contracts today: there is no protocol fee and no treasury in the code. Options under consideration are a fee on the reserve allocated to each policy, and a share of the optional execution tip on repayments that Hedgora's own keeper makes. The tip goes to whoever executes the policy; anyone may execute it.
+
+Any fee would be set in the contract before mainnet use, shown in the app before a policy is signed, and listed here. No fee is charged on Arc Testnet.
 
 ## Known limits
 
-- Unaudited. Arc Mainnet runs the v1 contracts for integration testing, paused, with a single-key owner.
+- Unaudited. Arc Mainnet runs the v1 contracts for integration testing, with a single-key owner. On 2026-12-16, `paused()` on its ProtectionManager returned `false`.
 - The lending market and price feeds on testnet are Hedgora mocks. Arc Testnet has no live keyless BTC/USD or EUR/USD feed: Chainlink and Pyth Core list Arc mainnet only, and Stork's on-chain BTCUSD is 171 days old ([docs/SOURCES.md](docs/SOURCES.md#price-feed-on-arc-testnet)). Since 2026-12-10 each feed is owned by a `PythProFeedRelay`, which writes only BTC prices signed by Pyth Pro after the Pyth Pro verifier on Arc checks the signature; proof runs move the price on purpose. A separate Railway service (`feed-refresher`, `keeper/feed-refresher.mjs`) relays the signed updates 24/7 and pays gas from the feed-owner wallet, not the keeper wallet. That wallet owns the relays and can release a feed for a proof run. So the testnet price depends on Pyth Pro, that service and one key, and the feeds go stale (the keeper then skips with `StalePrice`) if that service stops or its wallet runs out of USDC for gas.
 - The v4 proof runs on the mcirBTC markets: a v4 loan whose repayment at the trigger is at least 2.00 needs about 0.0005 cirBTC, and the proof wallets hold about 0.0006 of Circle's cirBTC in total.
 - The Morpho Blue adapter is deployed on Arc Mainnet only (v1, integration testing). The Aave V4 adapter is not deployed on any Arc network; Aave V4 is live on Arc Mainnet (Main Spoke `0xB843bdC3a87A05E77E07Df9FE48928b3A34b134d`, Forex Spoke `0x4164EBCAF74670aa74C8D4F59de6157c0780F1bB`) and not on Arc Testnet. The adapter is fork-tested against the Arc Main Spoke, including a repayment through Hedgora. The Stork adapter is built, not deployed (no API key); Pyth Pro replaced it as the testnet price source on 2026-12-10 (`PythProFeedRelay`, `docs/SOURCES.md`).

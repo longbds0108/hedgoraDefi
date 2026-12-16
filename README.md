@@ -6,9 +6,9 @@
 
 Loan protection on [Arc](https://docs.arc.io). You keep a USDC or EURC reserve and sign a policy with a trigger, a target and hard limits. When your loan's health factor (HF) falls to the trigger, anyone may execute the policy, and the contract repays part of the debt from your reserve. The contract enforces every limit: the caller cannot choose the amount, the recipient or the limits. An optional, capped tip (at most 0.5 % of the repayment) pays whoever executes.
 
-**Live (testnet): https://hedgora.vercel.app**
+**Live (testnet): https://www.hedgora.xyz** (also https://hedgora.vercel.app)
 
-**Status: Arc Testnet = live, unaudited. Arc Mainnet = contracts deployed for integration testing, paused, unaudited, single-key owner, do not use with real funds.** The v4 contracts are deployed and source-verified on Arc Testnet (2026-12-10). The app reads and writes testnet; mainnet is read-only in the app. Collateral on the main test markets is Circle's testnet cirBTC; the lending market and the price feeds are Hedgora's own mocks, because Arc Testnet has no lending protocol and no live keyless BTC feed ([docs/SOURCES.md](docs/SOURCES.md#price-feed-on-arc-testnet)). The testnet feed takes only BTC prices signed by Pyth Pro and checked on chain; proof runs move it on purpose.
+**Status: Arc Testnet = live, unaudited. Arc Mainnet = v1 contracts deployed for integration testing, unaudited, single-key owner, read-only in the app.** The v4 contracts are deployed and source-verified on Arc Testnet (2026-12-10). The app reads and writes testnet; mainnet is read-only in the app. Collateral on the main test markets is Circle's testnet cirBTC; the lending market and the price feeds are Hedgora's own mocks, because Arc Testnet has no lending protocol and no live keyless BTC feed ([docs/SOURCES.md](docs/SOURCES.md#price-feed-on-arc-testnet)). The testnet feed takes only BTC prices signed by Pyth Pro and checked on chain; proof runs move it on purpose.
 
 ## Architecture
 
@@ -61,7 +61,7 @@ Adapter changes and the oracle window wait 24 hours behind a timelock, and an ad
 | Aave V4 adapter | fork of Arc Mainnet (live Main Spoke; USDC simulated as for Morpho) and of Ethereum mainnet | `test/fork/AaveV4ArcMainnetFork.t.sol` (4) and `test/fork/AaveV4MainnetFork.t.sol` (3), opt-in |
 | Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal, expected policy version, several instances on one key, RPC URL fallback | local anvil | `keeper/test/e2e.mjs`, 29 checks (plus 26 unit tests) |
 | Feed refresher: one pass, pause switch, gas check, RPC refusal and retry, abnormal price reading, wrong key, role switch in the image | local anvil | `keeper/test/feed-refresher-e2e.mjs`, 27 checks |
-| App maths match the contract; tip default, gas warning and the 2.00 minimum repayment | local Node tests, and against `previewPolicy` on chain | `apps/web/tests/*.test.ts`, 66 tests; `npm run test:onchain` against v4: 48 of 48 previews equal (minimum-repayment skip included) on 8 real loans, block 76552548 (2026-12-10) |
+| App maths match the contract; tip default, gas warning and the 2.00 minimum repayment | local Node tests, and against `previewPolicy` on chain | `apps/web/tests/*.test.ts`, 81 tests; `npm run test:onchain` against v4: 48 of 48 previews equal (minimum-repayment skip included) on 8 real loans, block 76552548 (2026-12-10) |
 | Audit | **not done** | none |
 
 ## Run it
@@ -140,9 +140,21 @@ The keeper subscribes to new Arc blocks over WebSocket and falls back to polling
 
 `.github/workflows/ci.yml` runs on every push to `main` and on pull requests: Foundry build and tests (1000 fuzz runs), the keeper anvil e2e, the bench summary test, the web typecheck, unit tests and production build, and Slither on `contracts/src` (fails on any Medium or higher). `.github/workflows/fork-tests.yml` runs the fork tests on demand (`workflow_dispatch`); it needs the repository secrets `ARC_MAINNET_RPC_URL` and `ETH_RPC_URL` and stops with an explicit error if either is missing. The CI badge is added only after the first green run on GitHub.
 
+## Why a reserve instead of repaying now?
+
+Repaying from the collateral would mean selling it, or swapping it, while its price is falling: at the worst price and with slippage. A reserve is stablecoins you hold in advance, so a repayment is a same-asset transfer of the debt token (USDC for USDC debt, EURC for EURC debt). It needs no swap and no new approval at the moment prices move.
+
+The reserve costs little while the loan is healthy. Free reserve funds can be withdrawn at any time, and only the amount a policy allocates can repay, within that policy's limits. The trade-off is capital: the allocated part sits idle until the trigger fires. Hedgora accepts that because the repayment has to succeed when prices fall fastest.
+
+## Business model (planned, not live)
+
+Nothing here is in the contracts today: there is no protocol fee and no treasury in the code. Options under consideration are a fee on the reserve allocated to each policy, and a share of the optional execution tip on repayments that Hedgora's own keeper makes. The tip goes to whoever executes the policy; anyone may execute it.
+
+Any fee would be set in the contract before mainnet use, shown in the app before a policy is signed, and listed here. No fee is charged on Arc Testnet.
+
 ## Known limits
 
-- Unaudited. Arc Mainnet contracts are for integration testing, have a single-key owner, and must not be used with real funds. Their pause is set by `contracts/script/mainnet-pause.mjs`; check `paused()` on the explorer before relying on it.
+- Unaudited. Arc Mainnet contracts are for integration testing, have a single-key owner, and the app is read-only on mainnet. The pause is set by `contracts/script/mainnet-pause.mjs`. On 2026-12-16, `paused()` on the mainnet ProtectionManager returned `false`; check it on the explorer before relying on it.
 - Testnet markets and price feeds are Hedgora mocks; Arc Testnet has no live keyless BTC feed ([docs/SOURCES.md](docs/SOURCES.md#price-feed-on-arc-testnet)). Each feed belongs to a `PythProFeedRelay` that writes only Pyth Pro–signed BTC prices, checked on chain. `keeper/feed-refresher.mjs` relays the signed updates 24/7 as its own Railway service (`feed-refresher`), paying gas from the feed-owner wallet, separate from the keeper wallet; that wallet owns the relays. This depends on Pyth Pro, that service and one key. Proof runs release the feeds and move the price on purpose. This is labelled in the app.
 - The v4 proof runs on the mcirBTC markets: the proof wallets hold about 0.0006 of Circle's cirBTC, short of two loans whose repayment at the trigger reaches the 2.00 minimum.
 - The Morpho Blue adapter is deployed on Arc Mainnet only (v1, integration testing). The Aave V4 adapter is not deployed on any Arc network; Aave V4 is live on Arc Mainnet (Main Spoke `0xB843bdC3a87A05E77E07Df9FE48928b3A34b134d`, Forex Spoke `0x4164EBCAF74670aa74C8D4F59de6157c0780F1bB`) and not on Arc Testnet. The adapter is fork-tested against the Arc Main Spoke, including a repayment through Hedgora. The Stork adapter is built, not deployed (no API key; the on-chain BTCUSD value is 171 days old). Pyth Pro replaced it as the testnet price source on 2026-12-10: `PythProFeedRelay` owns both mock feeds and writes only Pyth-signed prices (`docs/SOURCES.md`).
