@@ -2,20 +2,10 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { useApp } from '@/lib/app-state';
 import { ECOSYSTEM, NETWORKS, NETWORK_IDS, type NetworkId } from '@/lib/chain';
 import { setSelectedNetwork, useNetworkStatus, useSelectedNetwork } from '@/lib/network';
 import { ANNOTATIONS } from './landing-annotations';
-import { IClose, IMenu, IMoon, ISun } from './icons';
-
-export function ThemeToggle() {
-  const { theme, toggleTheme } = useApp();
-  return (
-    <button className="icon-btn" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}>
-      {theme === 'dark' ? <ISun size={18} /> : <IMoon size={18} />}
-    </button>
-  );
-}
+import { IClose, IMenu } from './icons';
 
 export function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
@@ -114,7 +104,7 @@ export function SiteNav() {
         </nav>
         <div className="end">
           <span className="desktop-net"><NetworkSwitch /></span>
-          <Link href="/home" className="luminous-button">Launch app</Link>
+          <Link prefetch={false} href="/home" className="luminous-button">Launch app</Link>
           <button className="icon-btn mobile-only" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="mnav" onClick={() => setOpen((o) => !o)}>
             {open ? <IClose size={18} /> : <IMenu size={18} />}
           </button>
@@ -181,7 +171,7 @@ export function SiteFooter({ wordmark = false }: { wordmark?: boolean }) {
             <p className="footer-blurb">Loan protection on Arc: programmable risk policies and USDC or EURC reserves.</p>
           </div>
           <div><h4>System</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/#app">The app</Link></li><li><Link href="/#status">Status</Link></li><li><Link href="/docs#architecture">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
-          <div><h4>Application</h4><ul><li><Link href="/home">Home</Link></li><li><Link href="/protect">Protect</Link></li><li><Link href="/reserve">Reserve</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>
+          <div><h4>Application</h4><ul><li><Link prefetch={false} href="/home">Home</Link></li><li><Link prefetch={false} href="/protect">Protect</Link></li><li><Link prefetch={false} href="/reserve">Reserve</Link></li><li><Link prefetch={false} href="/simulator">Simulator</Link></li><li><Link prefetch={false} href="/activity">Activity</Link></li></ul></div>
           <div><h4>Network</h4><ul><li><a href="https://docs.arc.io" target="_blank" rel="noreferrer">Arc docs ↗</a></li><li><a href={NETWORKS.mainnet.explorer} target="_blank" rel="noreferrer">Mainnet explorer ↗</a></li><li><a href={NETWORKS.testnet.explorer} target="_blank" rel="noreferrer">Testnet explorer ↗</a></li><li><a href={NETWORKS.testnet.funding.url} target="_blank" rel="noreferrer">Testnet faucet ↗</a></li></ul></div>
         </div>
         {wordmark && <p className="footer-wordmark" aria-hidden>hedgora</p>}
