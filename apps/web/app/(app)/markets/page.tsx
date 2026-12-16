@@ -162,7 +162,7 @@ function FilterMenu({ label, options, selected, onChange }: {
       </button>
       {open && (
         <div className="menu mk-menu" role="group" aria-label={label}>
-          {options.length === 0 && <p className="tiny muted" style={{ padding: 8 }}>Nothing to filter yet.</p>}
+          {options.length === 0 && <p className="tiny muted p-2">Nothing to filter yet.</p>}
           {options.map((o) => (
             <label key={o.key} className="menu-item mk-menu-item" title={`${o.token.address} on ${CHAIN_NAME[o.token.chainId]}`}>
               <input type="checkbox" checked={selected.has(o.key)} onChange={() => toggle(o.key)} />
@@ -228,7 +228,7 @@ function TableState({ cols, children }: { cols: number; children: ReactNode }) {
 }
 function SkeletonRows({ cols }: { cols: number }) {
   return <>{Array.from({ length: 5 }, (_, i) => (
-    <tr key={i} aria-hidden>{Array.from({ length: cols }, (_, j) => <td key={j}><div className="skeleton-loader" style={{ width: j === 0 ? 90 : 64, marginLeft: j === 0 ? 0 : 'auto' }} /></td>)}</tr>
+    <tr key={i} aria-hidden>{Array.from({ length: cols }, (_, j) => <td key={j}><div className={`skeleton-loader ${j === 0 ? 'sk-first' : 'sk-cell'}`} /></td>)}</tr>
   ))}</>;
 }
 const Partial = ({ missing }: { missing: string[] }) =>
@@ -541,7 +541,7 @@ function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => v
             : 'Hedgora does not read or protect positions in this market.'}</span>
           {adapter && !onArc && <span className="mk-warn" role="status">Hedgora is set to {net.label}. This market is on {ARC.label}: switch Hedgora to {ARC.label} to see your position, then switch your wallet when Positions asks.</span>}
         </div>
-        {err ? <p className="tiny mk-error">Could not load APY history: {err}</p> : history ? <ApyChart points={history} /> : <div className="skeleton-loader" style={{ height: 140 }} aria-hidden />}
+        {err ? <p className="tiny mk-error">Could not load APY history: {err}</p> : history ? <ApyChart points={history} /> : <div className="skeleton-loader sk-chart" aria-hidden />}
         <div className="mk-avg" role="table" aria-label="Average APY by window">
           <div role="row"><span role="columnheader" />{windows.map((w) => <span role="columnheader" key={w}>{w}</span>)}</div>
           <div role="row"><span role="rowheader">Borrow</span>{windows.map((w) => <span role="cell" key={w}>{pct(m.borrowApys[w])}</span>)}</div>
@@ -571,7 +571,7 @@ function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => v
             ['Oracle', addr(m.oracle)],
             ['Interest rate model', addr(m.irm)],
           ]} />
-          <p className="tiny muted" style={{ overflowWrap: 'anywhere' }}>
+          <p className="tiny muted wrap-anywhere">
             Morpho Read API, market {m.chainId}:{m.id}. Amounts are the API&apos;s raw base units, scaled by the loan token&apos;s decimals for display.
             APYs are realized averages over each window and exclude Merkl rewards. Liquidity now is what can be borrowed from this market;
             reallocatable liquidity could be moved in by the Public Allocator but is not guaranteed. Liquidation bonus = min(15%, 1 / (0.3 × LLTV + 0.7) − 1).

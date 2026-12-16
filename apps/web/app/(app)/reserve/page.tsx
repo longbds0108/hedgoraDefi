@@ -68,8 +68,8 @@ function ReserveCard({ token }: { token: Stable }) {
 
   return (
     <div className="card stack">
-      <div className="card-header" style={{ marginBottom: 0 }}>
-        <div className="row" style={{ gap: 10 }}><TokenIcon symbol={token} /><div><div className="card-title">{token} reserve</div><div className="card-sub">Repays {token} debt only</div></div></div>
+      <div className="card-header mb-0">
+        <div className="row gap-3"><TokenIcon symbol={token} /><div><div className="card-title">{token} reserve</div><div className="card-sub">Repays {token} debt only</div></div></div>
       </div>
       <Kv items={[
         ['In your wallet', `${fmtTok(r.wallet, d, 2)} ${token}`],

@@ -45,7 +45,7 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
 
   return (
     <div className="card stack">
-      <div className="card-header" style={{ marginBottom: 0 }}>
+      <div className="card-header mb-0">
         <Pair c={{ symbol: pos?.market.collateral.symbol ?? 'cirBTC', color: '#f7931a' }} d={{ symbol: stable, color: '#2775ca' }} sub={<span title={`Policy #${pol.id} · version ${pol.version}`}>{pos?.market.label ?? 'Protection'}</span>} />
         <PolicyBadge status={pol.expired ? 'expired' : pol.status === 'paused' ? 'paused' : 'active'} />
       </div>
@@ -65,7 +65,7 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
       </div>
       {fundsAlmostEmpty(pol.allocation, d, pol.params) && (
         <Notice tone="warning" role="status" title={FUNDS_ALMOST_EMPTY}>
-          <div className="row-wrap" style={{ justifyContent: 'space-between', gap: 10 }}>
+          <div className="row-wrap justify-between gap-3">
             <span>{cash(pol.allocation)} left: once the fee is taken out, a repayment would be under {MIN_MAX_PER_EXECUTION_DISPLAY}, which the contract refuses unless it clears the whole loan. Top up to keep the protection working.</span>
             <button className="btn btn-primary btn-sm" disabled={busy || data!.paused || readOnly} title={readOnly ? READ_ONLY_REASON : data!.paused ? PAUSED_REASON : undefined} onClick={() => setModal('topup')}>Top up</button>
           </div>
@@ -91,7 +91,7 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
       {(modal === 'add' || modal === 'remove') && <AllocationModal pol={pol} mode={modal} onClose={() => setModal(null)} />}
       <ConfirmDialog open={revoke} onClose={() => setRevoke(false)} danger confirmLabel="Stop protection" title="Stop protection and return funds?"
         onConfirm={() => send('Stop protection', [{ label: 'Stop protection and return the funds to your reserve', call: call('revokePolicy', [pol.id]) }])}>
-        <p style={{ margin: 0 }}>Nothing will repay this loan any more. The {cash(pol.allocation)} left returns to your Hedgora reserve, where you can withdraw it. You can protect the loan again later.</p>
+        <p className="m-0">Nothing will repay this loan any more. The {cash(pol.allocation)} left returns to your Hedgora reserve, where you can withdraw it. You can protect the loan again later.</p>
       </ConfirmDialog>
     </div>
   );
@@ -205,7 +205,7 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
           ['Health factor now', <HfValue key="h" hf={pos.hf} trigger={trigger ?? undefined} />],
           ['Free reserve', `${fmtTok(free, d, 2)} ${stable}`],
         ]} />
-        <div className="grid-2" style={{ gap: 12 }}>
+        <div className="grid-2 gap-3">
           <NumField label="Act at health factor" value={f.trigger} onChange={set('trigger')} error={e.trigger} hint={trigPrice ? `Reached at ${sign}${fmtAmt(trigPrice, 0)}` : 'Repay when HF falls to this'} />
           <NumField label="Repay up to health factor" value={f.target} onChange={set('target')} error={e.target} hint="Repay up to this HF" />
           <NumField label="Most per repayment" value={f.maxPer} onChange={set('maxPer')} suffix={stable} error={e.maxPer} hint={`At least ${fmtTok(minRepayBudget(d, tipBps ?? 0, tipMax ?? 0n), d, 2)}: a ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee`} />
@@ -213,9 +213,9 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
           <NumField label="Wait between repayments" value={f.cooldown} onChange={set('cooldown')} suffix="min" error={e.cooldown} hint="Minimum gap between repayments" />
           <NumField label="Expires in" value={f.days} onChange={set('days')} suffix="days" error={e.days} />
           <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={set('tipBps')} suffix="bps" error={e.tipBps} hint={`0 = no tip · max ${MAX_TIP_BPS} (0.50%)`} />
-          <NumField label="Fee cap per repayment" value={f.tipMax} onChange={set('tipMax')} suffix={stable} error={e.tipMax} hint={tipWarn ? <span style={{ color: 'var(--warning)' }}>{tipWarn}</span> : `0 = no tip · measured execution cost ${measuredCostShort()}`} />
+          <NumField label="Fee cap per repayment" value={f.tipMax} onChange={set('tipMax')} suffix={stable} error={e.tipMax} hint={tipWarn ? <span className="c-warning">{tipWarn}</span> : `0 = no tip · measured execution cost ${measuredCostShort()}`} />
         </div>
-        <label className="row tiny" style={{ gap: 8, alignItems: 'flex-start' }}>
+        <label className="row tiny gap-2 items-start">
           <input type="checkbox" checked={f.keeperOnly} onChange={(ev) => setF((s) => ({ ...s, keeperOnly: ev.target.checked }))} disabled={busy} />
           <span>Only Hedgora's allowlisted bots may repay. Off by default, so anyone can repay for you if Hedgora's bot is down.</span>
         </label>
@@ -292,7 +292,7 @@ export function TopUpModal({ pol, onClose }: { pol: PolicyLive; onClose: () => v
         <AmountField label="Amount" value={amt} onChange={setAmt} symbol={stable} decimals={d} max={max} error={error} disabled={busy}
           hint={<>From your wallet ({fmtTok(wallet, d, 2)} {stable}). Funds left now: {fmtTok(pol.allocation, d, 2)} {stable}.</>} />
         {need && (
-          <label className="row tiny" style={{ gap: 8 }}>
+          <label className="row tiny gap-2">
             <input type="checkbox" checked={mode === 'approve'} onChange={(ev) => setMode(ev.target.checked ? 'approve' : 'permit')} />
             <span>Approve with a transaction instead of a signature</span>
           </label>

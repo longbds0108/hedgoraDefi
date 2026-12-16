@@ -47,7 +47,7 @@ export function ArchitectureDiagram() {
   return (
     <div className="arch">
       <div className="frame arch-canvas" tabIndex={0} aria-label="Architecture diagram, scrollable">
-        <svg viewBox="0 0 952 440" className="chart-svg" style={{ minWidth: 760 }} role="group" aria-label="Hedgora data flow: off-chain components on the left, on-chain contracts on Arc on the right">
+        <svg viewBox="0 0 952 440" className="chart-svg arch-svg" role="group" aria-label="Hedgora data flow: off-chain components on the left, on-chain contracts on Arc on the right">
           <defs>
             <pattern id="onchain-grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="var(--grid)" /></pattern>
             <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -55,8 +55,8 @@ export function ArchitectureDiagram() {
             </marker>
           </defs>
           <rect x="500" y="10" width="444" height="424" fill="url(#onchain-grid)" stroke="var(--border-strong)" strokeDasharray="3 5" />
-          <text x="516" y="30" style={{ fill: 'var(--accent)', fontFamily: 'var(--font-ui)', fontSize: 13 }}>On-chain · Arc</text>
-          <text x="24" y="22" style={{ fill: 'var(--muted)', fontFamily: 'var(--font-ui)', fontSize: 13 }}>Off-chain</text>
+          <text className="f-accent text-ui fs-sm" x="516" y="30">On-chain · Arc</text>
+          <text className="f-muted text-ui fs-sm" x="24" y="22">Off-chain</text>
           {EDGES.map(([a, b, hot]) => {
             const d = edgePath(a, b);
             const active = sel === a || sel === b;
@@ -73,13 +73,13 @@ export function ArchitectureDiagram() {
             const on = sel === id;
             return (
               <g key={id} className="arch-node" data-active={on} transform={`translate(${n.x},${n.y})`} tabIndex={0} role="button"
-                aria-pressed={on} aria-label={`${n.label}: ${n.desc}`} style={{ cursor: 'pointer', outline: 'none' }}
+                aria-pressed={on} aria-label={`${n.label}: ${n.desc}`}
                 onClick={() => setSel(id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(id); } }} onMouseEnter={() => setSel(id)}>
                 <rect width={NW} height={NH} fill={on ? 'var(--elevated)' : 'var(--background)'} stroke={on ? 'var(--accent)' : 'var(--border-strong)'} />
                 {on && <path d={`M-4,6 V-4 H6 M${NW + 4},${NH - 6} V${NH + 4} H${NW - 6}`} fill="none" stroke="var(--accent)" />}
                 <rect x="12" y="13" width="5" height="5" fill={n.chain === 'on' ? 'var(--accent)' : 'none'} stroke={n.chain === 'on' ? 'none' : 'var(--muted)'} />
-                <text x="24" y="21" style={{ fill: 'var(--text)', fontFamily: 'var(--font-ui)', fontSize: 13.5, letterSpacing: '-0.01em' }}>{n.label}</text>
-                <text x="12" y="40" style={{ fill: on ? 'var(--accent)' : 'var(--muted)', fontFamily: 'var(--font-ui)', fontSize: 12 }}>{n.sub}</text>
+                <text x="24" y="21" className="arch-label">{n.label}</text>
+                <text x="12" y="40" className={`arch-sub ${on ? 'f-accent' : 'f-muted'}`}>{n.sub}</text>
               </g>
             );
           })}
@@ -90,7 +90,7 @@ export function ArchitectureDiagram() {
         <h3>{node.label}</h3>
         <span className="small muted">{node.sub}</span>
         <p>{node.desc}</p>
-        <p className="tiny muted" style={{ marginTop: 'auto' }}>Arc Testnet · unaudited · mock market</p>
+        <p className="tiny muted mt-auto">Arc Testnet · unaudited · mock market</p>
       </div>
     </div>
   );

@@ -50,7 +50,7 @@ export function SourceGate({ live, what = 'your positions' }: { live?: ReactNode
 function DeploymentCard() {
   const { net } = useApp();
   return (
-    <div className="card stack-sm" style={{ alignSelf: 'start' }}>
+    <div className="card stack-sm self-start">
       <div className="card-title">Hedgora on {net.label}</div>
       <Kv items={[
         ['Protection Manager', net.deployment.protectionManager ? 'Configured' : 'Not deployed'],
@@ -79,16 +79,16 @@ export function LiveWalletCard() {
           ['EURC', live.eurc !== null ? `${fmtAmt(live.eurc, 2)} EURC` : '—'],
           ['Block', live.block?.toString() ?? '—'],
           ['Read at', live.at ? new Date(live.at).toLocaleTimeString() : '—'],
-          ['Token contracts', <span key="u" className="row-wrap" style={{ gap: 12, justifyContent: 'flex-end' }}>
+          ['Token contracts', <span key="u" className="row-wrap gap-3 justify-end">
             <a className="link" href={explorerAddress(net, net.tokens.USDC.address)} target="_blank" rel="noreferrer">USDC ↗</a>
             <a className="link" href={explorerAddress(net, net.tokens.EURC.address)} target="_blank" rel="noreferrer">EURC ↗</a></span>],
         ]} />
       )}
       {live.status !== 'loading' && live.gas !== null && (
-        <p className="tiny muted" style={{ marginTop: 10 }}>On Arc, native USDC (18 dp, gas) and the ERC-20 interface (6 dp) are the same money, shown once here.</p>
+        <p className="tiny muted mt-3">On Arc, native USDC (18 dp, gas) and the ERC-20 interface (6 dp) are the same money, shown once here.</p>
       )}
-      {stale && <div style={{ marginTop: 12 }}><Notice tone="warning" role="alert" title="RPC unavailable, showing last values as stale">{live.error}</Notice></div>}
-      {address && !net.realFunds && (live.gas === 0n || live.eurc === 0n) && <p className="tiny muted" style={{ marginTop: 12 }}>No testnet {live.gas === 0n && live.eurc === 0n ? 'USDC or EURC' : live.gas === 0n ? 'USDC' : 'EURC'} yet? The <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> sends both on Arc Testnet.</p>}
+      {stale && <div className="mt-3"><Notice tone="warning" role="alert" title="RPC unavailable, showing last values as stale">{live.error}</Notice></div>}
+      {address && !net.realFunds && (live.gas === 0n || live.eurc === 0n) && <p className="tiny muted mt-3">No testnet {live.gas === 0n && live.eurc === 0n ? 'USDC or EURC' : live.gas === 0n ? 'USDC' : 'EURC'} yet? The <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> sends both on Arc Testnet.</p>}
     </div>
   );
 }

@@ -103,7 +103,7 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
           {PRESETS.map((p) => <button key={p} aria-pressed={drop === p && !customDrop} onClick={() => { setDrop(p); setCustomDrop(''); }}>{p === 0 ? 'Now' : `${p}%`}</button>)}
         </div>
         {variant === 'full' && (
-          <div className="input-group" style={{ width: 120 }}>
+          <div className="input-group input-w-sm">
             <input aria-label="Custom price change percent" placeholder="Custom" value={customDrop} inputMode="numeric"
               onChange={(e) => { const v = e.target.value; setCustomDrop(v); const n = parseInt(v, 10); if (!isNaN(n) && n > -100 && n <= 200) setDrop(n); }} />
             <span className="suffix">%</span>
@@ -122,9 +122,9 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
         <span className={`badge ${stateLabel.cls}`} role="status" aria-live="polite">{stateLabel.t}</span>
         <span className="badge badge-estimate">Estimate</span>
       </div>
-      <div className="grid-2" style={{ gap: 12 }}>
-        <div className="inset"><div className="label">Before · HF at scenario</div><div className="ed-num" style={{ margin: '8px 0 4px' }}>{hasErr ? '—' : fmtHf(res.hf)}</div><div className="tiny muted mono">now {fmtHf(base.hf)}</div></div>
-        <div className="inset" style={{ borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' }}><div className="label" style={{ color: 'var(--accent)' }}>After auto-repay</div><div className="ed-num t-primary" style={{ margin: '8px 0 4px' }}>{hasErr ? '—' : fmtHf(effPostHf)}</div><div className="tiny muted mono">target {form.target}</div></div>
+      <div className="grid-2 gap-3">
+        <div className="inset"><div className="label">Before · HF at scenario</div><div className="ed-num mt-2 mb-1">{hasErr ? '—' : fmtHf(res.hf)}</div><div className="tiny muted mono">now {fmtHf(base.hf)}</div></div>
+        <div className="inset b-accent"><div className="label c-accent">After auto-repay</div><div className="ed-num t-primary mt-2 mb-1">{hasErr ? '—' : fmtHf(effPostHf)}</div><div className="tiny muted mono">target {form.target}</div></div>
       </div>
       <dl className="kv">
         <div><dt>Trigger hit</dt><dd>{hasErr ? '—' : res.triggered ? 'Yes' : 'No'}</dd></div>
@@ -142,10 +142,10 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
 
   if (variant === 'landing') {
     return (
-      <div className="grid-2" style={{ gap: 24, alignItems: 'start' }}>
+      <div className="grid-2 gap-6 items-start">
         <div className="card stack">
           {presetRow}
-          <div className="grid-3" style={{ gap: 12 }}>
+          <div className="grid-3 gap-3">
             {field({ k: 'quantity', label: 'Collateral', suffix: 'cirBTC' })}
             {field({ k: 'basePrice', label: 'Price now', suffix: 'USD' })}
             {field({ k: 'debt', label: 'Debt', suffix: 'USDC' })}
@@ -170,27 +170,27 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
   // Headline result, read from the same `res` / `effRepay` / `effPostHf` as the detailed card, so it follows every change.
   const summary = (
     <section className="card stack" aria-labelledby="sim-result-title">
-      <div className="between" style={{ flexWrap: 'wrap' }}>
-        <div className="row-wrap" style={{ gap: 10 }}>
+      <div className="between flex-wrap">
+        <div className="row-wrap gap-3">
           <h2 id="sim-result-title" className="card-title">Example result</h2>
           <span className="badge badge-estimate">Hypothetical scenario</span>
         </div>
         <span className={`badge ${stateLabel.cls}`}>{stateLabel.t}</span>
       </div>
-      <div className="grid-3" style={{ gap: 12 }}>
+      <div className="grid-3 gap-3">
         <div className="inset">
           <div className="label">{drop > 0 ? 'Price rise' : 'Price drop'}</div>
-          <div className="ed-num" style={{ margin: '8px 0 4px' }}>{drop > 0 ? '+' : ''}{drop}%</div>
+          <div className="ed-num mt-2 mb-1">{drop > 0 ? '+' : ''}{drop}%</div>
           <div className="tiny muted mono">{colSym} at {money(parsed.inputs.price)}</div>
         </div>
         <div className="inset">
           <div className="label">Health factor</div>
-          <div className="ed-num" style={{ margin: '8px 0 4px' }}>{hasErr ? '—' : <>{fmtHf(res.hf)} <span className="muted" aria-hidden>→</span><span className="sr-only"> to </span> <span className="t-primary">{fmtHf(effPostHf)}</span></>}</div>
+          <div className="ed-num mt-2 mb-1">{hasErr ? '—' : <>{fmtHf(res.hf)} <span className="muted" aria-hidden>→</span><span className="sr-only"> to </span> <span className="t-primary">{fmtHf(effPostHf)}</span></>}</div>
           <div className="tiny muted mono">before → after auto-repay · trigger {form.trigger}</div>
         </div>
-        <div className="inset" style={{ borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' }}>
-          <div className="label" style={{ color: 'var(--accent)' }}>Repaid from reserve</div>
-          <div className="ed-num t-primary" style={{ margin: '8px 0 4px' }}>{hasErr ? '—' : `${fmtAmt(effRepay, 2)} ${sym}`}</div>
+        <div className="inset b-accent">
+          <div className="label c-accent">Repaid from reserve</div>
+          <div className="ed-num t-primary mt-2 mb-1">{hasErr ? '—' : `${fmtAmt(effRepay, 2)} ${sym}`}</div>
           <div className="tiny muted mono">debt {fmtAmt(parsed.inputs.debt, 2)} → {fmtAmt(effPostDebt, 2)} {sym}</div>
         </div>
       </div>
@@ -203,7 +203,7 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
       {summary}
       <div className="grid-sim">
         <div className="card stack">
-          <div className="card-header" style={{ marginBottom: 0 }}><div><div className="card-title">Advanced parameters</div><div className="card-sub">Position and policy behind the result. Nothing here sends a transaction.</div></div></div>
+          <div className="card-header mb-0"><div><div className="card-title">Advanced parameters</div><div className="card-sub">Position and policy behind the result. Nothing here sends a transaction.</div></div></div>
           <div className="field">
             <label className="field-label" htmlFor="sim-source">Start from</label>
             <select id="sim-source" className="form-field" value={sourceId} onChange={(e) => {
@@ -216,14 +216,14 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
               {positions.filter((p) => p.supported).map((p) => <option key={p.id} value={p.id}>{p.collateral.symbol}/{p.debt.symbol} · {p.protocol}</option>)}
             </select>
           </div>
-          <div className="grid-2" style={{ gap: 12 }}>
+          <div className="grid-2 gap-3">
             {field({ k: 'quantity', label: 'Collateral quantity' })}
             {field({ k: 'basePrice', label: 'Current price', suffix: fiat })}
             {field({ k: 'debt', label: 'Outstanding debt', suffix: sym })}
             {field({ k: 'lt', label: 'Liquidation threshold', suffix: '%' })}
           </div>
           <hr className="divider" />
-          <div className="grid-2" style={{ gap: 12 }}>
+          <div className="grid-2 gap-3">
             {field({ k: 'trigger', label: 'Trigger HF', hint: 'Repay when HF ≤ this' })}
             {field({ k: 'target', label: 'Target HF', hint: 'Repay up to this' })}
             {field({ k: 'allocation', label: 'Reserve allocation', suffix: sym })}

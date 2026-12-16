@@ -98,7 +98,7 @@ export function TestLoan({ onReady }: { onReady?: (marketKey: string) => void })
 
   return (
     <section className="card stack" aria-label="Try it with a test loan">
-      <div className="card-header" style={{ marginBottom: 0 }}>
+      <div className="card-header mb-0">
         <div>
           <div className="card-title">You have no loan yet</div>
           <div className="card-sub">Try protection with a test loan: three steps, about a minute.</div>

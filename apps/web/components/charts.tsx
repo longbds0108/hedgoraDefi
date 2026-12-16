@@ -26,7 +26,7 @@ export function HfLineChart({
   const step = Math.ceil(data.length / 6);
 
   return (
-    <figure style={{ margin: 0 }} className="stack-sm">
+    <figure className="stack-sm m-0">
       <svg className="chart-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={caption}
         onMouseLeave={() => setHover(null)}
         onMouseMove={(e) => {
@@ -52,11 +52,11 @@ export function HfLineChart({
         ))}
         {target !== undefined && <g>
           <line x1={pl} x2={W - pr} y1={sy(target)} y2={sy(target)} stroke="var(--success)" strokeDasharray="2 4" strokeWidth="1.2" />
-          <text x={W - pr + 6} y={sy(target) + 4} style={{ fill: 'var(--success)' }}>target</text>
+          <text className="f-success" x={W - pr + 6} y={sy(target) + 4}>target</text>
         </g>}
         {trigger !== undefined && <g>
           <line x1={pl} x2={W - pr} y1={sy(trigger)} y2={sy(trigger)} stroke="var(--warning)" strokeDasharray="6 5" strokeWidth="1.2" />
-          <text x={W - pr + 6} y={sy(trigger) + 4} style={{ fill: 'var(--warning)' }}>trigger</text>
+          <text className="f-warning" x={W - pr + 6} y={sy(trigger) + 4}>trigger</text>
         </g>}
         <path d={area} fill={`url(#g${gid})`} />
         <path d={path} fill="none" stroke="var(--primary)" strokeWidth="1.6" strokeLinejoin="round"
@@ -65,7 +65,7 @@ export function HfLineChart({
           <g key={ev.index}>
             <line x1={sx(ev.index)} x2={sx(ev.index)} y1={pt} y2={H - pb} stroke="var(--accent)" strokeDasharray="3 3" />
             <rect x={sx(ev.index) - 5} y={sy(data[ev.index].y) - 5} width="10" height="10" fill="var(--bg)" stroke="var(--accent)" />
-            <text x={sx(ev.index) + (sx(ev.index) > W * 0.6 ? -8 : 8)} y={pt + 10} textAnchor={sx(ev.index) > W * 0.6 ? 'end' : 'start'} style={{ fill: 'var(--accent)' }}>{ev.label}</text>
+            <text className="f-accent" x={sx(ev.index) + (sx(ev.index) > W * 0.6 ? -8 : 8)} y={pt + 10} textAnchor={sx(ev.index) > W * 0.6 ? 'end' : 'start'}>{ev.label}</text>
           </g>
         ))}
         {hover !== null && (
@@ -75,14 +75,14 @@ export function HfLineChart({
             <g transform={`translate(${Math.min(sx(hover) + 10, W - 130)},${Math.max(sy(data[hover].y) - 44, 4)})`}>
               <rect width="118" height="38" fill="var(--background)" stroke="var(--border-strong)" />
               <text x="10" y="16">{data[hover].x}</text>
-              <text x="10" y="30" style={{ fill: 'var(--text)' }}>{unit} {data[hover].y.toFixed(unit === 'HF' ? 2 : 0)}</text>
+              <text className="f-text" x="10" y="30">{unit} {data[hover].y.toFixed(unit === 'HF' ? 2 : 0)}</text>
             </g>
           </g>
         )}
       </svg>
       <details className="tiny muted">
-        <summary style={{ cursor: 'pointer' }}>View data table</summary>
-        <table className="data-table" style={{ marginTop: 8 }}>
+        <summary className="cursor-pointer">View data table</summary>
+        <table className="data-table mt-2">
           <caption className="sr-only">{caption}</caption>
           <thead><tr><th>Point</th><th className="r">{unit}</th></tr></thead>
           <tbody>{data.map((d, i) => <tr key={i}><td>{d.x}</td><td className="r mono">{d.y.toFixed(2)}</td></tr>)}</tbody>
@@ -111,26 +111,26 @@ export function RiskCurve({ price, quantity, lt, debt, postDebt, trigger, target
   const xTicks = [0.5, 0.75, 1, 1.25].map((k) => price * k);
   const valid = price > 0 && quantity > 0 && lt > 0;
   return (
-    <figure style={{ margin: 0 }} className="stack-sm">
+    <figure className="stack-sm m-0">
       <svg className="chart-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Health factor versus collateral price, before and after repayment">
         {yTicks.map((t) => <g key={t}><line x1={pl} x2={W - pr} y1={sy(t)} y2={sy(t)} stroke="var(--border)" /><text x={pl - 8} y={sy(t) + 4} textAnchor="end">{t.toFixed(2)}</text></g>)}
         {valid && xTicks.map((p) => <text key={p} x={sx(p)} y={H - 8} textAnchor="middle">{sign}{Math.round(p).toLocaleString('en-US')}</text>)}
         <rect x={pl} y={sy(1)} width={W - pl - pr} height={H - pb - sy(1)} fill="var(--danger-soft)" /><line x1={pl} x2={W - pr} y1={sy(1)} y2={sy(1)} stroke="var(--danger)" strokeOpacity=".6" />
-        <text x={W - pr - 8} y={H - pb - 8} textAnchor="end" style={{ fill: 'var(--danger)' }}>liquidation zone · HF &lt; 1.00</text>
+        <text className="f-danger" x={W - pr - 8} y={H - pb - 8} textAnchor="end">liquidation zone · HF &lt; 1.00</text>
         <line x1={pl} x2={W - pr} y1={sy(trigger)} y2={sy(trigger)} stroke="var(--warning)" strokeDasharray="6 5" />
         <line x1={pl} x2={W - pr} y1={sy(target)} y2={sy(target)} stroke="var(--success)" strokeDasharray="2 4" />
         {valid && <>
           <path d={line(debt)} fill="none" stroke="var(--muted)" strokeWidth="1.2" strokeDasharray="3 4" />
           {postDebt !== debt && <path d={line(postDebt)} fill="none" stroke="var(--primary)" strokeWidth="1.6" />}
           <line x1={sx(price)} x2={sx(price)} y1={pt} y2={H - pb} stroke="var(--accent)" strokeDasharray="3 3" />
-          <text x={sx(price) + (sx(price) > W * 0.7 ? -6 : 6)} y={pt + 10} textAnchor={sx(price) > W * 0.7 ? 'end' : 'start'} style={{ fill: 'var(--accent)' }}>scenario price</text>
+          <text className="f-accent" x={sx(price) + (sx(price) > W * 0.7 ? -6 : 6)} y={pt + 10} textAnchor={sx(price) > W * 0.7 ? 'end' : 'start'}>scenario price</text>
         </>}
       </svg>
       <div className="chart-legend">
-        <span style={{ color: 'var(--muted)' }}><i />Before repay</span>
-        <span style={{ color: 'var(--primary)' }}><i />After repay</span>
-        <span style={{ color: 'var(--warning)' }}><i className="dashed" />Trigger</span>
-        <span style={{ color: 'var(--success)' }}><i className="dashed" />Target</span>
+        <span className="c-muted"><i />Before repay</span>
+        <span className="c-accent"><i />After repay</span>
+        <span className="c-warning"><i className="dashed" />Trigger</span>
+        <span className="c-success"><i className="dashed" />Target</span>
       </div>
     </figure>
   );
@@ -140,12 +140,12 @@ export function RiskCurve({ price, quantity, lt, debt, postDebt, trigger, target
 export function AllocationBar({ segments, total, unit = 'USDC' }: { segments: { label: string; value: number; color: string }[]; total: number; unit?: string }) {
   return (
     <div className="stack-sm">
-      <div className="meter" style={{ height: 10 }} role="img" aria-label={segments.map((s) => `${s.label} ${s.value.toLocaleString('en-US')} ${unit}`).join(', ')}>
+      <div className="meter meter-lg" role="img" aria-label={segments.map((s) => `${s.label} ${s.value.toLocaleString('en-US')} ${unit}`).join(', ')}>
         {segments.map((s) => <span key={s.label} style={{ width: `${total > 0 ? (s.value / total) * 100 : 0}%`, background: s.color }} />)}
       </div>
       <div className="chart-legend">
         {segments.map((s) => (
-          <span key={s.label}><i style={{ background: s.color, height: 8, width: 8, borderRadius: 2 }} />{s.label} <b className="mono" style={{ color: 'var(--text)', fontWeight: 500 }}>{s.value.toLocaleString('en-US')}</b></span>
+          <span key={s.label}><i className="swatch" style={{ background: s.color }} />{s.label} <b className="mono c-text fw-500">{s.value.toLocaleString('en-US')}</b></span>
         ))}
       </div>
     </div>

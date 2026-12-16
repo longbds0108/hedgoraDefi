@@ -43,14 +43,14 @@ function Welcome() {
       </div>
       <div className="grid-2">
         <div className="inset stack-sm">
-          <div className="row-wrap" style={{ gap: 8 }}><IWallet size={18} /><strong>Connect wallet</strong></div>
+          <div className="row-wrap gap-2"><IWallet size={18} /><strong>Connect wallet</strong></div>
           <p className="small muted">See your loans on {net.label} and protect one.</p>
-          <button className="btn btn-primary" onClick={connect} disabled={connecting} style={{ justifySelf: 'start' }}>{connecting ? 'Connecting…' : 'Connect wallet'}</button>
+          <button className="btn btn-primary justify-self-start" onClick={connect} disabled={connecting}>{connecting ? 'Connecting…' : 'Connect wallet'}</button>
         </div>
         <div className="inset stack-sm">
-          <div className="row-wrap" style={{ gap: 8 }}><IGauge size={18} /><strong>Try the simulator</strong></div>
+          <div className="row-wrap gap-2"><IGauge size={18} /><strong>Try the simulator</strong></div>
           <p className="small muted">See how a repayment moves the liquidation price. No wallet needed.</p>
-          <Link className="btn btn-secondary" href="/simulator" style={{ justifySelf: 'start' }}>Try the simulator</Link>
+          <Link className="btn btn-secondary justify-self-start" href="/simulator">Try the simulator</Link>
         </div>
       </div>
     </section>
@@ -88,7 +88,7 @@ function HomeLive() {
 
 function CardHead({ pos, badge }: { pos: PositionLive; badge: React.ReactNode }) {
   return (
-    <div className="card-header" style={{ marginBottom: 0 }}>
+    <div className="card-header mb-0">
       <Pair c={{ symbol: pos.market.collateral.symbol, color: '#f7931a' }} d={{ symbol: pos.market.debt, color: '#2775ca' }} sub={pos.market.label} />
       {badge}
     </div>
@@ -111,11 +111,11 @@ function UnprotectedCard({ pos }: { pos: PositionLive }) {
       <CardHead pos={pos} badge={<PolicyBadge status="none" />} />
       <div className="stack-sm">
         <span className="tiny muted">Liquidation price</span>
-        <span style={{ fontSize: 26, fontVariantNumeric: 'tabular-nums' }}>{liq ? fmtMoney(liq, stable, pos.feedDecimals) : '—'}</span>
+        <span className="fs-2xl num">{liq ? fmtMoney(liq, stable, pos.feedDecimals) : '—'}</span>
         <span className="small">{pct !== null ? <>{assetName(pos.market.collateral.symbol)} is {pct.toFixed(1)} % above it, at {fmtMoney(pos.price, stable, pos.feedDecimals)}.</> : null} <span className="tiny muted">Health factor <HfValue hf={pos.hf} /> <InfoTip term="Health factor">Collateral value × liquidation threshold ÷ debt. Below 1.00 the loan can be liquidated; higher is safer.</InfoTip></span></span>
       </div>
       <StalePrice pos={pos} />
-      <Link className="btn btn-primary" href={`/protect?loan=${pos.market.key}`} style={{ justifySelf: 'start' }}><IShield size={16} />Protect this loan</Link>
+      <Link className="btn btn-primary justify-self-start" href={`/protect?loan=${pos.market.key}`}><IShield size={16} />Protect this loan</Link>
     </div>
   );
 }
@@ -150,9 +150,9 @@ function ProtectedCard({ pos, pol, items }: { pos: PositionLive; pol: PolicyLive
           <a className="link" href={explorerTx(net, recent.tx)} target="_blank" rel="noreferrer">See the transaction ↗</a>
         </Notice>
       )}
-      <div className="grid-2" style={{ gap: 12 }}>
-        <div className="stack-sm"><span className="tiny muted">Acts if {assetName(pos.market.collateral.symbol)} falls below</span><span style={{ fontSize: 22, fontVariantNumeric: 'tabular-nums' }}>{money(priceAt(pos.price, pv.triggerPriceRatio))}</span></div>
-        <div className="stack-sm"><span className="tiny muted">Liquidation price</span><span style={{ fontSize: 22, fontVariantNumeric: 'tabular-nums' }}>{liq ? money(liq) : '—'}</span></div>
+      <div className="grid-2 gap-3">
+        <div className="stack-sm"><span className="tiny muted">Acts if {assetName(pos.market.collateral.symbol)} falls below</span><span className="fs-xl num">{money(priceAt(pos.price, pv.triggerPriceRatio))}</span></div>
+        <div className="stack-sm"><span className="tiny muted">Liquidation price</span><span className="fs-xl num">{liq ? money(liq) : '—'}</span></div>
         <div className="stack-sm"><span className="tiny muted">Protection funds</span><span>{cash(pol.allocation)}</span></div>
         <div className="stack-sm"><span className="tiny muted">Repayments covered</span><span>{covered}</span></div>
       </div>

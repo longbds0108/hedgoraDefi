@@ -267,7 +267,7 @@ function TopUpFlow({ address }: { address: Address }) {
     <div className="stack">
       {!flow?.burnHash && (
         <div className="card stack">
-          <div className="card-header" style={{ marginBottom: 0 }}><div><div className="card-title">New top-up</div><div className="card-sub">Recipient on Arc: your connected address {shortAddr(address)}</div></div></div>
+          <div className="card-header mb-0"><div><div className="card-title">New top-up</div><div className="card-sub">Recipient on Arc: your connected address {shortAddr(address)}</div></div></div>
           <div className="field">
             <label className="field-label" htmlFor="topup-src">Source chain</label>
             <select id="topup-src" className="form-field" value={source} onChange={(e) => { setSource(e.target.value as SourceId); setAmt(''); }} disabled={!!busy}>

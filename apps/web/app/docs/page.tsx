@@ -25,14 +25,14 @@ export default function Docs() {
       <SiteNav />
       <main id="main" className="landing-container doc-layout">
         <nav className="doc-toc" aria-label="On this page">
-          <span className="technical-label" style={{ marginBottom: 8 }}>Documentation</span>
+          <span className="technical-label mb-2">Documentation</span>
           {TOC.map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}
         </nav>
         <article className="doc-body">
           <header className="stack">
             <span className="technical-label">System notes · v0 · testnet design</span>
             <h1 className="editorial-heading">How Hedgora protects a loan.</h1>
-            <p className="ed-lead" style={{ marginTop: 0 }}>A reference for the policy model, the maths and the trust boundaries. Where something is not built, this page says so.</p>
+            <p className="ed-lead mt-0">A reference for the policy model, the maths and the trust boundaries. Where something is not built, this page says so.</p>
           </header>
 
           <section id="overview">
@@ -105,7 +105,7 @@ actual   = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</pr
                   <dl key={id} className="kv">
                     <div><dt><b>{n.label}</b></dt><dd>{n.realFunds ? 'real funds' : 'test funds'}</dd></div>
                     <div><dt>Chain ID</dt><dd>{n.chainId}</dd></div>
-                    <div><dt>RPC</dt><dd style={{ wordBreak: 'break-all' }}>{n.rpc.replace('https://', '')}</dd></div>
+                    <div><dt>RPC</dt><dd className="break-all">{n.rpc.replace('https://', '')}</dd></div>
                     <div><dt>Explorer</dt><dd><a className="link" href={n.explorer} target="_blank" rel="noreferrer">{n.explorer.replace('https://', '')} ↗</a></dd></div>
                     {(['USDC', 'EURC', 'cirBTC'] as const).map((t) => (
                       <div key={t}><dt>{t}</dt><dd><a className="link" href={`${n.explorer}/address/${n.tokens[t].address}`} target="_blank" rel="noreferrer">{n.tokens[t].address.slice(0, 8)}…{n.tokens[t].address.slice(-6)} ↗</a> · {n.tokens[t].decimals} dp</dd></div>

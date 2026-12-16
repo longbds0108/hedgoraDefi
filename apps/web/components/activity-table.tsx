@@ -25,7 +25,7 @@ export function ActivityTable({ items, net, compact }: { items: ActivityItem[]; 
         const [title, detail] = describe(i, net);
         return (
           <tr key={`${i.tx}-${i.logIndex}`}>
-            <td>{title}</td><td style={{ whiteSpace: 'normal' }}>{detail}</td>
+            <td>{title}</td><td className="ws-normal">{detail}</td>
             <td className="r mono">{i.block.toLocaleString('en-US')}</td>
             <td className="r">{i.time ? fmtDate(i.time) : '—'}</td>
             <td className="r"><a className="link" href={explorerTx(net, i.tx)} target="_blank" rel="noreferrer">{i.tx.slice(0, 8)}… ↗</a></td>

@@ -65,7 +65,7 @@ export function PreviousVersion() {
 
   return (
     <section className="card stack" aria-labelledby="prev-title">
-      <div className="row-wrap" style={{ justifyContent: 'space-between', gap: 8 }}>
+      <div className="row-wrap justify-between gap-2">
         <h2 id="prev-title" className="card-title">Previous version</h2>
         <span className="badge">v{TESTNET_PREVIOUS_CORE.version}</span>
       </div>
@@ -74,17 +74,17 @@ export function PreviousVersion() {
         <a className="link" href={explorerAddress(net, pm)} target="_blank" rel="noreferrer">v3 manager ↗</a>). It still repays, but new protection is
         created on v4 only. Stop it here to get the funds back, then protect the loan again on v4.
       </Notice>
-      <ul className="stack-sm" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+      <ul className="stack-sm list-plain">
         {state.policies.map((p) => (
-          <li key={p.id.toString()} className="row-wrap" style={{ justifyContent: 'space-between', gap: 8 }}>
+          <li key={p.id.toString()} className="row-wrap justify-between gap-2">
             <span>Protection #{p.id.toString()} · {p.sym} · {p.status === 'active' ? 'Active' : 'Paused'}</span>
-            <span style={{ fontVariantNumeric: 'tabular-nums' }}>{cash(p.allocation, p.sym)}</span>
+            <span className="num">{cash(p.allocation, p.sym)}</span>
           </li>
         ))}
         {(['USDC', 'EURC'] as const).filter((s) => state.free[s] > 0n).map((s) => (
-          <li key={s} className="row-wrap" style={{ justifyContent: 'space-between', gap: 8 }}>
+          <li key={s} className="row-wrap justify-between gap-2">
             <span>v3 reserve, not in a policy · {s}</span>
-            <span style={{ fontVariantNumeric: 'tabular-nums' }}>{cash(state.free[s], s)}</span>
+            <span className="num">{cash(state.free[s], s)}</span>
           </li>
         ))}
       </ul>

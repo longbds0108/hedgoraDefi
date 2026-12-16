@@ -34,8 +34,8 @@ export default function Landing() {
               <div className="hero-copy-col">
                 <div>
                   <SplitHeading as="h1" id="hero-title" className="editorial-heading" parts={['Intelligent Protection.', { br: true }, { tone: 'Resilient Capital.' }]} />
-                  <p className="hero-sub" data-reveal="" style={{ '--d': '320ms' } as React.CSSProperties}>Loan protection on Arc. A USDC or EURC reserve repays part of a loan when its health factor reaches a trigger you set, within limits the contract enforces.</p>
-                  <div className="hero-actions" data-reveal="" style={{ '--d': '440ms' } as React.CSSProperties}>
+                  <p className="hero-sub d-320" data-reveal="">Loan protection on Arc. A USDC or EURC reserve repays part of a loan when its health factor reaches a trigger you set, within limits the contract enforces.</p>
+                  <div className="hero-actions d-440" data-reveal="">
                     <Link href="/simulator" className="luminous-button" data-magnetic="">Try the simulator</Link>
                     <a href="#system" className="text-link">How it works <span className="arr arr-down" aria-hidden>↓</span></a>
                   </div>
@@ -66,7 +66,7 @@ export default function Landing() {
               <div><dt>&lt; 1 s</dt><dd>Finality, per docs.arc.io. The repayment is final once its block commits.</dd></div>
               <div><dt>USDC</dt><dd>Native gas. Fees are paid in dollars, not a volatile token.</dd></div>
             </dl>
-            <Link href="/docs#architecture" className="text-link" style={{ marginTop: 40, display: 'inline-block' }}>Full architecture <span className="arr" aria-hidden>→</span></Link>
+            <Link href="/docs#architecture" className="text-link mt-8 inline-block">Full architecture <span className="arr" aria-hidden>→</span></Link>
           </div>
         </section>
 
@@ -116,7 +116,7 @@ export default function Landing() {
               <span className="technical-label">Execution receipt</span>
               <span className="lh-status">Illustrative example</span>
             </div>
-            <div className="evidence lh-bracket" data-reveal="" style={{ '--d': '120ms' } as React.CSSProperties}>
+            <div className="evidence lh-bracket d-120" data-reveal="">
               <div className="state">
                 <div className="between"><span className="label">Before</span><span className="pair-icons"><TokenIcon symbol="cirBTC" size={30} /><TokenIcon symbol="USDC" size={30} /></span></div>
                 <div><span className="label">Health factor</span><div className="big t-warning">1.20</div></div>
@@ -126,7 +126,7 @@ export default function Landing() {
                 <svg width="40" height="24" viewBox="0 0 40 24"><path d="M0 12h36M28 4l8 8-8 8" fill="none" stroke="currentColor" /></svg>
               </div>
               <div className="state">
-                <div className="between"><span className="label" style={{ color: 'var(--accent)' }}>After</span><span className="pair-icons"><TokenIcon symbol="cirBTC" size={30} /><TokenIcon symbol="USDC" size={30} /></span></div>
+                <div className="between"><span className="label c-accent">After</span><span className="pair-icons"><TokenIcon symbol="cirBTC" size={30} /><TokenIcon symbol="USDC" size={30} /></span></div>
                 <div><span className="label">Health factor</span><div className="big">1.60</div></div>
                 <dl className="kv"><div><dt>Debt</dt><dd>3,000 USDC</dd></div></dl>
               </div>
@@ -134,7 +134,7 @@ export default function Landing() {
             <div className="evidence-log" aria-label="Example event log">
               <div><span>ProtectionExecuted</span> repaid 1,000 USDC · example record</div>
             </div>
-            <p className="tiny muted" style={{ marginTop: 14 }}>Illustrative. 0.1 cirBTC at $60,000 with LT 80% and 4,000 USDC debt gives HF 1.20; repaying 1,000 USDC gives 1.60.</p>
+            <p className="tiny muted mt-4">Illustrative. 0.1 cirBTC at $60,000 with LT 80% and 4,000 USDC debt gives HF 1.20; repaying 1,000 USDC gives 1.60.</p>
           </div>
         </section>
 
@@ -160,7 +160,7 @@ export default function Landing() {
           <div className="access-copy">
             <span className="technical-label" data-reveal="">Access the system</span>
             <SplitHeading className="editorial-heading" parts={['Hold the line.']} />
-            <div className="hero-actions" data-reveal="" style={{ marginTop: 0, justifyContent: 'center', '--d': '240ms' } as React.CSSProperties}>
+            <div className="hero-actions mt-0 justify-center d-240" data-reveal="">
               <Link href="/home" className="luminous-button" data-magnetic="">Launch app</Link>
               <Link href="/simulator" className="text-link">Open the simulator <span className="arr" aria-hidden>→</span></Link>
             </div>

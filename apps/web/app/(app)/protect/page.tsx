@@ -60,10 +60,10 @@ function ProtectLive() {
   return (
     <div className="stack">
       {loans.length > 1 && (
-        <div role="radiogroup" aria-label="Loan to protect" className="grid-3" style={{ gap: 10 }}>
+        <div role="radiogroup" aria-label="Loan to protect" className="grid-3 gap-3">
           {loans.map((p) => (
             <button key={p.market.key} type="button" role="radio" aria-checked={p === pos} aria-pressed={p === pos} className="option-card" onClick={() => setKey(p.market.key)}>
-              <span className="between" style={{ gap: 8 }}>
+              <span className="between gap-2">
                 <strong>{assetName(p.market.collateral.symbol)} / {p.market.debt}</strong>
                 <PolicyBadge status={p.livePolicyId > 0n ? 'active' : 'none'} />
               </span>
@@ -280,14 +280,14 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
   const setO = (k: Field) => (v: string) => setOver((o) => ({ ...o, [k]: v }));
 
   return (
-    <div className="grid-2-1" style={{ alignItems: 'start' }}>
+    <div className="grid-2-1 items-start">
       <div className="stack">
         <div className="card stack-sm">
           <div className="between">
             <Pair c={{ symbol: pos.market.collateral.symbol, color: '#f7931a' }} d={{ symbol: stable, color: '#2775ca' }} sub={pos.market.label} />
             <PolicyBadge status="none" />
           </div>
-          <p style={{ margin: 0 }}>
+          <p className="m-0">
             You owe <strong>{cash(pos.debt)}</strong>. {asset} is at <strong>{money(pos.price)}</strong>; the loan can be liquidated if it falls to <strong>{liqNow ? money(liqNow) : '—'}</strong>
             {liqNow ? <> ({distanceToLiquidationPct(pos.price, liqNow)?.toFixed(1)} % lower)</> : null}.
           </p>
@@ -302,7 +302,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
         <div className="card stack-sm">
           <div className="card-title">How early should it act? <InfoTip term="HF 1.30 → 1.60">Each preset names two health factors: the level that starts a repayment, and the level the repayment brings the loan back up to.</InfoTip></div>
           {readErr && <Notice tone="danger" role="alert" title="Could not preview this loan">{readErr}</Notice>}
-          <div role="radiogroup" aria-label="Preset" className="grid-3" style={{ gap: 10 }}>
+          <div role="radiogroup" aria-label="Preset" className="grid-3 gap-3">
             {KEYS.map((k) => {
               const p = PRESETS[k];
               const o = open?.[k];
@@ -328,13 +328,13 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
           {pendingPreset && (
             <Notice tone="warning" role="alert" title={`Switching to ${PRESETS[pendingPreset].name} resets your Advanced changes`}>
               <span className="tiny">Changed: {edited.map((k) => FIELD_LABEL[k]).join(', ')}.</span>
-              <div className="row-wrap" style={{ gap: 8, marginTop: 8 }}>
+              <div className="row-wrap gap-2 mt-2">
                 <button ref={confirmRef} type="button" className="btn btn-secondary btn-sm" onClick={() => setPendingPreset(null)}>Keep my changes</button>
                 <button type="button" className="btn btn-primary btn-sm" onClick={usePresetValues}>Use preset values</button>
               </div>
             </Notice>
           )}
-          <p className="tiny muted" style={{ margin: 0 }}>{PRESET_NOTE}</p>
+          <p className="tiny muted m-0">{PRESET_NOTE}</p>
         </div>
 
         <div className="card stack-sm">
@@ -345,7 +345,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
               Wallet: {cash(wallet)}{free > 0n ? <>, reserve: {cash(free)}</> : null}.{stable === 'USDC' ? ' Max keeps 0.10 in the wallet for network fees.' : ''}
             </>} />
           {free > 0n && (
-            <label className="row small" style={{ gap: 8 }}>
+            <label className="row small gap-2">
               <input type="checkbox" checked={useReserve} onChange={(ev) => setUseReserve(ev.target.checked)} disabled={busy} />
               <span>Use {cash(free)} already in your reserve</span>
             </label>
@@ -353,8 +353,8 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
           {wallet === 0n && free === 0n && <Notice tone="warning" title={`No ${stable} in this wallet`}>Get test {stable} from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">{net.funding.label} ↗</a>, then come back.</Notice>}
 
           <details className="inset">
-            <summary style={{ cursor: 'pointer' }}>Advanced{edited.length ? ` · ${edited.length} changed` : ''}</summary>
-            <div className="grid-2" style={{ gap: 12, marginTop: 12 }}>
+            <summary className="cursor-pointer">Advanced{edited.length ? ` · ${edited.length} changed` : ''}</summary>
+            <div className="grid-2 gap-3 mt-3">
               <NumField label="Act at health factor" value={f.trigger} onChange={setO('trigger')} error={e.trigger} hint={hint('trigger', 'Trigger HF')} />
               <NumField label="Repay up to health factor" value={f.target} onChange={setO('target')} error={e.target} hint={hint('target', 'Target HF')} />
               <NumField label="Most per repayment" value={f.maxPer} onChange={setO('maxPer')} suffix={stable} error={e.maxPer} hint={hint('maxPer', `At least ${fmtTok(minRepayBudget(d, tipBps ?? 0, tipMax ?? 0n), d, 2)}: a ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee`)} />
@@ -365,10 +365,10 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
               <NumField label="Fee cap per repayment" value={f.tipMax} onChange={setO('tipMax')} suffix={stable} error={e.tipMax} hint={hint('tipMax')} />
             </div>
             {edited.length > 0 && (
-              <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop: 12 }} onClick={() => setOver({})}>Reset to preset</button>
+              <button type="button" className="btn btn-ghost btn-sm mt-3" onClick={() => setOver({})}>Reset to preset</button>
             )}
             {needApproval && (
-              <label className="row tiny" style={{ gap: 8, marginTop: 12 }}>
+              <label className="row tiny gap-2 mt-3">
                 <input type="checkbox" checked={mode === 'approve'} onChange={(ev) => setMode(ev.target.checked ? 'approve' : 'permit')} />
                 <span>Approve with a transaction instead of a signature (for wallets that cannot sign permits)</span>
               </label>
@@ -377,7 +377,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
         </div>
       </div>
 
-      <div className="card stack" style={{ position: 'sticky', top: 90 }}>
+      <div className="card stack sticky-panel">
         <div className="card-title">What you are signing</div>
         {tooSmall && (
           <Notice tone="warning" role="alert" title={`First repayment under ${MIN_MAX_PER_EXECUTION_DISPLAY} ${stable}`}>
@@ -389,7 +389,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
           </Notice>
         )}
         {tooSmall ? null : terms && funds !== null && sel ? (
-          <ul className="stack-sm" style={{ margin: 0, paddingLeft: 18 }}>
+          <ul className="stack-sm list-indent">
             <li>{plan && plan.fromReserve > 0n && plan.fromWallet > 0n
               ? <><strong>{cash(funds)}</strong> is set aside for this loan only: <strong>{cash(plan.fromReserve)}</strong> from your Hedgora reserve and <strong>{cash(plan.fromWallet)}</strong> from your wallet.</>
               : plan && plan.fromReserve > 0n
@@ -401,7 +401,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
             <li>Stop protection at any time and get the unused funds back. It ends on {fmtDate(data!.blockTime + days! * 86400)}.</li>
           </ul>
         ) : (
-          <p className="muted" style={{ margin: 0 }}>{readErr ? 'The preview is unavailable.' : !open ? 'Reading the loan…' : 'Fix the highlighted field to see the summary.'}</p>
+          <p className="muted m-0">{readErr ? 'The preview is unavailable.' : !open ? 'Reading the loan…' : 'Fix the highlighted field to see the summary.'}</p>
         )}
         <button className="btn btn-primary btn-block" disabled={busy || !terms || !sel || !!blocked} title={blocked ?? undefined} onClick={submit}>
           {busy ? 'Waiting for your wallet…' : needApproval ? 'Approve & protect' : 'Protect'}

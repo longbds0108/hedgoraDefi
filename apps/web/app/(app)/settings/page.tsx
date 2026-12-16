@@ -23,13 +23,13 @@ export default function SettingsPage() {
       </div>
 
       {tab === 'General' && (
-        <div className="card stack" role="tabpanel" style={{ maxWidth: 760 }}>
+        <div className="card stack panel-narrow" role="tabpanel">
           <Row title="Dark theme" desc="Switch between dark and light semantic themes."><Switch checked={theme === 'dark'} onChange={toggleTheme} label="Dark theme" /></Row>
           <Row title="Language" desc="Only English is available at the moment.">
-            <select aria-label="Language" className="form-field" style={{ width: 180 }} value="en" disabled><option value="en">English</option></select>
+            <select aria-label="Language" className="form-field field-w-sm" value="en" disabled><option value="en">English</option></select>
           </Row>
           <Row title="Timezone" desc="Daily limits always use the UTC calendar day, whatever is shown here.">
-            <select aria-label="Timezone" className="form-field" style={{ width: 180 }} value={tz} onChange={(e) => { setTz(e.target.value); localStorage.setItem('hedgora:tz', e.target.value); }}>
+            <select aria-label="Timezone" className="form-field field-w-sm" value={tz} onChange={(e) => { setTz(e.target.value); localStorage.setItem('hedgora:tz', e.target.value); }}>
               <option value="utc">UTC</option><option value="local">Browser local time</option>
             </select>
           </Row>
@@ -55,7 +55,7 @@ export default function SettingsPage() {
           <div className="stack-lg">
           <div className="card stack">
             <div className="card-title">Both networks, live</div>
-            <div className="grid-2" style={{ gap: 12 }}>{NETWORK_IDS.map((id) => <NetHeartbeat key={id} id={id} selected={network === id} />)}</div>
+            <div className="grid-2 gap-3">{NETWORK_IDS.map((id) => <NetHeartbeat key={id} id={id} selected={network === id} />)}</div>
             <p className="tiny muted">Each network is polled on its own, side by side. Switching only changes which one Hedgora reads your wallet from.</p>
           </div>
           <div className="card stack">
@@ -70,14 +70,14 @@ export default function SettingsPage() {
       )}
 
       {tab === 'Security' && (
-        <div className="card stack" role="tabpanel" style={{ maxWidth: 760 }}>
+        <div className="card stack panel-narrow" role="tabpanel">
           <Kv items={[['Policy authorisations', 'None on-chain'], ['USDC / EURC allowance to ReserveVault', 'None (no vault address)'], ['Keeper permissions', 'Bounded executeProtection only, by design']]} />
           <p className="tiny muted">Hedgora never shows or stores private keys, seed phrases or RPC secrets.</p>
         </div>
       )}
 
       {tab === 'Notifications' && (
-        <div className="card" role="tabpanel" style={{ maxWidth: 760 }}>
+        <div className="card panel-narrow" role="tabpanel">
           <Notice tone="neutral" title="No notification channels are active">Email, Telegram and webhook alerts are planned. They will only appear here once delivery actually works, so you never rely on an alert that cannot arrive.</Notice>
         </div>
       )}
@@ -108,8 +108,8 @@ export default function SettingsPage() {
 
 function Row({ title, desc, children }: { title: string; desc: string; children: React.ReactNode }) {
   return (
-    <div className="between" style={{ padding: '6px 0', borderBottom: '1px dashed var(--border)', flexWrap: 'wrap' }}>
-      <div><div style={{ fontWeight: 500 }}>{title}</div><div className="small muted">{desc}</div></div>
+    <div className="between settings-row">
+      <div><div className="fw-500">{title}</div><div className="small muted">{desc}</div></div>
       {children}
     </div>
   );
@@ -120,8 +120,8 @@ function NetHeartbeat({ id, selected }: { id: NetworkId; selected: boolean }) {
   const st = useNetworkStatus(id);
   return (
     <div className="inset stack-sm" data-selected={selected}>
-      <div className="between small"><span className="row" style={{ gap: 8 }}><span className={`status-dot ${st.state === 'online' ? 'is-monitoring' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />{n.label}</span>{selected && <span className="badge badge-accent">Selected</span>}</div>
-      <div className="mono" style={{ fontSize: 20 }}>{st.state === 'online' ? `#${fmtBlock(st.block)}` : st.state === 'offline' ? 'Unreachable' : '…'}</div>
+      <div className="between small"><span className="row gap-2"><span className={`status-dot ${st.state === 'online' ? 'is-monitoring' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />{n.label}</span>{selected && <span className="badge badge-accent">Selected</span>}</div>
+      <div className="mono fs-xl">{st.state === 'online' ? `#${fmtBlock(st.block)}` : st.state === 'offline' ? 'Unreachable' : '…'}</div>
       <div className="tiny muted">Chain {n.chainId} · {st.latency !== null ? `${st.latency} ms` : 'no response yet'} · {n.realFunds ? 'real funds' : 'test funds'}</div>
     </div>
   );

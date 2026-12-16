@@ -5,8 +5,8 @@
    Tokens: seven text sizes (--text-*), a 4px spacing grid (--space-*), four radii (--r-*),
    health-factor colours (--hf-*). Mono (--font-data) is for numbers, addresses, hashes and code only.
    Layout is mobile-first: base rules are the phone layout, and min-width queries at 480, 768, 1024
-   and 1280px add the larger ones. Every app rule sits in @layer app, so the reduced-motion reset at
-   the end (unlayered) wins without !important.
+   and 1280px add the larger ones. Every app rule sits in @layer app and utility classes in @layer utilities
+   (declared after it, so they win); the reduced-motion reset at the end (unlayered) wins without !important.
    ========================================================================== */
 
 @layer app {
@@ -1695,13 +1695,18 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .notice-more summary:hover { color: var(--accent); }
 .notice-more[open] summary { margin-bottom: var(--space-2); }
 
-/* ---------- Utilities (last in the layer, so they win over a component class of the same weight) ---------- */
+}
+/* Utilities: a layer after app, so a utility class wins over any app rule (as the inline styles it replaced did),
+   whatever the selector weight. The reduced-motion reset below stays unlayered and wins over both. */
+@layer utilities {
 .m-0 { margin: 0; }
+.mt-0 { margin-top: 0; }
 .mt-1 { margin-top: var(--space-1); }
 .mt-2 { margin-top: var(--space-2); }
 .mt-3 { margin-top: var(--space-3); }
 .mt-4 { margin-top: var(--space-4); }
 .mt-6 { margin-top: var(--space-6); }
+.mt-7 { margin-top: var(--space-7); }
 .mt-8 { margin-top: var(--space-8); }
 .mt-auto { margin-top: auto; }
 .mb-0 { margin-bottom: 0; }
@@ -1747,6 +1752,55 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .f-danger { fill: var(--danger); }
 .f-muted { fill: var(--muted); }
 .f-text { fill: var(--foreground); }
+.c-success { color: var(--success); }
+.c-text { color: var(--foreground); }
+.b-accent { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.bt { border-top: 1px solid var(--border); }
+.flex-wrap { flex-wrap: wrap; }
+.justify-items-center { justify-items: center; }
+.capitalize { text-transform: capitalize; }
+.cursor-pointer { cursor: pointer; }
+.ws-normal { white-space: normal; }
+.fs-sm { font-size: var(--text-sm); }
+.fs-lg { font-size: var(--text-lg); }
+.fs-xl { font-size: var(--text-xl); }
+.fs-2xl { font-size: var(--text-2xl); }
+.p-2 { padding: var(--space-2); }
+.pb-0 { padding-bottom: 0; }
+.my-1 { margin-block: var(--space-1); }
+/* Reveal delays on the landing (read by [data-reveal]) */
+.d-120 { --d: 120ms; }
+.d-240 { --d: 240ms; }
+.d-320 { --d: 320ms; }
+.d-440 { --d: 440ms; }
+/* Single-use classes that replaced inline styles; kept in this layer so they win as the inline styles did. */
+.panel-narrow { max-width: 760px; }
+.field-w-sm { width: 180px; max-width: 100%; }
+.input-w-sm { width: 120px; }
+.settings-row { padding: var(--space-2) 0; border-bottom: 1px dashed var(--border); }
+.sticky-panel { position: sticky; top: 88px; }
+.list-indent { margin: 0; padding-left: var(--space-5); }
+.list-plain { list-style: none; padding: 0; margin: 0; }
+.not-found { min-height: 70dvh; display: grid; place-items: center; text-align: center; }
+.not-found h1 { font-size: var(--text-display); }
+.sk-first { width: 90px; }
+.sk-cell { width: 64px; margin-left: auto; }
+.sk-chart { height: 140px; }
+.glow-line { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 45%, transparent)); }
+.halo-usdc { fill: color-mix(in srgb, var(--usdc) 18%, transparent); filter: blur(10px); }
+.halo-usdc.is-strong { fill: color-mix(in srgb, var(--usdc) 35%, transparent); filter: blur(9px); }
+.crosshair.is-tl { left: 4%; top: 3%; }
+.crosshair.is-br { right: 3%; bottom: 3%; }
+.footer-blurb { max-width: 320px; }
+.arch-svg { min-width: 760px; }
+.arch-node { cursor: pointer; outline: none; }
+.arch-label { fill: var(--foreground); font-family: var(--font-ui); font-size: var(--text-sm); letter-spacing: -0.01em; }
+.arch-sub { font-family: var(--font-ui); font-size: var(--text-xs); }
+.meter-lg { height: 8px; }
+.swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
+.menu-head { padding: var(--space-2) var(--space-3) var(--space-3); }
+.drawer-nav { margin: calc(-1 * var(--space-6)) calc(-1 * var(--space-3)); }
+.drawer-nav-status { padding: var(--space-2) var(--space-5); }
 }
 @keyframes status-pulse { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 40%, transparent); } to { box-shadow: 0 0 0 8px color-mix(in srgb, var(--success) 0%, transparent); } }
 @keyframes fade-in { from { opacity: 0; } }

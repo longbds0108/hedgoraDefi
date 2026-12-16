@@ -25,11 +25,11 @@ export function PriceLab() {
   if (!feeds.length) return null;
   return (
     <section id="price-lab" className="card stack" aria-label="Testnet price lab">
-      <div className="card-header" style={{ marginBottom: 0 }}>
+      <div className="card-header mb-0">
         <div><div className="card-title">Testnet price lab</div><div className="card-sub">Move the mock cirBTC price and watch the keeper respond. One shared feed per market: a change moves every position on it. Mock feeds only, never a real oracle. {FEED_NOTE}</div></div>
       </div>
       <div className="grid-2">{feeds.map((p) => <FeedControl key={p.market.feed} p={p} />)}</div>
-      <p className="tiny muted" style={{ margin: 0 }}>
+      <p className="tiny muted m-0">
         The keeper acts on its next round when a policy&apos;s health factor is at or below its trigger and the price is fresh (younger than {ago(data.maxOracleAge)}).
         Prices older than that block execution on purpose. {net.label} only.
       </p>
@@ -80,10 +80,10 @@ function FeedControl({ p }: { p: PositionLive }) {
             <span className="suffix">{sign}</span>
           </div>
           {next !== null && next > 0n && p.hf === null && (
-            <p className="tiny" style={{ margin: 0 }}>You have no debt on this market. The new price applies to every position on it, so other wallets&apos; policies react the same way.</p>
+            <p className="tiny m-0">You have no debt on this market. The new price applies to every position on it, so other wallets&apos; policies react the same way.</p>
           )}
           {next !== null && next > 0n && p.hf !== null && (
-            <p className="tiny" style={{ margin: 0 }}>
+            <p className="tiny m-0">
               At {sign}{fmtTok(next, dec, 0)} your HF here becomes <HfValue hf={nextHf} trigger={policy?.params.trigger} />.
               {policy ? (crosses ? <> At or below trigger {fmtHf(policy.params.trigger)}: the keeper repays on its next round{policy.quote?.skip === 'Cooldown' ? ', after the cooldown ends' : ''}.</> : <> Above trigger {fmtHf(policy.params.trigger)}: no repayment.</>) : ' No policy protects this position.'}
             </p>
@@ -92,7 +92,7 @@ function FeedControl({ p }: { p: PositionLive }) {
             <button className="btn btn-primary btn-sm" disabled={busy || readOnly || !next || next <= 0n} onClick={() => next && set(next, 'Set mock price')}>Set price</button>
             <button className="btn btn-secondary btn-sm" disabled={busy || readOnly || p.price <= 0n} onClick={() => set(p.price, 'Refresh mock price')} title="Re-post the same price so it is fresh again">Refresh same price</button>
           </div>
-          {policy?.quote && policy.quote.skip !== 'None' && policy.quote.skip !== 'AboveTrigger' && <p className="tiny muted" style={{ margin: 0 }}>Policy #{policy.id.toString()} right now: {SKIP_TEXT[policy.quote.skip]}</p>}
+          {policy?.quote && policy.quote.skip !== 'None' && policy.quote.skip !== 'AboveTrigger' && <p className="tiny muted m-0">Policy #{policy.id.toString()} right now: {SKIP_TEXT[policy.quote.skip]}</p>}
         </>
       ) : (
         <Notice tone="neutral">Only the feed owner can move this test price. Connect the operator&apos;s keeper wallet to use the lab.</Notice>

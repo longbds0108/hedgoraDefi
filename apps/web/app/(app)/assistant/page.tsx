@@ -92,13 +92,13 @@ export default function AssistantPage() {
           <div className="chat-thread" aria-live="polite">
             {msgs.length === 0 ? (
               <div className="stack chat-empty">
-                <span className="eyebrow" style={{ color: 'var(--muted)' }}>Ask about your loans and protection</span>
+                <span className="eyebrow c-muted">Ask about your loans and protection</span>
                 <span className="tiny muted">Answers use the on-chain snapshot read by the server at the moment you ask. The model explains; it never signs or sends anything.</span>
               </div>
             ) : msgs.map((m, i) => (
               <div key={i} className={`chat-msg is-${m.role}${m.error ? ' is-error' : ''}`}>
                 {m.role === 'assistant' && !m.content && busy ? <span className="muted tiny">Reading on-chain data and thinking…</span> : m.role === 'assistant' && !m.error ? <Markdown text={m.content} /> : m.content}
-                {m.role === 'assistant' && m.basis && m.content && <div className={`tiny ${m.basis.startsWith('The on-chain snapshot could not') ? 't-warning' : 'muted'}`} style={{ marginTop: 6 }}>{m.basis}</div>}
+                {m.role === 'assistant' && m.basis && m.content && <div className={`tiny ${m.basis.startsWith('The on-chain snapshot could not') ? 't-warning' : 'muted'} mt-2`}>{m.basis}</div>}
               </div>
             ))}
             <div ref={endRef} />
@@ -107,11 +107,11 @@ export default function AssistantPage() {
             {PROMPTS.map((p) => <button key={p} className="chip" disabled={!ready || busy} onClick={() => ask(p)}>{p}</button>)}
           </div>
           <form className="input-group" onSubmit={(e) => { e.preventDefault(); ask(input); }}>
-            <input aria-label="Message" placeholder={ready ? 'Ask about your health factor, reserve or policy…' : 'Assistant unavailable'} value={input} maxLength={4000}
-              onChange={(e) => setInput(e.target.value)} disabled={!ready} style={{ fontFamily: 'var(--font-ui)' }} />
+            <input className="text-ui" aria-label="Message" placeholder={ready ? 'Ask about your health factor, reserve or policy…' : 'Assistant unavailable'} value={input} maxLength={4000}
+              onChange={(e) => setInput(e.target.value)} disabled={!ready} />
             <button className="icon-btn" type="submit" disabled={!ready || busy || !input.trim()} aria-label="Send"><ISend size={16} /></button>
           </form>
-          <p className="tiny muted" style={{ margin: 0 }}>AI answers can be wrong. Check numbers on the Positions and Protection screens before you sign anything. Not financial advice.</p>
+          <p className="tiny muted m-0">AI answers can be wrong. Check numbers on the Positions and Protection screens before you sign anything. Not financial advice.</p>
         </section>
 
         <aside className="card stack chat-context" aria-label="Context">

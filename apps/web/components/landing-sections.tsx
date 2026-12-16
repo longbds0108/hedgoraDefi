@@ -57,7 +57,7 @@ export function RiskStudy() {
           <div className="coin coin-lg">
             <span className="coin-halo" aria-hidden />
             <TokenIcon symbol="cirBTC" size={76} />
-            <span className="coin-meta"><span className="label">Collateral</span><b>0.1 cirBTC</b><span className="mono small" style={{ color: cur.bare <= 1.3 ? 'var(--warning)' : 'var(--secondary)' }}>${priceAt(drop).toLocaleString('en-US')}</span></span>
+            <span className="coin-meta"><span className="label">Collateral</span><b>0.1 cirBTC</b><span className={`mono small ${cur.bare <= 1.3 ? 'c-warning' : 'c-secondary'}`}>${priceAt(drop).toLocaleString('en-US')}</span></span>
           </div>
           <span className="loan-link" aria-hidden><i /></span>
           <div className="coin">
@@ -72,13 +72,13 @@ export function RiskStudy() {
         <div className="lh-presets" role="group" aria-label="Scenario presets">
           {[10, 20, 30].map((p) => <button key={p} type="button" aria-pressed={drop === p} onClick={() => setDrop(p)}>−{p}%</button>)}
         </div>
-        <label className="range-row" style={{ borderTop: '1px solid var(--border)' }}>
+        <label className="range-row bt">
           <span className="between"><span className="label">BTC price</span><output>${priceAt(drop).toLocaleString('en-US')}</output></span>
           <input type="range" min={0} max={40} step={0.25} value={drop} onChange={(e) => setDrop(Number(e.target.value))} aria-label="BTC price drop, percent" />
         </label>
       </div>
 
-      <figure className="frame" style={{ margin: 0 }}>
+      <figure className="frame m-0">
         <svg className="chart-svg" viewBox={`0 0 ${W} ${H}`} role="img"
           aria-label={`Illustrative model. At a ${drop}% BTC drop the unprotected health factor is ${cur.bare.toFixed(2)} and the protected one is ${cur.prot.toFixed(2)}.`}>
           <defs>
@@ -90,17 +90,17 @@ export function RiskStudy() {
           {[0, 10, 20, 30, 40].map((d) => <text key={d} x={sx(d)} y={H - 10} textAnchor="middle">{d ? `−${d}` : 0}%</text>)}
           <rect x={pl} y={sy(1.0)} width={W - pl - pr} height={sy(lo) - sy(1.0)} fill="url(#liq-hatch)" />
           <line x1={pl} x2={W - pr} y1={sy(1.0)} y2={sy(1.0)} stroke="var(--danger)" strokeOpacity=".7" />
-          <text x={W - pr + 8} y={sy(1.0) + 4} style={{ fill: 'var(--danger)' }}>LIQ 1.00</text>
+          <text className="f-danger" x={W - pr + 8} y={sy(1.0) + 4}>LIQ 1.00</text>
           <line x1={pl} x2={W - pr} y1={sy(1.3)} y2={sy(1.3)} stroke="var(--warning)" strokeDasharray="6 5" />
-          <text x={W - pr + 8} y={sy(1.3) + 4} style={{ fill: 'var(--warning)' }}>TRIG 1.30</text>
+          <text className="f-warning" x={W - pr + 8} y={sy(1.3) + 4}>TRIG 1.30</text>
           <line x1={pl} x2={W - pr} y1={sy(1.6)} y2={sy(1.6)} stroke="var(--success)" strokeDasharray="2 4" />
-          <text x={W - pr + 8} y={sy(1.6) + 4} style={{ fill: 'var(--success)' }}>TGT 1.60</text>
+          <text className="f-success" x={W - pr + 8} y={sy(1.6) + 4}>TGT 1.60</text>
           <path d={line('bare')} fill="none" stroke="var(--muted)" strokeDasharray="3 4" />
-          <path d={line('prot')} fill="none" stroke="var(--accent)" strokeWidth="1.6" style={{ filter: 'drop-shadow(0 0 6px rgba(180,223,255,.45))' }} />
+          <path d={line('prot')} fill="none" stroke="var(--accent)" strokeWidth="1.6" className="glow-line" />
           {execs.map((p) => (
             <g key={p.drop}>
               <rect x={sx(p.drop) - 5} y={sy(p.prot) - 5} width="10" height="10" fill="none" stroke="var(--accent)" />
-              <text x={sx(p.drop) + 9} y={sy(p.prot) - 9} style={{ fill: 'var(--accent)' }}>REPAY</text>
+              <text className="f-accent" x={sx(p.drop) + 9} y={sy(p.prot) - 9}>REPAY</text>
             </g>
           ))}
           <line x1={sx(liqDrop)} x2={sx(liqDrop)} y1={sy(1.0) - 6} y2={sy(1.0) + 6} stroke="var(--danger)" />
@@ -108,12 +108,12 @@ export function RiskStudy() {
           <circle cx={sx(drop)} cy={sy(cur.bare)} r="3" fill="var(--muted)" />
           <circle cx={sx(drop)} cy={sy(cur.prot)} r="3.5" fill="var(--accent)" />
         </svg>
-        <figcaption className="chart-legend" style={{ marginTop: 12 }}>
-          <span style={{ color: 'var(--accent)' }}><i />With policy</span>
+        <figcaption className="chart-legend mt-3">
+          <span className="c-accent"><i />With policy</span>
           <span><i className="dashed" />Unprotected</span>
           <span className="illustrative-tag">Illustrative</span>
         </figcaption>
-        <p className="tiny muted" style={{ marginTop: 10 }}>
+        <p className="tiny muted mt-3">
           Starts at ${Math.round(base).toLocaleString('en-US')} {live.state === 'live' ? 'from the testnet USD feed' : live.state === 'loading' ? '(reading the feed…)' : '(example price)'}.
           Trigger 1.30, target 1.60. Not a backtest.
         </p>
@@ -161,7 +161,7 @@ export function PolicyLab() {
         <p className="policy-sentence">
           At HF <b>{trigger.toFixed(2)}</b>, repay up to <b>{perExec.toLocaleString('en-US')} USDC</b> to restore <b>{target.toFixed(2)}</b>.
         </p>
-        <div style={{ marginTop: 32 }}>
+        <div className="mt-7">
           {rows.map(([label, v, min, max, step, set, fmt], i) => (
             <label key={label} className="range-row">
               <span className="between"><span className="label"><span className="lh-id" aria-hidden>{`0${i + 1} / ${PARAM_IDS[i]}`}</span>{label}</span><output>{fmt(v)}</output></span>
@@ -170,16 +170,16 @@ export function PolicyLab() {
           ))}
         </div>
       </div>
-      <div className="frame lh-bracket stack-lg" style={{ alignSelf: 'start' }}>
-        <div className="row" style={{ gap: 14 }}>
+      <div className="frame lh-bracket stack-lg self-start">
+        <div className="row gap-4">
           <span className="pair-icons"><TokenIcon symbol="cirBTC" size={34} /><TokenIcon symbol="USDC" size={34} /></span>
-          <span><b style={{ fontWeight: 500 }}>cirBTC / USDC</b><span className="tiny muted" style={{ display: 'block' }}>Illustrative · 2,500 USDC debt · LT 80%</span><span className="tiny muted" style={{ display: 'block' }}>Trigger price: {trigger.toFixed(2)} × 2,500 ÷ (0.1 × 0.8) = {Math.round(trigPrice).toLocaleString('en-US')} USD per cirBTC</span></span>
+          <span><b className="fw-500">cirBTC / USDC</b><span className="tiny muted block">Illustrative · 2,500 USDC debt · LT 80%</span><span className="tiny muted block">Trigger price: {trigger.toFixed(2)} × 2,500 ÷ (0.1 × 0.8) = {Math.round(trigPrice).toLocaleString('en-US')} USD per cirBTC</span></span>
         </div>
         <div className="preview-grid">
           <div><span className="label">Trigger price</span><span className="ed-num">{fmtUsd(w(String(Math.round(trigPrice))))}</span></div>
           <div><span className="label">Repayment</span><span className="ed-num">{fmtAmt(r.actualRepay)}</span><p>USDC</p></div>
           <div><span className="label">HF after</span><span className={`ed-num ${r.state === 'partial' ? 't-warning' : r.state === 'insufficient' ? 't-danger' : ''}`}>{fmtHf(r.postHF)}</span><p>{r.limitedBy ? LIMIT_TEXT[r.limitedBy] : '—'}</p></div>
-          <div><span className="label">State</span><span className="ed-num" style={{ textTransform: 'capitalize' }}>{r.state === 'full' ? 'Full' : r.state}</span></div>
+          <div><span className="label">State</span><span className="ed-num capitalize">{r.state === 'full' ? 'Full' : r.state}</span></div>
         </div>
         {errList.length > 0 && <div className="notice notice-warning" role="alert"><div className="stack-sm">{errList.map((e) => <span key={e}>{e}</span>)}</div></div>}
         <Link href="/protect" className="text-link">Configure in app →</Link>
@@ -200,14 +200,14 @@ export function ReserveFlow() {
     return `M530,${y} C610,${y} 620,${y2} 700,${y2}`;
   });
   return (
-    <figure className="frame" style={{ margin: 0 }}>
+    <figure className="frame m-0">
       <svg className="chart-svg" viewBox="0 0 800 360" role="img" aria-label="Diagram: allocated stablecoins in the owner's reserve flows only through the repay executor into the designated debt position. Free balance stays withdrawable.">
         <g>
           <rect x="40" y="56" width="110" height="238" fill="none" stroke="var(--border-strong)" />
           <rect x="40" y="56" width="110" height="140" fill="var(--primary-soft)" stroke="var(--accent)" strokeOpacity=".6" />
-          <text x="40" y="44" style={{ fill: 'var(--accent)' }}>[ STABLE_RESERVE ]</text>
+          <text className="f-accent" x="40" y="44">[ STABLE_RESERVE ]</text>
           <text x="50" y="80">ALLOCATED</text>
-          <circle cx="95" cy="138" r="34" fill="rgba(39,117,202,.18)" style={{ filter: 'blur(10px)' }} />
+          <circle cx="95" cy="138" r="34" className="halo-usdc" />
           <image href="/tokens/usdc.png" x="71" y="114" width="48" height="48" />
           <text x="50" y="222">FREE</text>
           <image href="/tokens/usdc.png" x="80" y="242" width="28" height="28" opacity=".45" />
@@ -220,19 +220,19 @@ export function ReserveFlow() {
         ))}
         <g transform="translate(500 176)">
           <rect x="-30" y="-30" width="60" height="60" fill="var(--background)" stroke="var(--accent)" />
-          <circle r="20" fill="rgba(39,117,202,.35)" style={{ filter: 'blur(9px)' }} />
+          <circle r="20" className="halo-usdc is-strong" />
           <image href="/brand/hedgora-mark.png" x="-21" y="-21" width="42" height="42" />
         </g>
-        <text x="460" y="128" style={{ fill: 'var(--accent)' }}>[ REPAY_EXECUTOR ]</text>
+        <text className="f-accent" x="460" y="128">[ REPAY_EXECUTOR ]</text>
         {out.map((d, i) => (
           <g key={i}><path className="thread" d={d} stroke="rgba(180,223,255,.4)" /><path className="thread-pulse" d={d} stroke="#fff" style={{ animationDelay: `${0.3 + i * 0.5}s` }} /></g>
         ))}
         <g>
           <rect x="700" y="132" width="64" height="88" fill="none" stroke="var(--border-strong)" />
-          <text x="700" y="120" style={{ fill: 'var(--accent)' }}>DEBT</text>
+          <text className="f-accent" x="700" y="120">DEBT</text>
           <image href="/tokens/btc.png" x="711" y="146" width="28" height="28" />
           <image href="/tokens/usdc.png" x="729" y="160" width="28" height="28" />
-          <text x="710" y="208" style={{ fill: 'var(--success)' }}>HF ↑</text>
+          <text className="f-success" x="710" y="208">HF ↑</text>
         </g>
       </svg>
     </figure>

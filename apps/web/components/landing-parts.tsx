@@ -226,8 +226,8 @@ export function HeroArt() {
           })}
         </div>
       )}
-      <span className="crosshair" style={{ left: '4%', top: '3%' }} />
-      <span className="crosshair" style={{ right: '3%', bottom: '3%' }} />
+      <span className="crosshair is-tl" />
+      <span className="crosshair is-br" />
     </div>
   );
 }
@@ -277,7 +277,7 @@ export function SiteFooter({ wordmark = false }: { wordmark?: boolean }) {
         <div className="footer-grid">
           <div className="stack">
             <BrandMark />
-            <p style={{ maxWidth: 320 }}>Loan protection on Arc: programmable risk policies and USDC or EURC reserves.</p>
+            <p className="footer-blurb">Loan protection on Arc: programmable risk policies and USDC or EURC reserves.</p>
           </div>
           <div><h4>System</h4><ul><li><Link href="/#product">Product</Link></li><li><Link href="/#app">The app</Link></li><li><Link href="/#status">Status</Link></li><li><Link href="/docs#architecture">Architecture</Link></li><li><Link href="/#security">Security</Link></li><li><Link href="/docs">Documentation</Link></li></ul></div>
           <div><h4>Application</h4><ul><li><Link href="/home">Home</Link></li><li><Link href="/protect">Protect</Link></li><li><Link href="/reserve">Reserve</Link></li><li><Link href="/simulator">Simulator</Link></li><li><Link href="/activity">Activity</Link></li></ul></div>

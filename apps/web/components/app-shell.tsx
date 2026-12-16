@@ -41,7 +41,7 @@ function NavList({ onNavigate, moreOpen }: { onNavigate?: () => void; moreOpen?:
     <nav className="sidebar-nav" aria-label="App">
       <div className="nav-group">
         {NAV_MAIN.map(([href, label, code]) => <NavLink key={href} href={href} label={label} code={code} onNavigate={onNavigate} />)}
-        <button type="button" className="nav-item" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={{ width: '100%' }}>
+        <button type="button" className="nav-item w-full" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           <span className="nav-code">{open ? '−' : '+'}</span><span className="nav-label">More</span>
         </button>
       </div>
@@ -95,20 +95,20 @@ function WalletMenu() {
     );
   }
   return (
-    <div style={{ position: 'relative' }} ref={ref}>
+    <div className="relative" ref={ref}>
       {source === 'wrong-network' && (
-        <button className="btn btn-danger-outline btn-sm" onClick={switchNetwork} style={{ marginRight: 8 }}>Wrong network · Switch</button>
+        <button className="btn btn-danger-outline btn-sm mr-2" onClick={switchNetwork}>Wrong network · Switch</button>
       )}
       <button className="wallet-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <img className="avatar" src="/brand/hedgora-mark.png" alt="" aria-hidden width={18} height={18} /><span className="wallet-address">{shortAddr(address)}</span><IChevronDown size={14} />
       </button>
       {open && (
         <div className="menu" role="menu">
-          <div style={{ padding: '8px 10px 12px' }} className="stack-sm">
+          <div className="stack-sm menu-head">
             <span className="tiny muted">Connected wallet</span>
-            <span className="wallet-address small" style={{ wordBreak: 'break-all' }}>{address}</span>
+            <span className="wallet-address small break-all">{address}</span>
             {source === 'live' ? (
-              <div className="kv tiny" style={{ marginTop: 4 }}>
+              <div className="kv tiny mt-1">
                 <div><dt>USDC · also pays gas</dt><dd>{live.gas !== null ? fmtAmt(live.gas, 4) : '—'}</dd></div>
                 <div><dt>EURC</dt><dd>{live.eurc !== null ? fmtAmt(live.eurc, 2) : '—'}</dd></div>
                 <div><dt>Block</dt><dd>{live.block?.toString() ?? '—'}{live.status === 'error' && <span className="t-warning"> · stale</span>}</dd></div>
@@ -122,7 +122,7 @@ function WalletMenu() {
           <a role="menuitem" className="menu-item" href={explorerAddress(net, address)} target="_blank" rel="noreferrer"><IExternal size={16} />View on explorer</a>
           {source === 'live' && <button role="menuitem" className="menu-item" onClick={refresh}><IRefresh size={16} />Refresh balances</button>}
           {source === 'wrong-network' && <button role="menuitem" className="menu-item" onClick={switchNetwork}><IChevron size={16} />Switch wallet to {net.label}</button>}
-          <hr className="divider" style={{ margin: '6px 0' }} />
+          <hr className="divider my-1" />
           <button role="menuitem" className="menu-item t-danger" onClick={() => { disconnect(); setOpen(false); }}>Disconnect</button>
         </div>
       )}
@@ -148,10 +148,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         <NavList />
         <div className="sidebar-foot">
           <div className="sidebar-status">
-            <div className="technical-label" style={{ marginBottom: 6 }}>System</div>
+            <div className="technical-label mb-2">System</div>
             <NetworkStatus variant="inline" />
           </div>
-          <button className="nav-item" style={{ width: '100%' }} onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed}>
+          <button className="nav-item w-full" onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed}>
             <span className="nav-code">{collapsed ? '»' : '«'}</span><span className="nav-label">Collapse</span>
           </button>
         </div>
@@ -168,12 +168,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             <WalletMenu />
           </div>
         </header>
-        {walletError && <div className="page-container" style={{ paddingBottom: 0 }}><div className="notice notice-danger" role="alert">{walletError}</div></div>}
-        <main id="main" style={{ flex: 1 }}>{children}</main>
+        {walletError && <div className="page-container pb-0"><div className="notice notice-danger" role="alert">{walletError}</div></div>}
+        <main className="flex-1" id="main">{children}</main>
       </div>
       <BottomBar onMore={() => setMobileOpen(true)} />
       <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} title="Hedgora" side="left">
-        <div style={{ margin: '-24px -12px' }}><NavList onNavigate={() => setMobileOpen(false)} moreOpen /><div className="sidebar-status" style={{ padding: '8px 22px' }}><NetworkSwitch /></div></div>
+        <div className="drawer-nav"><NavList onNavigate={() => setMobileOpen(false)} moreOpen /><div className="sidebar-status drawer-nav-status"><NetworkSwitch /></div></div>
       </Drawer>
     </div>
   );
