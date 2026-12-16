@@ -110,7 +110,7 @@ function HomeLoans({ net }: { net: ReturnType<typeof useApp>['net'] }) {
         <>
           <GetStarted connected loans={loans.length} protectedCount={protectedCount} />
           <section className="stack-sm" aria-labelledby="loan-health-title">
-            <h2 id="loan-health-title" className="card-title">Loan health</h2>
+            <h2 id="loan-health-title" className="card-title">Loan health <InfoTip term="Health factor">Collateral value × liquidation threshold ÷ debt. Below 1.00 the loan can be liquidated; higher is safer.</InfoTip></h2>
             <div className="grid-2">
               {loans.map((p) => {
                 const pol = p.livePolicyId > 0n ? d.policies.find((x) => x.id === p.livePolicyId) : undefined;
