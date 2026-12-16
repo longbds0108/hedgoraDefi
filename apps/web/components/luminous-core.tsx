@@ -8,6 +8,7 @@ type Mode = 'pending' | 'animated' | 'still' | 'fallback';
 /**
  * Luminous Protection Core.
  * WebGL artwork is imported only in the browser, after the page is interactive and the stage is near the viewport.
+ * Under 768px and under prefers-reduced-motion WebGL is not started; the static CoreFallback stays.
  * Reduced motion and data-saver requests get a single rendered still frame. Every other device animates at full quality;
  * if the frame rate is too low, the scene remounts with lighter geometry (see onSlow in lib/core-scene).
  * No WebGL → a hand-built SVG composition is kept.
@@ -28,6 +29,8 @@ export const LuminousCore = forwardRef<HTMLDivElement, { variant?: 'hero' | 'acc
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Reduced motion: no WebGL at all. The static vector composition (CoreFallback) stays on screen.
     if (reduce) { setMode('fallback'); return; }
+    // Phones and small tablets (under 768px): no WebGL at all, the static composition stays. three.js is never requested there.
+    if (window.matchMedia('(max-width: 767.98px)').matches) { setMode('fallback'); return; }
     const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
     const saveData = !!nav.connection?.saveData;
     // Still frames are only for data-saver requests. Every other device, phones included, starts at full quality.
