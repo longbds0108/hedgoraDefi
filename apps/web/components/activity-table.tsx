@@ -36,6 +36,17 @@ export function ActivityTable({ items, net, compact }: { items: ActivityItem[]; 
   );
 }
 
+/** Filter groups for the Activity page. */
+export type ActivityGroup = 'repayment' | 'policy' | 'reserve' | 'liquidation';
+export function activityGroup(i: ActivityItem): ActivityGroup {
+  switch (i.kind) {
+    case 'ProtectionExecuted': return 'repayment';
+    case 'Liquidated': return 'liquidation';
+    case 'Deposited': case 'Withdrawn': return 'reserve';
+    default: return 'policy';
+  }
+}
+
 const STATUS = ['None', 'Active', 'Paused', 'Revoked'];
 const fmtHf3 = (x: bigint) => (x > 10n ** 30n ? '∞' : (Number(x / 10n ** 12n) / 1e6).toFixed(3));
 function describe(i: ActivityItem, net: ArcNetwork): [string, string] {

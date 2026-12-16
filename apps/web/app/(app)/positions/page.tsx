@@ -72,9 +72,44 @@ function PositionsLive() {
   return (
     <div className="stack">
       <TxPanel />
-      <div className="grid-2">{data!.positions.map((p) => <PositionCard key={p.market.key} p={p} onManage={() => setOpen(p.market.key)} />)}</div>
+      {data!.positions.every((p) => p.debt === 0n) && (
+        <div className="card"><EmptyState icon={<ILayers />} title="No loans yet" body="A loan is collateral you borrow against. Protect one once you have it, or open a test position in a market below." action={<Link className="btn btn-primary btn-sm" href="/protect"><IShield size={16} />Protect a loan</Link>} /></div>
+      )}
+      {/* Desktop: one table; phones and tablets: one card per market. Same data, same actions. */}
+      <PositionsTable rows={data!.positions} onManage={(k) => setOpen(k)} />
+      <div className="grid-2 pos-cards">{data!.positions.map((p) => <PositionCard key={p.market.key} p={p} onManage={() => setOpen(p.market.key)} />)}</div>
       {!net.readOnly && <PriceLab />}
       {current && <ManageDrawer p={current} initialOp={initialOp} onClose={() => { setOpen(null); setInitialOp(undefined); }} />}
+    </div>
+  );
+}
+
+function PositionsTable({ rows, onManage }: { rows: PositionLive[]; onManage: (key: string) => void }) {
+  const { net } = useApp();
+  const { data } = usePortfolio();
+  return (
+    <div className="card pos-table">
+      <div className="data-table-wrapper"><table className="data-table">
+        <caption className="sr-only">Markets and your positions in them</caption>
+        <thead><tr><th scope="col">Market</th><th scope="col" className="r">Debt</th><th scope="col" className="r">Collateral</th><th scope="col">Health</th><th scope="col">Protection</th><th scope="col"><span className="sr-only">Action</span></th></tr></thead>
+        <tbody>
+          {rows.map((p) => {
+            const policy = data!.policies.find((x) => x.id === p.livePolicyId);
+            const dDec = net.tokens[p.market.debt].decimals;
+            const empty = p.collateral === 0n && p.debt === 0n;
+            return (
+              <tr key={p.market.key}>
+                <td><Pair c={{ symbol: p.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: p.market.debt, color: 'var(--usdc)' }} sub={p.market.label} /></td>
+                <td className="r num">{empty ? '—' : `${fmtTok(p.debt, dDec, 2)} ${p.market.debt}`}</td>
+                <td className="r num">{empty ? '—' : `${fmtTok(p.collateral, p.market.collateral.decimals, 4)} ${p.market.collateral.symbol}`}</td>
+                <td>{empty ? <span className="badge">No position</span> : <HealthBadge hf={p.hf} trigger={policy?.params.trigger} showHf />}</td>
+                <td>{policy ? <PolicyBadge status={policy.expired ? 'expired' : policy.status === 'none' ? 'revoked' : policy.status} /> : <span className="tiny muted">Not protected</span>}</td>
+                <td className="r"><button className="btn btn-secondary btn-sm" onClick={() => onManage(p.market.key)}>{empty ? 'View market' : 'Manage'}</button></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table></div>
     </div>
   );
 }
