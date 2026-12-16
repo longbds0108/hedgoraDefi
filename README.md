@@ -1,5 +1,7 @@
 # Hedgora
 
+Internal history: [HANDOFF.md](HANDOFF.md) (work log and plan) and [ArcShield_Master_Blueprint.md](ArcShield_Master_Blueprint.md) (original specification, earlier name ArcShield).
+
 > Your collateral falls. Your debt adjusts. Automatically.
 
 **Read first: [JUDGE.md](JUDGE.md)**, a one-page summary with the contract addresses, explorer links, test counts and known limits.
