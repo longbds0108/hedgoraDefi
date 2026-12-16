@@ -77,7 +77,8 @@ function SourcePill() {
 }
 
 /** Quiet: a secondary button, used on Home where the page itself carries the one primary Connect action. */
-function WalletMenu({ quiet = false }: { quiet?: boolean }) {
+/** hideWhenDisconnected: on pages whose content already offers the one Connect wallet button, the header omits its own. */
+function WalletMenu({ hideWhenDisconnected = false }: { hideWhenDisconnected?: boolean }) {
   const { address, connect, connecting, disconnect, source, switchNetwork, live, refresh, net } = useApp();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -91,8 +92,9 @@ function WalletMenu({ quiet = false }: { quiet?: boolean }) {
   }, [open]);
 
   if (!address) {
+    if (hideWhenDisconnected) return null;
     return (
-      <button className={`btn ${quiet ? 'btn-secondary' : 'btn-primary'} btn-sm`} onClick={connect} disabled={connecting} aria-busy={connecting}>
+      <button className="btn btn-primary btn-sm" onClick={connect} disabled={connecting} aria-busy={connecting}>
         <IWallet size={16} />{connecting ? 'Connecting…' : 'Connect wallet'}
       </button>
     );
@@ -168,7 +170,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="desktop-only"><NetworkSwitch /></span>
             <span className="desktop-only"><SourcePill /></span>
             <ThemeToggle />
-            <WalletMenu quiet={path === '/home'} />
+            <WalletMenu hideWhenDisconnected={path === '/home' || path === '/protect'} />
           </div>
         </header>
         {walletError && <div className="page-container pb-0"><div className="notice notice-danger" role="alert">{walletError}</div></div>}
