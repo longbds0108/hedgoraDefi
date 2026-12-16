@@ -5,14 +5,16 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NETWORKS, NETWORK_IDS } from '@/lib/chain';
 import { fmtBlock, useNetworkStatus } from '@/lib/network';
 import { compute, fmtAmt, fmtHf, hfAtPrice, toNum, w } from '@/lib/risk';
+import { PRESETS } from '@/lib/presets';
+import { EXAMPLE, exampleDebt } from './landing-example';
 import { IArrowRight, IBolt, ILock, IShield, ISpark, IWallet } from './icons';
 
-/* ---------- Simulator preview: the simulator's own hypothetical scenario (0.1 cirBTC at $80,000, 4,000 USDC debt, LT 80%) ---------- */
+/* ---------- Simulator preview: the shared example position (landing-example.ts), hypothetical only ---------- */
 const SIM = (() => {
-  const quantity = w('0.1'), price = w('80000'), debt = w('4000'), lt = w('0.8');
+  const quantity = EXAMPLE.quantity, price = w(String(EXAMPLE.price)), debt = exampleDebt(EXAMPLE.price), lt = EXAMPLE.lt;
   const pts = Array.from({ length: 21 }, (_, i) => toNum(hfAtPrice({ quantity, lt, debt }, (price * BigInt(100 - i * 2)) / 100n) ?? 0n));
-  const shock = compute({ quantity, price: (price * 80n) / 100n, debt, lt, trigger: w('1.3'), target: w('1.6'),
-    allocation: w('1500'), maxPerExecution: w('1000'), remainingDaily: w('1500') });
+  const shock = compute({ quantity, price: (price * 80n) / 100n, debt, lt, trigger: EXAMPLE.trigger, target: EXAMPLE.target,
+    allocation: EXAMPLE.allocation, maxPerExecution: EXAMPLE.maxPerExecution, remainingDaily: EXAMPLE.daily });
   return { pts, shock };
 })();
 
@@ -48,6 +50,17 @@ const LIVE = 'Live on Arc Testnet';
 
 const TILES: Tile[] = [
   {
+    href: '/protect', title: 'Protect', tag: LIVE, tone: 'live',
+    text: 'Pick a loan, a protection preset and the funds to reserve. One policy, signed once.',
+    preview: (
+      <ul className="tour-rows">
+        {Object.values(PRESETS).map((p) => (
+          <li key={p.key} className="tour-tier-row"><span className="tour-tier">{p.name}</span><span>trigger {toNum(p.trigger).toFixed(2)} → target {toNum(p.target).toFixed(2)}</span></li>
+        ))}
+      </ul>
+    ),
+  },
+  {
     href: '/home', title: 'Home', tag: LIVE, tone: 'live',
     text: 'Every loan, its liquidation price and its protection on one screen.',
     preview: (
@@ -66,6 +79,16 @@ const TILES: Tile[] = [
           <li key={t} className="tour-tier-row"><span className={`tour-tier tier-${t}`}>{l}</span><span>{d}</span></li>
         ))}
       </ul>
+    ),
+  },
+  {
+    href: '/reserve', title: 'Reserve', tag: LIVE, tone: 'live',
+    text: 'USDC and EURC split into free balance, which you can withdraw, and what each policy has allocated.',
+    preview: (
+      <div className="tour-kpis is-empty">
+        {['Free', 'Allocated'].map((l) => <div key={l}><span className="label">{l}</span><i className="tour-skel" /></div>)}
+        <span className="tour-empty-note">Filled from your wallet and Hedgora contracts. No sample numbers.</span>
+      </div>
     ),
   },
   {
@@ -135,7 +158,7 @@ export function AppTour() {
 const ACTORS: { icon: ReactNode; who: string; can: string; cannot: string }[] = [
   { icon: <IWallet size={22} />, who: 'You, the owner', can: 'Deposit, withdraw free balance, create, edit, pause and revoke policies.', cannot: 'Spend another owner’s reserve.' },
   { icon: <IBolt size={22} />, who: 'Any executor', can: 'Call executeProtection once the health factor is at or below the trigger, and earn the policy’s tip, if set. A policy can restrict this to allowlisted keepers.', cannot: 'Choose the amount, the recipient or any limit.' },
-  { icon: <ILock size={22} />, who: 'The admin', can: 'Allowlist keepers. Enable or disable lending adapters and set the maximum oracle age, each 24 hours after announcing it on-chain. Pause new exposure (new policies, added funds). Each pause lasts at most 7 days; the admin can pause again.', cannot: 'Reach any user reserve, change a policy’s limits, or stop execution, revokes and withdrawals.' },
+  { icon: <ILock size={22} />, who: 'The admin', can: 'Allowlist keepers. Enable or disable lending adapters and set the maximum oracle age, each 24 hours after announcing it on-chain. Pause new exposure (new policies, added funds). Each pause lasts at most 7 days. After a pause ends, the admin must wait 7 days before pausing again.', cannot: 'Reach any user reserve, change a policy’s limits, or stop execution, revokes and withdrawals.' },
   { icon: <ISpark size={22} />, who: 'The assistant', can: 'Read the context you share and draft a policy for you to review.', cannot: 'Hold keys, sign or raise a limit.' },
 ];
 

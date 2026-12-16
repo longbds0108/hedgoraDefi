@@ -1080,9 +1080,11 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 }
 @media (min-width: 1024px) {
   .site-nav .links { display: flex; }
-  .tour-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .actor-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+/* Eight app screens: two columns, then four, so no row is left short. */
+@media (min-width: 768px) { .tour-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1280px) { .tour-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 /* Ecosystem ticker: no motion when the user asks for less; scroll by hand instead. */
 @media (prefers-reduced-motion: reduce) {
   .hero-strip { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
@@ -1697,6 +1699,49 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .notice-more summary:hover { color: var(--accent); }
 .notice-more[open] summary { margin-bottom: var(--space-2); }
 
+
+/* Hero status line: one quiet line under the actions, not a banner */
+.hero-status { margin-top: var(--space-4); font: 400 var(--text-xs)/var(--lh-body) var(--font-ui); letter-spacing: 0.02em; color: var(--ink-muted); }
+
+/* Evidence: two loans on the same price path, one protected, one not (JUDGE.md, proof on contract v4) */
+.proof { display: grid; gap: 0; }
+.proof-grid { display: grid; border: 1px solid var(--border); }
+.proof-col { padding: clamp(20px, 3vw, 32px); display: grid; gap: var(--space-5); align-content: start; min-width: 0; }
+.proof-col.is-protected { background: var(--surface); }
+.proof-col + .proof-col { border-top: 1px solid var(--border); }
+.proof-col header { display: grid; gap: var(--space-1); }
+.proof-sub { font: 400 var(--text-sm)/var(--lh-body) var(--font-ui); color: var(--secondary); }
+.proof-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
+.proof-steps li { display: grid; grid-template-columns: minmax(0, 13ch) minmax(0, 1fr); gap: var(--space-3); align-items: baseline; font-size: var(--text-sm); line-height: var(--lh-body); color: var(--secondary); }
+.proof-steps b { color: var(--foreground); font-weight: 500; }
+.proof-hf { font: 400 var(--text-sm)/var(--lh-body) var(--font-data); color: var(--foreground); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.proof-col.is-protected .proof-hf { color: var(--accent); }
+.proof-tx { display: inline-flex; align-items: center; gap: 4px; font: 400 var(--text-xs)/1.2 var(--font-data); white-space: nowrap; }
+.proof-bench { display: grid; margin: 0; border: 1px solid var(--border); border-top: 0; }
+.proof-bench > div { padding: var(--space-4) clamp(20px, 3vw, 32px); display: grid; gap: var(--space-1); min-width: 0; }
+.proof-bench dt { font: 400 var(--text-sm)/var(--lh-body) var(--font-ui); color: var(--secondary); }
+.proof-bench dd { margin: 0; font-size: var(--text-sm); line-height: var(--lh-body); color: var(--secondary); }
+.proof-bench dd b { color: var(--foreground); font-weight: 500; font-variant-numeric: tabular-nums; }
+.proof-caption { margin: var(--space-4) 0 0; font-size: var(--text-sm); line-height: var(--lh-body); color: var(--muted); }
+@media (min-width: 768px) {
+  .proof-grid { grid-template-columns: 1fr 1fr; }
+  .proof-col + .proof-col { border-top: 0; border-left: 1px solid var(--border); }
+  .proof-bench { grid-template-columns: 1fr 1fr; }
+  .proof-bench > div + div { border-left: 1px solid var(--border); }
+}
+
+/* Contracts: three core v4 contracts, each with a copy and an explorer link */
+.contracts { display: grid; gap: var(--space-4); }
+.contract-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.contract { border: 1px solid var(--border); padding: clamp(16px, 2.4vw, 24px); display: grid; gap: var(--space-3); align-content: start; min-width: 0; }
+.contract-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.contract-name { font: 500 var(--text-lg)/var(--lh-tight) var(--font-display); color: var(--foreground); overflow-wrap: anywhere; }
+.contract-role { margin: 0; font-size: var(--text-sm); line-height: var(--lh-body); color: var(--secondary); }
+.contract-address { font: 400 var(--text-sm)/var(--lh-body) var(--font-data); color: var(--foreground); overflow-wrap: anywhere; }
+.contract-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+@media (min-width: 768px) {
+  .contract-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 }
 /* Utilities: a layer after app, so a utility class wins over any app rule (as the inline styles it replaced did),
    whatever the selector weight. The reduced-motion reset below stays unlayered and wins over both. */

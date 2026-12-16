@@ -5,26 +5,23 @@ import { useMemo, useState } from 'react';
 import { TokenIcon } from './ui';
 import { useLiveBtcUsd } from '@/lib/live-price';
 import { compute, fmtAmt, fmtHf, fmtUsd, toNum, validatePolicy, w, type LimitReason } from '@/lib/risk';
+import { EXAMPLE, exampleDebt, exampleDebtText } from './landing-example';
 
-/* Example position: 0.1 BTC collateral, 2,500 USDC debt, 80% liquidation threshold. */
-const EX = { quantity: w('0.1'), base: 80000, debt: w('2500'), lt: w('0.8') };
 const LIMIT_TEXT: Record<LimitReason, string> = {
   target: 'Target reached', debt: 'Full debt repaid', allocation: 'Allocation cap', 'per-execution': 'Per-execution cap', daily: 'Daily cap',
 };
 
-/* ---------------- 01 / THE RISK ---------------- */
-
 interface PathPoint { drop: number; bare: number; prot: number; spent: number; exec: boolean }
 
-/** Walks the price down in 0.25 % steps and lets the policy act whenever HF ≤ trigger, using the same compute() as the app. */
-function buildPath(base: number): PathPoint[] {
+/** Walks the price down in 0.25 % steps. The policy acts whenever HF ≤ trigger, using the same compute() as the app. */
+function buildPath(base: number, debt0: bigint): PathPoint[] {
   const out: PathPoint[] = [];
-  let debt = EX.debt, allocation = w('1500'), daily = w('1500'), spent = 0n;
+  let debt = debt0, allocation = EXAMPLE.allocation, daily = EXAMPLE.daily, spent = 0n;
   for (let i = 0; i <= 160; i++) {
     const drop = i / 4;
     const price = w(String(Math.round(base * (1 - drop / 100))));
-    const bare = compute({ ...EX, price, debt: EX.debt, trigger: 0n, target: 0n, allocation: 0n, maxPerExecution: 0n, remainingDaily: 0n }).hf!;
-    const r = compute({ ...EX, price, debt, trigger: w('1.3'), target: w('1.6'), allocation, maxPerExecution: w('1000'), remainingDaily: daily });
+    const bare = compute({ quantity: EXAMPLE.quantity, lt: EXAMPLE.lt, price, debt: debt0, trigger: 0n, target: 0n, allocation: 0n, maxPerExecution: 0n, remainingDaily: 0n }).hf!;
+    const r = compute({ quantity: EXAMPLE.quantity, lt: EXAMPLE.lt, price, debt, trigger: EXAMPLE.trigger, target: EXAMPLE.target, allocation, maxPerExecution: EXAMPLE.maxPerExecution, remainingDaily: daily });
     let exec = false;
     if (r.actualRepay > 0n) { debt = r.postDebt; allocation -= r.actualRepay; daily -= r.actualRepay; spent += r.actualRepay; exec = true; }
     out.push({ drop, bare: toNum(bare), prot: toNum(r.actualRepay > 0n ? r.postHF! : r.hf!), spent: toNum(spent), exec });
@@ -35,10 +32,11 @@ function buildPath(base: number): PathPoint[] {
 export function RiskStudy() {
   // The starting price is the live USD feed when it can be read; otherwise the example price, labelled as such.
   const live = useLiveBtcUsd();
-  const base = live.usd ?? EX.base;
-  const path = useMemo(() => buildPath(base), [base]);
+  const base = live.usd ?? EXAMPLE.price;
+  const debt = useMemo(() => exampleDebt(base), [base]);
+  const path = useMemo(() => buildPath(base, debt), [base, debt]);
   const priceAt = (d: number) => Math.round(base * (1 - d / 100));
-  const [drop, setDrop] = useState(25);
+  const [drop, setDrop] = useState<number>(EXAMPLE.defaultDrop);
   const cur = path[Math.round(drop * 4)];
   const W = 720, H = 360, pl = 44, pr = 72, pt = 20, pb = 34;
   const lo = 0.8, hi = 1.8;
@@ -46,14 +44,18 @@ export function RiskStudy() {
   const sy = (v: number) => pt + (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - pt - pb);
   const line = (k: 'bare' | 'prot') => path.map((p, i) => `${i ? 'L' : 'M'}${sx(p.drop).toFixed(1)},${sy(p[k]).toFixed(1)}`).join(' ');
   const execs = path.filter((p) => p.exec);
-  // HF 1.00 at 2,500 debt / (0.1 × 0.8) = 31,250 USD per BTC: the drop from the starting price where the unprotected position is liquidatable.
-  const liqDrop = Math.max(0, (1 - 31250 / base) * 100);
+  // Unprotected: the first step where HF is at or below 1.00 (the grid is 0.25 %, the tolerance covers float error).
+  const liq = path.find((p) => p.bare <= 1.001) ?? null;
+  // Protected: the last step before HF first drops below the trigger, i.e. the reserve still holds it up to there.
+  const breachAt = path.findIndex((p) => p.prot < toNum(EXAMPLE.trigger) - 0.001);
+  const holdsTo = breachAt === -1 ? path[path.length - 1] : path[Math.max(0, breachAt - 1)];
+  const dropText = (d: number) => `${Number(d.toFixed(2))}`;
 
   return (
     <div className="lh-terminal lh-bracket">
     <div className="ed-risk">
       <div className="stack-lg">
-        <div className="loan-visual" aria-label="Example position: 0.1 cirBTC collateral, 2,500 USDC debt">
+        <div className="loan-visual" aria-label={`Example position: 0.1 cirBTC collateral, ${exampleDebtText(base)} USDC debt`}>
           <div className="coin coin-lg">
             <span className="coin-halo" aria-hidden />
             <TokenIcon symbol="cirBTC" size={76} />
@@ -62,7 +64,7 @@ export function RiskStudy() {
           <span className="loan-link" aria-hidden><i /></span>
           <div className="coin">
             <TokenIcon symbol="USDC" size={48} />
-            <span className="coin-meta"><span className="label">Debt</span><b>2,500 USDC</b></span>
+            <span className="coin-meta"><span className="label">Debt</span><b>{exampleDebtText(base)} USDC</b></span>
           </div>
         </div>
         <div>
@@ -70,7 +72,7 @@ export function RiskStudy() {
           <div className="ed-giant" aria-live="polite">−{drop.toFixed(drop % 1 ? 2 : 0)}<span className="unit">%</span></div>
         </div>
         <div className="lh-presets" role="group" aria-label="Scenario presets">
-          {[10, 20, 30].map((p) => <button key={p} type="button" aria-pressed={drop === p} onClick={() => setDrop(p)}>−{p}%</button>)}
+          {[15, 25, 35].map((p) => <button key={p} type="button" aria-pressed={drop === p} onClick={() => setDrop(p)}>−{p}%</button>)}
         </div>
         <label className="range-row bt">
           <span className="between"><span className="label">BTC price</span><output>${priceAt(drop).toLocaleString('en-US')}</output></span>
@@ -103,7 +105,7 @@ export function RiskStudy() {
               <text className="f-accent" x={sx(p.drop) + 9} y={sy(p.prot) - 9}>REPAY</text>
             </g>
           ))}
-          <line x1={sx(liqDrop)} x2={sx(liqDrop)} y1={sy(1.0) - 6} y2={sy(1.0) + 6} stroke="var(--danger)" />
+          {liq && <line x1={sx(liq.drop)} x2={sx(liq.drop)} y1={sy(1.0) - 6} y2={sy(1.0) + 6} stroke="var(--danger)" />}
           <line x1={sx(drop)} x2={sx(drop)} y1={pt} y2={H - pb} stroke="var(--border-strong)" />
           <circle cx={sx(drop)} cy={sy(cur.bare)} r="3" fill="var(--muted)" />
           <circle cx={sx(drop)} cy={sy(cur.prot)} r="3.5" fill="var(--accent)" />
@@ -114,8 +116,12 @@ export function RiskStudy() {
           <span className="illustrative-tag">Illustrative</span>
         </figcaption>
         <p className="tiny muted mt-3">
-          Starts at ${Math.round(base).toLocaleString('en-US')} {live.state === 'live' ? 'from the testnet USD feed' : live.state === 'loading' ? '(reading the feed…)' : '(example price)'}.
+          Starts at ${Math.round(base).toLocaleString('en-US')} · {live.usd !== null ? 'Live BTC price' : 'Example price'}.
           Trigger 1.30, target 1.60. Not a backtest.
+        </p>
+        <p className="mt-3">
+          {liq ? <>Unprotected: liquidated at −{dropText(liq.drop)}%.</> : <>Unprotected: not liquidated within −40%.</>}{' '}
+          Protected: HF stays at or above 1.30 down to −{dropText(holdsTo.drop)}%, using {holdsTo.spent.toLocaleString('en-US', { maximumFractionDigits: 0 })} USDC of the reserve.
         </p>
       </figure>
     </div>
@@ -138,14 +144,14 @@ export function PolicyLab() {
   const [perExec, setPerExec] = useState(1000);
   const [daily, setDaily] = useState(1500);
   const [alloc, setAlloc] = useState(1500);
-  const FREE = 2500; // example free reserve
 
-  const limits = { trigger: w(trigger.toFixed(2)), target: w(target.toFixed(2)), maxPerExecution: w(perExec), dailyLimit: w(daily), allocation: w(alloc), freeReserve: w(FREE) };
+  const limits = { trigger: w(trigger.toFixed(2)), target: w(target.toFixed(2)), maxPerExecution: w(perExec), dailyLimit: w(daily), allocation: w(alloc), freeReserve: EXAMPLE.freeReserve };
   const errors = validatePolicy(limits);
   const errList = Object.values(errors);
   // Price at which HF reaches the trigger: p = trigger × debt / (qty × LT)
-  const trigPrice = (trigger * 2500) / (0.1 * 0.8);
-  const r = compute({ ...EX, price: w(String(Math.round(trigPrice))), trigger: limits.trigger, target: limits.target, allocation: limits.allocation, maxPerExecution: limits.maxPerExecution, remainingDaily: limits.dailyLimit });
+  const debtNum = toNum(exampleDebt(EXAMPLE.price));
+  const trigPrice = (trigger * debtNum) / (toNum(EXAMPLE.quantity) * toNum(EXAMPLE.lt));
+  const r = compute({ quantity: EXAMPLE.quantity, lt: EXAMPLE.lt, debt: exampleDebt(EXAMPLE.price), price: w(String(Math.round(trigPrice))), trigger: limits.trigger, target: limits.target, allocation: limits.allocation, maxPerExecution: limits.maxPerExecution, remainingDaily: limits.dailyLimit });
 
   const rows: [string, number, number, number, number, (n: number) => void, (n: number) => string][] = [
     ['Trigger health factor', trigger, 1.05, 1.8, 0.05, setTrigger, (n) => n.toFixed(2)],
@@ -173,7 +179,7 @@ export function PolicyLab() {
       <div className="frame lh-bracket stack-lg self-start">
         <div className="row gap-4">
           <span className="pair-icons"><TokenIcon symbol="cirBTC" size={34} /><TokenIcon symbol="USDC" size={34} /></span>
-          <span><b className="fw-500">cirBTC / USDC</b><span className="tiny muted block">Illustrative · 2,500 USDC debt · LT 80%</span><span className="tiny muted block">Trigger price: {trigger.toFixed(2)} × 2,500 ÷ (0.1 × 0.8) = {Math.round(trigPrice).toLocaleString('en-US')} USD per cirBTC</span></span>
+          <span><b className="fw-500">cirBTC / USDC</b><span className="tiny muted block">Illustrative · {exampleDebtText(EXAMPLE.price)} USDC debt · LT 80%</span><span className="tiny muted block">Trigger price: {trigger.toFixed(2)} × {exampleDebtText(EXAMPLE.price)} ÷ (0.1 × 0.8) = {Math.round(trigPrice).toLocaleString('en-US')} USD per cirBTC</span></span>
         </div>
         <div className="preview-grid">
           <div><span className="label">Trigger price</span><span className="ed-num">{fmtUsd(w(String(Math.round(trigPrice))))}</span></div>

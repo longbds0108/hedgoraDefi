@@ -7,6 +7,7 @@ import { TokenIcon } from '@/components/ui';
 import { AppTour, BuildStatus, SecurityActors } from '@/components/landing-app';
 import { LandingMotion } from '@/components/landing-motion';
 import { ScrubText, SplitHeading, type HeadlinePart } from '@/components/landing-text';
+import { ContractsBlock, ProofV4 } from '@/components/landing-proof';
 
 /** Section head: label, two-tone headline (second clause in the muted tone) and an optional lead that inks in on scroll. */
 function Index({ label, title, lead }: { label: string; title: HeadlinePart[]; lead?: string }) {
@@ -36,9 +37,11 @@ export default function Landing() {
                   <SplitHeading as="h1" id="hero-title" className="editorial-heading" parts={['Intelligent Protection.', { br: true }, { tone: 'Resilient Capital.' }]} />
                   <p className="hero-sub d-320" data-reveal="">Loan protection on Arc. A USDC or EURC reserve repays part of a loan when its health factor reaches a trigger you set, within limits the contract enforces.</p>
                   <div className="hero-actions d-440" data-reveal="">
-                    <Link href="/simulator" className="luminous-button" data-magnetic="">Try the simulator</Link>
+                    <Link href="/home" className="luminous-button" data-magnetic="">Launch app</Link>
+                    <Link href="/simulator" className="text-link">Try the simulator</Link>
                     <a href="#system" className="text-link">How it works <span className="arr arr-down" aria-hidden>↓</span></a>
                   </div>
+                  <p className="hero-status d-440" data-reveal="">Live on Arc Testnet · Unaudited</p>
                 </div>
               </div>
               <HeroArt />
@@ -81,7 +84,7 @@ export default function Landing() {
         {/* ---------- 04 THE RESERVE ---------- */}
         <section className="ed-section" id="reserve">
           <div className="landing-container">
-            <Index label="The reserve" title={['Your stablecoins.', { tone: 'One direction.' }]} />
+            <Index label="The reserve" title={['Your stablecoins.', { tone: 'Only to your debt.' }]} />
             <div className="reserve-flow" data-reveal="">
               <ReserveFlow />
               <div className="stack-lg">
@@ -103,7 +106,7 @@ export default function Landing() {
         {/* ---------- 05 THE APP ---------- */}
         <section className="ed-section technical-canvas" id="app">
           <div className="landing-container">
-            <Index label="The app" title={['Ten screens.', { tone: 'One loan, fully watched.' }]} />
+            <Index label="The app" title={['Every screen.', { tone: 'One loan, fully watched.' }]} />
             <div data-reveal=""><AppTour /></div>
           </div>
         </section>
@@ -112,29 +115,7 @@ export default function Landing() {
         <section className="ed-section" id="evidence">
           <div className="landing-container">
             <Index label="The evidence" title={['Every execution', { tone: 'leaves a receipt.' }]} lead="Arc finality is deterministic: once the block commits, the receipt is final." />
-            <div className="lh-receipt-head" data-reveal="">
-              <span className="technical-label">Execution receipt</span>
-              <span className="lh-status">Illustrative example</span>
-            </div>
-            <div className="evidence lh-bracket d-120" data-reveal="">
-              <div className="state">
-                <div className="between"><span className="label">Before</span><span className="pair-icons"><TokenIcon symbol="cirBTC" size={30} /><TokenIcon symbol="USDC" size={30} /></span></div>
-                <div><span className="label">Health factor</span><div className="big t-warning">1.20</div></div>
-                <dl className="kv"><div><dt>Debt</dt><dd>4,000 USDC</dd></div></dl>
-              </div>
-              <div className="arrow" aria-hidden>
-                <svg width="40" height="24" viewBox="0 0 40 24"><path d="M0 12h36M28 4l8 8-8 8" fill="none" stroke="currentColor" /></svg>
-              </div>
-              <div className="state">
-                <div className="between"><span className="label c-accent">After</span><span className="pair-icons"><TokenIcon symbol="cirBTC" size={30} /><TokenIcon symbol="USDC" size={30} /></span></div>
-                <div><span className="label">Health factor</span><div className="big">1.60</div></div>
-                <dl className="kv"><div><dt>Debt</dt><dd>3,000 USDC</dd></div></dl>
-              </div>
-            </div>
-            <div className="evidence-log" aria-label="Example event log">
-              <div><span>ProtectionExecuted</span> repaid 1,000 USDC · example record</div>
-            </div>
-            <p className="tiny muted mt-4">Illustrative. 0.1 cirBTC at $60,000 with LT 80% and 4,000 USDC debt gives HF 1.20; repaying 1,000 USDC gives 1.60.</p>
+            <div data-reveal=""><ProofV4 /></div>
           </div>
         </section>
 
@@ -143,6 +124,14 @@ export default function Landing() {
           <div className="landing-container">
             <Index label="The security" title={['Bounded', { tone: 'by design.' }]} lead="Four roles. Each one can do only what the contract allows." />
             <div data-reveal=""><SecurityActors /></div>
+          </div>
+        </section>
+
+        {/* ---------- 07b CONTRACTS ---------- */}
+        <section className="ed-section" id="contracts">
+          <div className="landing-container">
+            <Index label="Contracts" title={['Three core contracts.', { tone: 'Source-verified.' }]} lead="Addresses from the v4 deployment manifest. Each one opens in the Arc Testnet explorer." />
+            <div data-reveal=""><ContractsBlock /></div>
           </div>
         </section>
 
