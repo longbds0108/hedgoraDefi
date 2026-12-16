@@ -1488,8 +1488,6 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 .info-tip-pop[hidden] { display: none; }
 .info-tip-pop strong { display: block; margin-bottom: 2px; }
 /* Page numbers (01, 02 …) only where they replace the label: the collapsed sidebar rail. */
-.nav-item .nav-num { display: none; }
-.app-shell[data-collapsed='true'] .nav-item .nav-num { display: inline; }
 /* Network picker: Arc logo with the live dot on its corner, the network name, a small menu under the button. */
 .net-logo { position: relative; display: inline-flex; flex: none; width: 16px; height: 16px; }
 .net-logo img { width: 16px; height: 16px; border-radius: var(--r-pill); object-fit: cover; }
@@ -1749,6 +1747,8 @@ input[type='range']:focus-visible { outline-offset: 2px; }
 @media (min-width: 768px) {
   .contract-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+/* App footer: product name and status, below the page content */
+.app-footer { padding: var(--space-5) clamp(16px, 3vw, 40px) calc(var(--space-5) + env(safe-area-inset-bottom)); font: 400 var(--text-xs)/var(--lh-body) var(--font-ui); color: var(--muted); border-top: 1px solid var(--border); }
 }
 /* Utilities: a layer after app, so a utility class wins over any app rule (as the inline styles it replaced did),
    whatever the selector weight. The reduced-motion reset below stays unlayered and wins over both. */

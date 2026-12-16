@@ -8,26 +8,28 @@ import { explorerAddress } from '@/lib/chain';
 import { fmtAmt } from '@/lib/risk';
 import { BrandMark, NetworkStatus, NetworkSwitch, ThemeToggle } from './landing-parts';
 import { Drawer } from './ui';
-import { IChevron, IChevronDown, ICopy, IExternal, IRefresh, IWallet } from './nav-icons';
+import { ICollapse, IActivityIcon, IAssistantIcon, IDashboardIcon, IMarketsIcon, IMenu, IPositionsIcon, IProtectionIcon, IReserveIcon, ISettingsIcon, ISimulatorIcon, IChevron, IChevronDown, ICopy, IExternal, IRefresh, IWallet } from './nav-icons';
+import { IBolt, IList } from './icons';
 
-/** Four places: Home, Protect, Activity, and More (everything else). Old routes redirect (next.config.mjs). */
-export const NAV_MAIN = [['/home', 'Home', '01'], ['/protect', 'Protect', '02'], ['/activity', 'Activity', '03']] as const;
+/** Four places: Home, Protect, Activity, and More (everything else). Old routes redirect (next.config.mjs). Each has an icon, no numbers. */
+type NavIcon = (p: { size?: number }) => ReactNode;
+export const NAV_MAIN = [['/home', 'Home', IDashboardIcon], ['/protect', 'Protect', IProtectionIcon], ['/activity', 'Activity', IActivityIcon]] as const;
 export const NAV_MORE = [
-  ['/reserve', 'Reserve', '04'], ['/positions', 'Positions', '05'], ['/simulator', 'Simulator', '06'], ['/markets', 'Markets', '07'],
-  ['/topup', 'Top up (CCTP)', '08'], ['/assistant', 'Assistant', '09'], ['/settings', 'Settings', '10'], ['/docs', 'Docs', '11'],
+  ['/reserve', 'Reserve', IReserveIcon], ['/positions', 'Positions', IPositionsIcon], ['/simulator', 'Simulator', ISimulatorIcon], ['/markets', 'Markets', IMarketsIcon],
+  ['/topup', 'Top up (CCTP)', IBolt], ['/assistant', 'Assistant', IAssistantIcon], ['/settings', 'Settings', ISettingsIcon], ['/docs', 'Docs', IList],
 ] as const;
 export const NAV_GROUPS = [{ label: 'Main', items: NAV_MAIN }, { label: 'More', items: NAV_MORE }] as const;
 
 function findCrumb(path: string) {
-  for (const g of NAV_GROUPS) for (const [href, label, code] of g.items) if (path.startsWith(href)) return { group: g.label, label, code };
-  return { group: 'App', label: '', code: '00' };
+  for (const g of NAV_GROUPS) for (const [href, label] of g.items) if (path.startsWith(href)) return { group: g.label, label };
+  return { group: 'App', label: '' };
 }
 
-function NavLink({ href, label, code, onNavigate }: { href: string; label: string; code: string; onNavigate?: () => void }) {
+function NavLink({ href, label, icon: Icon, onNavigate }: { href: string; label: string; icon: NavIcon; onNavigate?: () => void }) {
   const path = usePathname();
   return (
     <Link href={href} className="nav-item" aria-current={path.startsWith(href) ? 'page' : undefined} title={label} onClick={onNavigate}>
-      <span className="nav-code nav-num">{code}</span><span className="nav-label">{label}</span>
+      <span className="nav-code" aria-hidden><Icon size={18} /></span><span className="nav-label">{label}</span>
     </Link>
   );
 }
@@ -40,14 +42,14 @@ function NavList({ onNavigate, moreOpen }: { onNavigate?: () => void; moreOpen?:
   return (
     <nav className="sidebar-nav" aria-label="App">
       <div className="nav-group">
-        {NAV_MAIN.map(([href, label, code]) => <NavLink key={href} href={href} label={label} code={code} onNavigate={onNavigate} />)}
-        <button type="button" className="nav-item w-full" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          <span className="nav-code">{open ? '−' : '+'}</span><span className="nav-label">More</span>
+        {NAV_MAIN.map(([href, label, icon]) => <NavLink key={href} href={href} label={label} icon={icon} onNavigate={onNavigate} />)}
+        <button type="button" className="nav-item w-full" aria-expanded={open} aria-controls="nav-more" onClick={() => setOpen((o) => !o)}>
+          <span className="nav-code" aria-hidden><IMenu size={18} /></span><span className="nav-label">More</span>
         </button>
       </div>
       {open && (
-        <div className="nav-group" aria-label="More">
-          {NAV_MORE.map(([href, label, code]) => <NavLink key={href} href={href} label={label} code={code} onNavigate={onNavigate} />)}
+        <div className="nav-group" id="nav-more" aria-label="More">
+          {NAV_MORE.map(([href, label, icon]) => <NavLink key={href} href={href} label={label} icon={icon} onNavigate={onNavigate} />)}
         </div>
       )}
     </nav>
@@ -148,11 +150,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         <NavList />
         <div className="sidebar-foot">
           <div className="sidebar-status">
-            <div className="technical-label mb-2">System</div>
+            <div className="technical-label mb-2">Network</div>
             <NetworkStatus variant="inline" />
           </div>
           <button className="nav-item w-full" onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed}>
-            <span className="nav-code">{collapsed ? '»' : '«'}</span><span className="nav-label">Collapse</span>
+            <span className="nav-code" aria-hidden><ICollapse size={18} /></span><span className="nav-label">{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
           </button>
         </div>
       </aside>
@@ -170,6 +172,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
         {walletError && <div className="page-container pb-0"><div className="notice notice-danger" role="alert">{walletError}</div></div>}
         <main className="flex-1" id="main">{children}</main>
+        <footer className="app-footer">Hedgora · Unaudited</footer>
       </div>
       <BottomBar onMore={() => setMobileOpen(true)} />
       <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} title="Hedgora" side="left">
