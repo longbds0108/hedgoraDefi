@@ -7,10 +7,10 @@ import { useApp } from '@/lib/app-state';
 import { CCTP_DOMAIN_ARC, ECOSYSTEM, NETWORKS, NETWORK_IDS, explorerAddress, type NetworkId } from '@/lib/chain';
 import { fmtBlock, useNetworkStatus } from '@/lib/network';
 
-const TABS = ['General', 'Wallet & Network', 'Security', 'Notifications', 'Developer'] as const;
+const TABS = ['Network', 'Appearance', 'About'] as const;
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState<(typeof TABS)[number]>('General');
+  const [tab, setTab] = useState<(typeof TABS)[number]>('Network');
   const { theme, toggleTheme, address, chainId, switchNetwork, source, net, network, setNetwork, walletNetwork } = useApp();
   const [tz, setTz] = useState('utc');
   useEffect(() => { setTz(localStorage.getItem('hedgora:tz') || 'utc'); }, []);
@@ -22,7 +22,7 @@ export default function SettingsPage() {
         {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}
       </div>
 
-      {tab === 'General' && (
+      {tab === 'Appearance' && (
         <div className="card stack panel-narrow" role="tabpanel">
           <Row title="Dark theme" desc="Switch between dark and light semantic themes."><Switch checked={theme === 'dark'} onChange={toggleTheme} label="Dark theme" /></Row>
           <Row title="Language" desc="Only English is available at the moment.">
@@ -36,12 +36,12 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {tab === 'Wallet & Network' && (
+      {tab === 'Network' && (
         <div className="grid-2" role="tabpanel">
           <div className="card stack">
             <div className="between"><div className="card-title">Network</div>
               <div className="segmented" role="radiogroup" aria-label="Hedgora network">
-                {NETWORK_IDS.map((id) => <button key={id} role="radio" aria-checked={network === id} aria-pressed={network === id} onClick={() => setNetwork(id)}>{NETWORKS[id].short}</button>)}
+                {NETWORK_IDS.map((id) => <button key={id} role="radio" aria-checked={network === id} aria-pressed={network === id} onClick={() => setNetwork(id)}>{NETWORKS[id].short}{id === 'mainnet' ? ' · Read-only' : ''}</button>)}
               </div>
             </div>
             <Kv items={[
@@ -69,21 +69,21 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {tab === 'Security' && (
-        <div className="card stack panel-narrow" role="tabpanel">
+      {tab === 'About' && (
+        <div className="stack" role="tabpanel" aria-label="About">
+        <div className="card stack panel-narrow">
+          <div className="card-title">Security</div>
           <Kv items={[['Policy authorisations', 'None on-chain'], ['USDC / EURC allowance to ReserveVault', 'None (no vault address)'], ['Keeper permissions', 'Bounded executeProtection only, by design']]} />
           <p className="tiny muted">Hedgora never shows or stores private keys, seed phrases or RPC secrets.</p>
         </div>
-      )}
 
-      {tab === 'Notifications' && (
-        <div className="card panel-narrow" role="tabpanel">
+
+              <div className="card panel-narrow">
+          <div className="card-title">Notifications</div>
           <Notice tone="neutral" title="No notification channels are active">Email, Telegram and webhook alerts are planned. They will only appear here once delivery actually works, so you never rely on an alert that cannot arrive.</Notice>
         </div>
-      )}
 
-      {tab === 'Developer' && (
-        <div className="grid-2" role="tabpanel">
+              <div className="grid-2">
           <div className="card stack">
             <div className="card-title">Contracts</div>
             <Kv items={[
@@ -100,6 +100,7 @@ export default function SettingsPage() {
               {ECOSYSTEM.map((e) => <div key={e.name} className="between small"><span>{e.name} <span className="muted">· {e.note}</span></span><IntegrationBadge status={e.status} /></div>)}
             </div>
           </div>
+        </div>
         </div>
       )}
     </div>

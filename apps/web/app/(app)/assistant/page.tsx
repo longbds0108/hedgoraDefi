@@ -76,7 +76,7 @@ export default function AssistantPage() {
 
   return (
     <div className="page-container">
-      <PageHeader title="AI assistant" sub="Read-only analysis and policy drafts. It cannot sign, move funds, set recipients or raise limits." />
+      <PageHeader title="AI assistant" sub="Read-only. It can explain and draft, never sign." />
       <div className="chat-layout">
         <aside className="card chat-history stack-sm" aria-label="Conversation">
           <div className="card-title">Conversation</div>

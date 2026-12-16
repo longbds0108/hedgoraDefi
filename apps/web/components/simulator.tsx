@@ -168,6 +168,12 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
   });
 
   // Headline result, read from the same `res` / `effRepay` / `effPostHf` as the detailed card, so it follows every change.
+  // Liquidation price does not depend on the scenario price: it is debt / (collateral × LT), so both lines use the same formula.
+  const unLiq = hasErr ? null : res.liquidationPrice;
+  const protLiq = hasErr || !res.triggered || effRepay === 0n ? unLiq : compute({ ...parsed.inputs, debt: effPostDebt }).liquidationPrice;
+  const conclusion = hasErr ? '—' : unLiq === null
+    ? 'No debt in this scenario, so nothing is liquidated.'
+    : `Unprotected liquidated at ${money(unLiq)} · Protected ${protLiq !== null && protLiq !== unLiq ? `survives down to ${money(protLiq)}` : 'stays at the same level: no repayment at this price'}`;
   const summary = (
     <section className="card stack" aria-labelledby="sim-result-title">
       <div className="between flex-wrap">
@@ -177,6 +183,7 @@ export function RiskSimulator({ variant = 'full', positions = [], policies = [],
         </div>
         <span className={`badge ${stateLabel.cls}`}>{stateLabel.t}</span>
       </div>
+      <p className="sim-conclusion" role="status" aria-live="polite">{conclusion}</p>
       <div className="grid-3 gap-3">
         <div className="inset">
           <div className="label">{drop > 0 ? 'Price rise' : 'Price drop'}</div>
