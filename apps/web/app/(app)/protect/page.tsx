@@ -10,7 +10,7 @@ import { erc20Abi, type Address } from 'viem';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, NumField, TxPanel, fmtDate, fmtTok, parseAmount, plain } from '@/components/hedgora-ui';
-import { HfValue, Notice, Pair, PolicyBadge } from '@/components/ui';
+import { HfValue, Notice, Pair, PolicyBadge, Stepper } from '@/components/ui';
 import { InfoTip } from '@/components/info-tip';
 import { PolicyCard, PolicyDrawer } from '@/components/policy-manage';
 import { TestLoan } from '@/components/test-loan';
@@ -279,7 +279,15 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
     : tooSmall ? `The first repayment would be under ${MIN_MAX_PER_EXECUTION_DISPLAY} ${stable}; see the note above.` : null;
   const setO = (k: Field) => (v: string) => setOver((o) => ({ ...o, [k]: v }));
 
+  const waitReason = blocked ?? (!open ? 'Reading the loan…' : !terms ? 'Fix the highlighted fields to protect this loan.' : !sel ? 'Waiting for the preview of these terms…' : null);
+
   return (
+    <div className="stack">
+      <Stepper label="Protect this loan" current={1 + (terms && sel ? 1 : 0)} steps={[
+        { label: 'Choose the loan', sub: pos.market.label },
+        { label: 'Set the protection', sub: `${PRESETS[preset].name} preset${edited.length ? ', changed under Advanced' : ''}` },
+        { label: 'Fund and sign', sub: 'A signature or an approval, then one transaction' },
+      ]} />
     <div className="grid-2-1 items-start">
       <div className="stack">
         <div className="card stack-sm">
@@ -403,10 +411,10 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
         ) : (
           <p className="muted m-0">{readErr ? 'The preview is unavailable.' : !open ? 'Reading the loan…' : 'Fix the highlighted field to see the summary.'}</p>
         )}
-        <button className="btn btn-primary btn-block" disabled={busy || !terms || !sel || !!blocked} title={blocked ?? undefined} onClick={submit}>
+        <button className="btn btn-primary btn-block" disabled={busy || !terms || !sel || !!blocked} title={waitReason ?? undefined} onClick={submit}>
           {busy ? 'Waiting for your wallet…' : needApproval ? 'Approve & protect' : 'Protect'}
         </button>
-        {blocked && <span className="tiny muted">{blocked}</span>}
+        {!busy && waitReason && <span className="tiny muted" role="status">{waitReason}</span>}
         {plan && plan.prompts > 1 && !busy && (
           <span className="tiny muted">
             {plan.prompts} wallet prompts: {plan.steps.map((st) => PROMPT_WORDS[st]).join(', then ')}.
@@ -421,6 +429,7 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
         <TxPanel />
         <span className="tiny muted">Contract: <a className="link" href={explorerAddress(net, pm)} target="_blank" rel="noreferrer">ProtectionManager ↗</a> · unaudited</span>
       </div>
+    </div>
     </div>
   );
 }
