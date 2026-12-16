@@ -38,7 +38,7 @@ function Welcome() {
   return (
     <section className="card stack" aria-labelledby="welcome-title">
       <div>
-        <h2 id="welcome-title" className="card-title" style={{ fontSize: 20 }}>Protect a loan from liquidation</h2>
+        <h2 id="welcome-title" className="card-title card-title-lg">Protect a loan from liquidation</h2>
         <p className="card-sub">Set aside a little USDC or EURC. If BTC falls, it repays part of your loan before the loan can be liquidated.</p>
       </div>
       <div className="grid-2">
