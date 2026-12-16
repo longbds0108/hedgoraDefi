@@ -1,16 +1,21 @@
 'use client';
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { IInfo } from '@/components/icons';
 
 /**
  * A term explanation that works on touch screens and keyboards (a `title` tooltip only shows on hover).
- * A button (44 × 44 px hit area, aria-expanded, aria-controls) opens a small popover below it; a tap or click outside,
- * Esc, or moving focus away closes it. Esc puts focus back on the button. Not modal: the page stays usable.
+ * A button (44 × 44 px hit area, aria-expanded, aria-controls) opens a small popover below it: on click, tap, Enter or
+ * Space, and while a mouse hovers it. A tap or click outside, Esc, or moving focus away closes it; Esc puts focus back on
+ * the button. Hover only follows a mouse (pointerType), so a tap on a phone opens it once instead of open-then-close.
+ * Not modal: the page stays usable.
  * Do not place it inside another button (for example a preset card): put it next to the card's heading instead.
  */
 export function InfoTip({ term, children }: { term: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [hover, setHover] = useState(false);
+  const open = pinned || hover;
+  const setOpen = (v: boolean | ((o: boolean) => boolean)) => { setHover(false); setPinned(v); };
   const [shift, setShift] = useState(0);
   const id = useId();
   const wrap = useRef<HTMLSpanElement>(null);
@@ -38,12 +43,14 @@ export function InfoTip({ term, children }: { term: string; children: ReactNode 
 
   return (
     <span className="info-tip" ref={wrap}
+      onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHover(true); }}
+      onPointerLeave={(e) => { if (e.pointerType === 'mouse') setHover(false); }}
       onBlur={(e) => { if (open && !wrap.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
       <button ref={btn} type="button" className="info-tip-btn" aria-label={`What is ${term}?`} aria-expanded={open} aria-controls={id}
-        onClick={() => setOpen((o) => !o)}>
+        onClick={() => (hover && !pinned ? setPinned(true) : setOpen(!pinned))}>
         <IInfo size={15} />
       </button>
-      <span id={id} ref={pop} role="note" className="info-tip-pop" hidden={!open} style={shift ? { transform: `translateX(${shift}px)` } : undefined}>
+      <span id={id} ref={pop} role="note" className="info-tip-pop" hidden={!open} style={shift ? ({ '--shift': `${shift}px` } as CSSProperties) : undefined}>
         <strong>{term}</strong> {children}
       </span>
     </span>

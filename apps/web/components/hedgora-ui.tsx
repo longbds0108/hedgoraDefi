@@ -6,8 +6,8 @@ import { useApp } from '@/lib/app-state';
 import { explorerAddress, explorerTx } from '@/lib/chain';
 import { usePortfolio, type TxStepState } from '@/lib/portfolio';
 import type { PositionLive } from '@/lib/hedgora';
-import { EmptyState, Notice } from './ui';
-import { IAlert, ICheck, IClose, IRefresh } from './icons';
+import { ErrorState, Notice, Skeleton, TxStatus, type TxState } from './ui';
+import { IRefresh } from './icons';
 
 /* ---------- numbers ---------- */
 /** Token amount, truncated (never rounded up), grouped. */
@@ -61,7 +61,7 @@ export function AmountField({ label, value, onChange, symbol, max, maxLabel, dec
       <div className="input-group" data-invalid={!!error}>
         <input id={id} inputMode="decimal" placeholder="0.00" value={value} disabled={disabled} autoComplete="off"
           onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} aria-describedby={error ? `${id}-e` : `${id}-h`} />
-        {max !== undefined && <button type="button" className="btn btn-ghost btn-sm" style={{ marginRight: 4 }} disabled={disabled || max <= 0n}
+        {max !== undefined && <button type="button" className="btn btn-ghost btn-sm mr-1" disabled={disabled || max <= 0n}
           onClick={() => onChange(plain(max, decimals))}>{maxLabel ?? 'Max'}</button>}
         <span className="suffix">{symbol}</span>
       </div>
@@ -85,36 +85,21 @@ export function NumField({ label, value, onChange, suffix, hint, error }: { labe
 }
 
 /* ---------- transaction progress ---------- */
-const STEP_TEXT: Record<TxStepState, string> = {
-  waiting: 'Waiting', simulating: 'Checking on-chain', signing: 'Confirm in wallet', mining: 'Confirming on Arc', done: 'Confirmed', failed: 'Failed',
+const STEP: Record<TxStepState, { state: TxState; note?: string }> = {
+  waiting: { state: 'pending' }, simulating: { state: 'pending', note: 'Checking on-chain' }, signing: { state: 'wallet' },
+  mining: { state: 'confirming', note: 'Confirming on Arc' }, done: { state: 'confirmed' }, failed: { state: 'failed' },
 };
 export function TxPanel() {
   const { run, clearRun, busy } = usePortfolio();
   const { net } = useApp();
   if (!run) return null;
   return (
-    <div className={`tx-panel${run.done ? (run.ok ? ' is-ok' : ' is-failed') : ''}`} role="status" aria-live="polite">
-      <div className="between">
-        <strong>{run.title}</strong>
-        {!busy && <button className="icon-btn" onClick={clearRun} aria-label="Dismiss"><IClose size={16} /></button>}
-      </div>
-      <ol className="tx-steps">
-        {run.steps.map((s, i) => (
-          <li key={i} data-state={s.state}>
-            <span className="tx-dot" aria-hidden>{s.state === 'done' ? <ICheck size={12} /> : s.state === 'failed' ? <IAlert size={12} /> : i + 1}</span>
-            <span className="tx-label">
-              <span className="tx-title">{s.label}</span>
-              <span className="tx-meta">
-                <span className="tx-state">{STEP_TEXT[s.state]}</span>
-                {s.hash && <a className="link" href={explorerTx(net, s.hash)} target="_blank" rel="noreferrer">View tx ↗</a>}
-                {!s.hash && s.state === 'failed' && s.to && <a className="link" href={explorerAddress(net, s.to)} target="_blank" rel="noreferrer">Contract ↗</a>}
-              </span>
-              {s.error && <span className="tx-error">{s.error}</span>}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </div>
+    <TxStatus title={run.title} done={run.done} ok={run.ok} onDismiss={busy ? undefined : clearRun}
+      steps={run.steps.map((s) => ({
+        label: s.label, ...STEP[s.state], error: s.error,
+        href: s.hash ? explorerTx(net, s.hash) : s.state === 'failed' && s.to ? explorerAddress(net, s.to) : undefined,
+        hrefLabel: s.hash ? 'View tx ↗' : 'Contract ↗',
+      }))} />
   );
 }
 
@@ -122,11 +107,8 @@ export function TxPanel() {
 export function LiveData({ children, what }: { children: ReactNode; what: string }) {
   const { data, status, error, reload } = usePortfolio();
   if (!data) {
-    if (status === 'error') return (
-      <div className="card"><EmptyState icon={<IAlert />} title={`Could not read ${what}`} body={<>{error} Nothing is shown in its place.</>}
-        action={<button className="btn btn-secondary" onClick={() => reload()}><IRefresh size={14} />Retry</button>} /></div>
-    );
-    return <div className="card stack-sm" aria-busy="true"><div className="skeleton-loader" /><div className="skeleton-loader" /><div className="skeleton-loader" /></div>;
+    if (status === 'error') return <div className="card"><ErrorState title={`Could not read ${what}`} error={<>{error} Nothing is shown in its place.</>} onRetry={() => reload()} /></div>;
+    return <div className="card"><Skeleton label={`Reading ${what}`} /></div>;
   }
   return (
     <>
@@ -140,7 +122,7 @@ export function BlockStamp() {
   const { data, status, reload } = usePortfolio();
   if (!data) return null;
   return (
-    <span className="row tiny muted" style={{ gap: 8 }}>
+    <span className="row gap-2 tiny muted">
       Block {data.block.toLocaleString('en-US')} · {new Date(data.at).toLocaleTimeString()}
       <button className="btn btn-ghost btn-sm" onClick={() => reload()} disabled={status === 'loading'} aria-label="Refresh on-chain data"><IRefresh size={14} />{status === 'loading' ? 'Reading…' : 'Refresh'}</button>
     </span>

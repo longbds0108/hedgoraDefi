@@ -6,7 +6,7 @@ import { erc20Abi, type Address } from 'viem';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, TxPanel, ago, fmtTok, hfAfter, oracleAge, parseAmount, priceAtHf, priceWad } from '@/components/hedgora-ui';
-import { Drawer, EmptyState, HfValue, Kv, Notice, Pair, PolicyBadge, RiskBadge } from '@/components/ui';
+import { Drawer, EmptyState, HfValue, Kv, Notice, Pair, PolicyBadge, HealthBadge } from '@/components/ui';
 import { ILayers, IShield } from '@/components/icons';
 import { PriceLab } from '@/components/price-lab';
 import { mockErc20Abi, mockMarketAbi } from '@/lib/abi';
@@ -94,7 +94,7 @@ function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }
     <div className="card stack">
       <div className="card-header" style={{ marginBottom: 0 }}>
         <Pair c={{ symbol: p.market.collateral.symbol, color: '#f7931a' }} d={{ symbol: p.market.debt, color: '#2775ca' }} sub={<>{p.market.label}{p.market.mock ? ' · testnet' : ''}</>} />
-        {empty ? <span className="badge">No position</span> : <RiskBadge hf={p.hf} trigger={policy?.params.trigger} showHf />}
+        {empty ? <span className="badge">No position</span> : <HealthBadge hf={p.hf} trigger={policy?.params.trigger} showHf />}
       </div>
       {empty ? (
         <p className="muted" style={{ margin: 0 }}>{net.readOnly ? 'No collateral or debt in this market for this wallet.' : 'No collateral or debt in this market yet. Open a test position to try protection.'}</p>
