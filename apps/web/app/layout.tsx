@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
-import { AppProvider } from '@/lib/app-state';
-import { WalletProvider } from '@/components/wallet-provider';
 import './globals.css';
 
 const geist = Geist({ subsets: ['latin'], variable: '--font-geist', display: 'swap', weight: ['300', '400', '500', '600'] });
@@ -24,7 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head>
       <body>
         <a href="#main" className="skip-link">Skip to content</a>
-        <WalletProvider><AppProvider>{children}</AppProvider></WalletProvider>
+        {children}
       </body>
     </html>
   );
