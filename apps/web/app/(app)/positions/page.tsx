@@ -6,7 +6,7 @@ import { erc20Abi, type Address } from 'viem';
 import { PageHeader } from '@/components/app-shell';
 import { PositionsIntro } from '@/components/page-intro';
 import { SourceGate } from '@/components/source-gate';
-import { AmountField, BlockStamp, LiveData, TxPanel, ago, fmtTok, hfAfter, oracleAge, parseAmount, priceAtHf, priceWad } from '@/components/hedgora-ui';
+import { AmountField, BlockStamp, LiveData, TxPanel, ago, fmtTok, hfAfter, oracleAge, amountProblem, parseAmount, priceAtHf, priceWad } from '@/components/hedgora-ui';
 import { Drawer, EmptyState, HfValue, Kv, Notice, Pair, PolicyBadge, SkeletonText } from '@/components/ui';
 import { IAlert, ICoins, IDebt, ILayers, IShield } from '@/components/icons';
 import { MetricCard } from '@/components/cards';
@@ -16,7 +16,7 @@ import { PriceLab } from '@/components/price-lab';
 import { mockErc20Abi, mockMarketAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
 import { NETWORKS, NETWORK_IDS, READ_ONLY_REASON, STABLE_SIGN, explorerAddress, marketLink } from '@/lib/chain';
-import { WAD, latestBlock, readClient, type PositionLive } from '@/lib/hedgora';
+import { WAD, latestBlock, readClient, readError, type PositionLive } from '@/lib/hedgora';
 import { distanceToLiquidationPct, liquidationPrice, maxFunds } from '@/lib/presets';
 import { policyReach } from '@/lib/repay-floor';
 import { borrowBlock, borrowLimit, borrowStepLabel, exactAmount, type BorrowLimit } from '@/lib/borrow';
@@ -87,7 +87,7 @@ function PositionsLive() {
       <TxPanel />
       <Summary rows={rows} />
       {rows.every((p) => p.debt === 0n) && (
-        <div className="card"><EmptyState icon={<ILayers />} title="No loans yet" body="A loan is collateral you borrow against. Protect one once you have it, or open a test position in a market below." action={<Link className="btn btn-primary" href="/protect"><IShield size={17} />Protect a loan</Link>} /></div>
+        <div className="card"><EmptyState icon={<ILayers />} title="No loans yet" body={net.readOnly ? 'This wallet has no loan in the markets below.' : 'A loan is collateral you borrow against. Protect one once you have it, or open a test position in a market below.'} action={net.readOnly ? undefined : <Link className="btn btn-primary" href="/protect"><IShield size={17} />Protect a loan</Link>} /></div>
       )}
       {rows.map((p) => <PositionCard key={p.market.key} p={p} onManage={(op) => manage(p.market.key, op)} onDetails={() => setDetails(p.market.key)} />)}
       {idle.length > 0 && (
@@ -244,7 +244,7 @@ function useBorrowLimit(p: PositionLive, enabled: boolean, seen: bigint) {
       return limit;
     } catch (e: any) {
       // Drop the last limit: a figure the form could not confirm must not be shown, used by Max, or checked against.
-      if (id === req.current) setState({ status: 'error', limit: null, error: e?.shortMessage || e?.message || 'Read failed' });
+      if (id === req.current) setState({ status: 'error', limit: null, error: readError(e) });
       return null;
     }
   }, [address, net, p.market.market, p.market.debt]);
@@ -299,10 +299,10 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
   const preview = value && value > 0n ? (
     op === 'borrow' ? hfAfter(p, value) : op === 'repay' ? hfAfter(p, -value) : op === 'liquidate' && seized !== null ? hfAfter(p, -value, -colValue(seized)) : op === 'collateral' ? hfAfter(p, 0n, colValue(value)) : op === 'withdraw' ? hfAfter(p, 0n, -colValue(value)) : undefined
   ) : undefined;
-  const error = amt === '' ? null : value === null ? 'Enter a valid amount' : value === 0n ? 'Enter an amount above zero'
+  const error = amt === '' ? null : value === null ? amountProblem(amt, dec) : value === 0n ? 'Enter an amount above zero'
     : op === 'borrow' && p.collateral === 0n ? `Add ${col.symbol} as collateral first`
     : checkBorrow ? (lim.limit ? borrowBlock(value, lim.limit, fmtDebt)?.message ?? null : null)
-    : value > max ? ({ mint: 'Up to 1 mcirBTC per mint', collateral: `More than the ${col.symbol} in your wallet`, withdraw: 'Would drop the position below HF 1.00', borrow: maxBorrowAtHf1 < p.liquidity ? 'Would drop the position below HF 1.00' : 'More than the market can lend', repay: p.debt < spendable ? 'More than the debt' : value <= p.debtWallet ? 'Leave 0.10 USDC in the wallet for network fees' : 'More than your wallet balance', liquidate: maxLiquidation(p.debt) < p.debtWallet ? 'More than half of the debt (the close factor)' : 'More than your wallet balance' }[op]) : null;
+    : value > max ? ({ mint: 'Up to 1 mcirBTC per mint', collateral: `More than the ${col.symbol} in your wallet`, withdraw: value > p.collateral ? `More than the ${col.symbol} in this position` : 'Would drop the position below HF 1.00', borrow: maxBorrowAtHf1 < p.liquidity ? 'Would drop the position below HF 1.00' : 'More than the market can lend', repay: p.debt < spendable ? 'More than the debt' : value <= p.debtWallet ? 'Leave 0.10 USDC in the wallet for network fees' : 'More than your wallet balance', liquidate: maxLiquidation(p.debt) < p.debtWallet ? 'More than half of the debt (the close factor)' : 'More than your wallet balance' }[op]) : null;
 
   // Borrowing or removing collateral down to the edge is allowed by the market, so say plainly what it means.
   const riskier = (op === 'borrow' || op === 'withdraw') && !error && preview ? riskTier(preview, policy?.params.trigger) : null;

@@ -1,7 +1,7 @@
 /** Amounts typed with a comma, and the 2.00 repayment floor on small loans. Run with: npm test */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { commaHint, isAmbiguousComma, normalizeDecimal } from '../lib/decimal.ts';
+import { amountProblem, commaHint, isAmbiguousComma, normalizeDecimal } from '../lib/decimal.ts';
 import { PRESETS, WAD, openTerms, previewLocal, type LoanState } from '../lib/presets.ts';
 import { firstRepayHf, minDebtForPresets, minTargetFor, policyReach } from '../lib/repay-floor.ts';
 import { toWad } from '../lib/risk.ts';
@@ -64,4 +64,12 @@ test('policyReach: trigger 1.35, target 1.60 on 11.50 of debt starts near 1.32, 
   assert.equal(previewLocal(s, { ...terms, trigger: r.startHf! - WAD / 1000n }, 4_340_000n).skipAtTrigger, 'None');
   assert.equal(policyReach(s, { ...terms, trigger: (13n * WAD) / 10n }, 4_340_000n, 6).tooSmall, null);
   assert.equal(policyReach(s, { ...terms, trigger: (13n * WAD) / 10n }, 1_500_000n, 6).tooSmall, 'funds');
+});
+
+test('an amount with too many decimals says how many the token has', () => {
+  assert.equal(amountProblem('1.2345678', 6), 'At most 6 decimals');
+  assert.equal(amountProblem('0,0000001', 6), 'At most 6 decimals');
+  assert.equal(amountProblem('abc', 6), 'Enter a valid amount');
+  assert.equal(amountProblem('-1', 6), 'Enter a valid amount');
+  assert.equal(amountProblem('1.2.3456789', 6), 'Enter a valid amount');
 });

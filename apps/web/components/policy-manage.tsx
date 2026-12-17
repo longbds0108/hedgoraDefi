@@ -4,7 +4,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { erc20Abi, type Address } from 'viem';
-import { AmountField, NumField, TxPanel, fmtDate, fmtTok, hfAfter, parseAmount, plain, priceAtHf } from '@/components/hedgora-ui';
+import { AmountField, NumField, TxPanel, fmtDate, fmtTok, hfAfter, amountProblem, parseAmount, plain, priceAtHf } from '@/components/hedgora-ui';
 import { ConfirmDialog, Drawer, HealthBar, HfValue, Kv, Modal, Notice, Pair, PolicyBadge } from '@/components/ui';
 import { InfoTip } from '@/components/info-tip';
 import { IPause, IPlay, IPlus, ITrash } from '@/components/icons';
@@ -118,7 +118,7 @@ export function AllocationModal({ pol, mode, onClose }: { pol: PolicyLive; mode:
   const free = data!.reserves[stable].free;
   const max = mode === 'add' ? free : pol.allocation;
   const v = parseAmount(amt, d);
-  const error = amt === '' ? null : v === null ? 'Enter a valid amount' : v === 0n ? 'Enter an amount above zero' : v > max ? (mode === 'add' ? 'More than your free reserve' : 'More than the protection funds') : null;
+  const error = amt === '' ? null : v === null ? amountProblem(amt, d) : v === 0n ? 'Enter an amount above zero' : v > max ? (mode === 'add' ? 'More than your free reserve' : 'More than the protection funds') : null;
   const go = async () => {
     if (!v || error) return;
     const ok = await send(mode === 'add' ? 'Add protection funds' : 'Move funds back', [{
@@ -184,11 +184,11 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
   if (cooldown === null || cooldown > 60 * 24 * 30) e.cooldown = 'Whole minutes, up to 30 days';
   if (days === null || days < 1 || days > 3650) e.days = 'Between 1 and 3650 days';
   if (tipBps === null || tipBps > MAX_TIP_BPS) e.tipBps = `Whole basis points, 0 to ${MAX_TIP_BPS}`;
-  if (tipMax === null) e.tipMax = 'Enter a valid amount';
+  if (tipMax === null) e.tipMax = amountProblem(f.tipMax, d);
   else if (maxPer !== null && tipMax > maxPer) e.tipMax = 'At most the max per repayment';
   else if (tipBps !== null && tipMaxError(tipBps, tipMax)) e.tipMax = tipMaxError(tipBps, tipMax)!;
   const tipWarn = tipMax !== null && tipBps ? tipGasWarning(tipMax) : null;
-  if (alloc === null) e.alloc = 'Enter a valid amount';
+  if (alloc === null) e.alloc = amountProblem(f.alloc, d);
   else if (alloc > free) e.alloc = `More than your free ${stable} reserve (${fmtTok(free, d, 2)})`;
   const valid = Object.keys(e).length === 0;
 
@@ -300,7 +300,7 @@ export function TopUpModal({ pol, onClose }: { pol: PolicyLive; onClose: () => v
   const [amt, setAmt] = useState(() => plain(minMaxPerExecution(d) < max || max === 0n ? minMaxPerExecution(d) : max, d));
   const [mode, setMode] = useState<'permit' | 'approve'>('permit');
   const v = parseAmount(amt, d);
-  const error = v === null ? 'Enter a valid amount' : v === 0n ? 'Enter an amount above zero' : v > wallet ? `Your wallet holds ${fmtTok(wallet, d, 2)} ${stable}` : v > max ? 'Leave 0.10 USDC for network fees' : null;
+  const error = v === null ? amountProblem(amt, d) : v === 0n ? 'Enter an amount above zero' : v > wallet ? `Your wallet holds ${fmtTok(wallet, d, 2)} ${stable}` : v > max ? 'Leave 0.10 USDC for network fees' : null;
   const need = v !== null && allowance < v;
   const go = async () => {
     if (!v || error || !address) return;

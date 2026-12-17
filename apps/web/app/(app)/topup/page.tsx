@@ -6,7 +6,7 @@ import { erc20Abi, pad, parseEventLogs, zeroHash, type Abi, type Address, type C
 import { getAccount, getChainId, getWalletClient, switchChain } from 'wagmi/actions';
 import { PageHeader } from '@/components/app-shell';
 import { wagmiConfig } from '@/lib/wallet-config';
-import { AmountField, fmtTok, parseAmount, plain } from '@/components/hedgora-ui';
+import { AmountField, fmtTok, amountProblem, parseAmount, plain } from '@/components/hedgora-ui';
 import { Kv, Notice, Skeleton, SkeletonText, TokenIcon } from '@/components/ui';
 import { IAlert, IArrowDown, ICheck } from '@/components/icons';
 import { TopUpIntro } from '@/components/page-intro';
@@ -15,7 +15,7 @@ import { reserveVaultAbi } from '@/lib/abi';
 import { useApp, shortAddr } from '@/lib/app-state';
 import { usePortfolio } from '@/lib/portfolio';
 import { explorerAddress, explorerTx } from '@/lib/chain';
-import { explainError, readClient } from '@/lib/hedgora';
+import { explainError, readClient, readError } from '@/lib/hedgora';
 import {
   ARC_DOMAIN, FAST_THRESHOLD, MESSAGE_TRANSMITTER_V2, SOURCES, STANDARD_THRESHOLD, TOKEN_MESSENGER_V2,
   attested, cctpAbi, fastFee, irisMessage, sourceClient, type IrisMessage, type SourceId,
@@ -47,9 +47,9 @@ export default function TopUpPage() {
 }
 
 function TopUp() {
-  const { net, address } = useApp();
+  const { net, address, setNetwork } = useApp();
   if (net.realFunds || net.readOnly) return (
-    <div className="topup"><Notice tone="neutral" title="Testnet only">This page uses Circle's testnet CCTP contracts and attestation service, so it is not available on {net.label}. Switch Hedgora to Arc Testnet in <Link className="link" href="/settings">Settings</Link>.</Notice></div>
+    <div className="topup"><Notice tone="neutral" title="Testnet only">This page uses Circle's testnet CCTP contracts and attestation service, so it is not available on {net.label}. <button type="button" className="link" onClick={() => setNetwork('testnet')}>Use Arc Testnet</button></Notice></div>
   );
   if (!address) return <TopUpIntro />;
   return <TopUpFlow key={address} address={address} />;
@@ -101,7 +101,7 @@ function TopUpFlow({ address }: { address: Address }) {
     setSrcBal(null); setSrcBalErr(null);
     sourceClient(SOURCES[source]).readContract({ address: SOURCES[source].usdc, abi: cctpAbi, functionName: 'balanceOf', args: [address] })
       .then((b) => { if (live) setSrcBal(b as bigint); })
-      .catch((e) => { if (live) setSrcBalErr(e?.shortMessage || e?.message || 'RPC error'); });
+      .catch((e) => { if (live) setSrcBalErr(readError(e)); });
     return () => { live = false; };
   }, [source, address, flow]);
 
@@ -183,7 +183,7 @@ function TopUpFlow({ address }: { address: Address }) {
   };
 
   const maxFee = fast ? fee?.fee ?? null : 0n;
-  const formError = amt === '' ? null : value === null ? 'Enter a valid amount' : value === 0n ? 'Enter an amount above zero'
+  const formError = amt === '' ? null : value === null ? amountProblem(amt, USDC_DP) : value === 0n ? 'Enter an amount above zero'
     : srcBal !== null && value > srcBal ? `More than your ${SOURCES[source].name} USDC balance`
     : maxFee !== null && value <= maxFee ? 'The amount must be larger than the fee' : null;
 
@@ -222,7 +222,7 @@ function TopUpFlow({ address }: { address: Address }) {
 
   const depValue = parseAmount(depAmt, USDC_DP);
   const depRoom = arcBal !== null && arcBal > GAS_BUFFER ? arcBal - GAS_BUFFER : 0n;
-  const depError = depAmt === '' ? null : depValue === null ? 'Enter a valid amount' : depValue === 0n ? 'Enter an amount above zero'
+  const depError = depAmt === '' ? null : depValue === null ? amountProblem(depAmt, USDC_DP) : depValue === 0n ? 'Enter an amount above zero'
     : arcBal !== null && depValue > depRoom ? 'Keep about 0.10 USDC in the wallet for gas on Arc' : null;
 
   const deposit = () => run('deposit', async () => {

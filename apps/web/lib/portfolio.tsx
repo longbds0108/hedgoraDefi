@@ -10,7 +10,7 @@ import { getAccount, getWalletClient, switchChain } from 'wagmi/actions';
 import { useApp } from './app-state';
 import { wagmiConfig } from './wallet-config';
 import { withPolicyTokens } from './policy-token';
-import { explainError, readActivity, readClient, readPortfolio, type ActivityResult, type Portfolio } from './hedgora';
+import { explainError, readActivity, readError, readClient, readPortfolio, type ActivityResult, type Portfolio } from './hedgora';
 
 export interface TxCall { address: Address; abi: Abi; functionName: string; args?: readonly unknown[] }
 /**
@@ -95,7 +95,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
       setData(p); setStatus('ok'); setError(undefined);
     } catch (e: any) {
       if (id !== req.current) return;
-      setStatus('error'); setError(e?.shortMessage || e?.message || 'Read failed');
+      setStatus('error'); setError(readError(e));
     }
   }, [enabled, address, net]);
 
@@ -118,7 +118,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
       if (k !== `${net.id}:${address}`) return;
       setActivity(r); setActivityStatus('ok'); setActivityError(undefined);
     } catch (e: any) {
-      setActivityStatus('error'); setActivityError(e?.shortMessage || e?.message || 'Could not read events');
+      setActivityStatus('error'); setActivityError(readError(e));
     }
   }, [enabled, address, net, key]);
 

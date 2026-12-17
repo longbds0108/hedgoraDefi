@@ -57,7 +57,7 @@ export interface ArcNetwork {
 export const STATUS_TESTNET = 'Arc Testnet = live, unaudited';
 export const STATUS_MAINNET = 'Arc Mainnet contracts are deployed for integration testing only; the app is read-only there.';
 /** Shown wherever a write action is blocked on a read-only network. */
-export const READ_ONLY_REASON = 'Mainnet is read-only in Hedgora: the contracts are for integration testing, are unaudited, and must not be used with real funds.';
+export const READ_ONLY_REASON = STATUS_MAINNET;
 
 export const CCTP_DOMAIN_ARC = 26; // same domain on Mainnet and Testnet
 const USDC_IFACE: Token = { address: '0x3600000000000000000000000000000000000000', decimals: 6 };

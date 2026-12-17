@@ -20,3 +20,9 @@ export function normalizeDecimal(input: string): string | null {
   if (isAmbiguousComma(s)) return null;
   return /^\d*,\d*$/.test(s) ? s.replace(',', '.') : null;
 }
+
+/** Why an amount that could not be read was refused: too many decimals for the token, or not a number at all. */
+export function amountProblem(input: string, decimals: number): string {
+  const t = normalizeDecimal(input);
+  return t !== null && /^\d*\.\d+$/.test(t) && t.split('.')[1].length > decimals ? `At most ${decimals} decimals` : 'Enter a valid amount';
+}

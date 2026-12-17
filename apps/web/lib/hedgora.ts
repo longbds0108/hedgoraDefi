@@ -461,6 +461,15 @@ const ERROR_TEXT: Record<string, (args: readonly unknown[]) => string> = {
   OwnableUnauthorizedAccount: () => 'Only the owner of this contract can do this. For the mock price feeds that is a separate feed-owner wallet, not the keeper.',
 };
 
+/** A failed read in plain words: viem's own text ("HTTP request failed.") does not say what to do. */
+export function readError(e: unknown): string {
+  const any = e as any;
+  const text = `${any?.name ?? ''} ${any?.shortMessage ?? ''} ${any?.message ?? ''}`;
+  if (any?.status === 429 || /\b429\b|rate limit|request limit/i.test(text)) return 'The network is busy. Try again in a few seconds.';
+  if (/HttpRequest|HTTP request failed|Timeout|took too long|fetch/i.test(text)) return 'The network did not answer. Check your connection and try again.';
+  return any?.shortMessage || any?.message || 'The read failed. Try again.';
+}
+
 export function explainError(e: unknown): string {
   if (e instanceof BaseError) {
     if (e.walk((x) => x instanceof UserRejectedRequestError)) return 'Rejected in the wallet. Nothing was sent.';

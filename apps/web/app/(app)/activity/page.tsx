@@ -69,14 +69,14 @@ function ActivityLive() {
         <Button className="ml-auto" variant="secondary" onClick={() => loadActivity(true)} loading={activityStatus === 'loading'} loadingLabel="Reading…"><IRefresh size={16} />Refresh</Button>
       </div>
       {activity?.source === 'rpc' && items && items.length > 0 && <Notice tone="warning" title="Some older events may be missing">The Arc explorer limits how often it can be read. Refresh in half an hour to load them; this browser then keeps them.</Notice>}
-      {activityStatus === 'error' && items && <Notice tone="warning" role="alert" title="Latest read failed, showing the previous events">{activityError}</Notice>}
+      {activityStatus === 'error' && items && <Notice tone="warning" role="alert" title="Could not refresh; these are the last events read">{activityError}</Notice>}
       {!items && (activityStatus === 'error'
         ? <div className="card"><ErrorState title="Could not read events" error={activityError} onRetry={() => loadActivity(true)} /></div>
         : <div className="card"><Skeleton lines={6} label="Reading events" /></div>)}
       {items && items.length === 0 && (
         <div className="card"><EmptyState icon={<IPulse />} title={activity!.source === 'rpc' ? 'No events in the blocks read' : 'No activity yet'}
           body={activity!.source === 'rpc' ? 'The Arc explorer limits how often it can be read, so only the most recent blocks were searched. Older events may exist.' : 'Deposits, policy changes and keeper repayments for this wallet will appear here.'}
-          action={<Link className="btn btn-primary" href="/protect">Protect a loan</Link>} /></div>
+          action={net.readOnly ? undefined : <Link className="btn btn-primary" href="/protect">Protect a loan</Link>} /></div>
       )}
       {items && items.length > 0 && shown.length === 0 && (
         <div className="card"><EmptyState icon={<IFilter />} title="Nothing matches these filters" body={`${items.length} ${items.length === 1 ? 'event is' : 'events are'} hidden.`} action={<button className="btn btn-secondary" onClick={clear}>Clear filters</button>} /></div>

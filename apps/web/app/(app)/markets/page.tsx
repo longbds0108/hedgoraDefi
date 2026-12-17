@@ -12,6 +12,7 @@ import { IArrowDown, IArrowUp, IClock, IClose, ICoins, IDebt, IExternal, IFilter
 import type { AaveV4Reserve, AaveV4Response } from '@/lib/aave-v4';
 import { ARC_MAINNET_CHAIN_ID, aaveTotals, drawnApr, hubAssetKey, hubDebtToSupplied, reserveUsd } from '@/lib/aave-v4-rows';
 import { NETWORKS, explorerAddress } from '@/lib/chain';
+import { chainName } from '@/lib/chain-names';
 import { useApp } from '@/lib/app-state';
 import { shortAddr } from '@/lib/app-state';
 import {
@@ -20,7 +21,7 @@ import {
   type MorphoMarket, type SortDir,
 } from '@/lib/markets';
 import type { MorphoResponse } from '@/lib/morpho-read';
-import { readTestMarkets, type TestMarketsSnapshot } from '@/lib/hedgora';
+import { readError, readTestMarkets, type TestMarketsSnapshot } from '@/lib/hedgora';
 import { aprBps } from '@/lib/liquidation';
 import { FEED_NOTE, INTEGRATIONS } from '@/lib/integration-status';
 import { ago, fmtTok } from '@/components/hedgora-ui';
@@ -247,7 +248,7 @@ function useTestMarkets() {
   const load = useCallback(async () => {
     setLoading(true);
     try { const s = await readTestMarkets(TESTNET); setData({ ...s, at: Date.now() }); setErr(null); }
-    catch (e: any) { setErr(e?.shortMessage || e?.message || 'Could not read the test markets.'); }
+    catch (e: any) { setErr(readError(e)); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -741,7 +742,7 @@ export default function MarketsPage() {
       </div>
       <dl className="mk-nets">
         <div><dt>Market data from</dt><dd><img src="/eco/arc.png" alt="" aria-hidden width={22} height={22} />{tabInfo.net}</dd></div>
-        <div><dt>Your wallet is on</dt><dd>{walletSource === 'disconnected' ? <span className="muted">Not connected</span> : walletNetwork ? <><img src="/eco/arc.png" alt="" aria-hidden width={22} height={22} />{walletNetwork.label}</> : <>Chain {chainId ?? 'unknown'}</>}</dd></div>
+        <div><dt>Your wallet is on</dt><dd>{walletSource === 'disconnected' ? <span className="muted">Not connected</span> : walletNetwork ? <><img src="/eco/arc.png" alt="" aria-hidden width={22} height={22} />{walletNetwork.label}</> : chainName(chainId)}</dd></div>
         <div><dt>On this tab you can</dt><dd>{tabInfo.readOnly ? <><ISearch size={18} />Look only, no transactions</> : <><IShield size={18} />Borrow and protect</>}</dd></div>
       </dl>
       {!tabInfo.readOnly && walletSource !== 'disconnected' && chainId && walletNetwork?.label !== tabInfo.net && <Notice tone="warning" title={`Your wallet is not on ${tabInfo.net}`}>These markets are on {tabInfo.net}. Switch the wallet before you open a loan.</Notice>}

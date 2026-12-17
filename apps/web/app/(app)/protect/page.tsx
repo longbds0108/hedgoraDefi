@@ -10,7 +10,7 @@ import { erc20Abi, type Address } from 'viem';
 import { PageHeader } from '@/components/app-shell';
 import { ProtectIntro } from '@/components/page-intro';
 import { SourceGate } from '@/components/source-gate';
-import { AmountField, BlockStamp, LiveData, NumField, TxPanel, fmtDate, fmtTok, parseAmount, plain } from '@/components/hedgora-ui';
+import { AmountField, BlockStamp, LiveData, NumField, TxPanel, fmtDate, fmtTok, amountProblem, parseAmount, plain } from '@/components/hedgora-ui';
 import { EmptyState, HealthBadge, HfValue, Kv, Notice, Pair, PolicyBadge, Skeleton, SkeletonText, Stepper } from '@/components/ui';
 import { IArrowRight, IShield } from '@/components/icons';
 import { LoanHealthChart, byRisk, policyOf, protectionStatus } from '@/components/loan-view';
@@ -192,7 +192,7 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
   const tipBps = /^\d+$/.test(f.tipBps.trim()) ? Number(f.tipBps) : null;
 
   const e: Partial<Record<Field | 'funds', string>> = {};
-  if (funds === null) e.funds = 'Enter an amount, for example 4.00';
+  if (funds === null) e.funds = fundsText.trim() ? amountProblem(fundsText, d) : 'Enter an amount, for example 4.00';
   else if (funds < minRepayBudget(d)) e.funds = `At least ${fmtTok(minRepayBudget(d), d, 2)} ${stable}: one ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee, the least the contract acts on.`;
   else if (plan && plan.fromWallet > wallet) e.funds = fromReserveMax > 0n ? `Your reserve has ${cash(fromReserveMax)} and your wallet ${cash(wallet)}.` : `Your wallet holds ${cash(wallet)}.`;
   else if (plan && stable === 'USDC' && plan.fromWallet > maxFromWallet) e.funds = `Leave ${cash(10n ** BigInt(d - 1))} in the wallet for network fees (USDC pays gas on Arc).`;
@@ -465,7 +465,7 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
                     ['Acts at → repays up to', `${plain(terms.trigger, 18)} → ${plain(terms.target, 18)}`],
                     ['Most per repayment', cash(terms.maxPerExecution)],
                     ['Most per day (UTC)', cash(terms.dailyLimit)],
-                    ['Wait between repayments', `${cooldown} s`],
+                    ['Wait between repayments', cooldown! % 60 === 0 ? `${cooldown! / 60} min` : `${cooldown} s`],
                     ['Fee for whoever repays', terms.tipBps ? `at most ${cash(tipFor(terms.maxPerExecution, terms.tipBps, terms.tipMax))} per repayment, out of the funds set aside` : 'None'],
                     ['Permission', needApproval ? `The Reserve Vault may take exactly ${cash(plan!.fromWallet)}` : 'None needed'],
                     ['Ends', fmtDate(data!.blockTime + days! * 86400)],

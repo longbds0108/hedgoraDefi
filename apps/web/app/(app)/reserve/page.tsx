@@ -6,7 +6,7 @@ import { erc20Abi } from 'viem';
 import { PageHeader } from '@/components/app-shell';
 import { ReserveIntro } from '@/components/page-intro';
 import { SourceGate } from '@/components/source-gate';
-import { AmountField, BlockStamp, LiveData, TxPanel, fmtTok, parseAmount } from '@/components/hedgora-ui';
+import { AmountField, BlockStamp, LiveData, TxPanel, fmtTok, amountProblem, parseAmount } from '@/components/hedgora-ui';
 import { InfoTip } from '@/components/info-tip';
 import { MetricCard } from '@/components/cards';
 import { Donut } from '@/components/charts';
@@ -94,7 +94,7 @@ function AssetCard({ token, onAct, readOnly }: { token: Stable; onAct: (m: Mode)
         <Donut label={`${token} in the vault: ${amt(r.free)} free, ${amt(r.allocated)} set aside`} center={<><b>{share}%</b>set aside</>}
           parts={[{ label: 'Set aside for loans', value: Number(r.allocated), text: amt(r.allocated), color: 'var(--series-1)' }, { label: 'Free to withdraw', value: Number(r.free), text: amt(r.free), color: 'var(--series-2)' }]} />
       ) : (
-        <div className="reserve-empty"><IVault size={22} /><p>No {token} in the vault yet. Deposit some to set it aside for automatic repayments.</p></div>
+        <div className="reserve-empty"><IVault size={22} /><p>No {token} in the vault yet.{!readOnly && ' Deposit some to set it aside for automatic repayments.'}</p></div>
       )}
       <div className="row-wrap gap-3 mt-auto">
         <button className="btn btn-primary flex-1" disabled={readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => onAct('deposit')}><IArrowDown size={17} />Deposit</button>
@@ -117,7 +117,7 @@ function MoveModal({ mode, initial, onClose }: { mode: Mode; initial: Stable; on
   const maxDeposit = token === 'USDC' ? (r.wallet > GAS_BUFFER ? r.wallet - GAS_BUFFER : 0n) : r.wallet;
   const max = mode === 'deposit' ? maxDeposit : r.free;
   const value = parseAmount(amt, d);
-  const error = amt === '' ? null : value === null ? 'Enter a valid amount' : value === 0n ? 'Enter an amount above zero'
+  const error = amt === '' ? null : value === null ? amountProblem(amt, d) : value === 0n ? 'Enter an amount above zero'
     : value > max ? (mode === 'deposit' ? (token === 'USDC' && value <= r.wallet ? 'Keep about 0.10 USDC in the wallet for gas' : 'More than your wallet balance') : 'More than your free reserve') : null;
   const needApproval = mode === 'deposit' && !!value && r.allowance < value;
 

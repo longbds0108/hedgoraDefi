@@ -109,15 +109,15 @@ function HomeLive() {
           The admin paused new protection and top-ups. Existing protection keeps repaying, and you can still stop it and take funds back.
         </Notice>
       )}
-      <GetStarted loans={loans.length} protectedCount={protectedCount} />
+      {!net.readOnly && <GetStarted loans={loans.length} protectedCount={protectedCount} />}
       <Overview loans={loans} />
       {loans.length === 0 ? <TestLoan /> : <RiskRow loans={loans} protectedCount={protectedCount} />}
-      <div className="grid-4">
+      {!net.readOnly && <div className="grid-4">
         <ActionCard href="/protect" icon={<IShield size={20} />} title="Protect a loan" text="Set or change the rules" />
         <ActionCard href="/reserve" icon={<IVault size={20} />} title="Add to the reserve" text="USDC or EURC" tone="success" />
         <ActionCard href={loans.length ? `/positions?manage=${loans[0].market.key}&op=repay` : '/positions'} icon={<IDebt size={20} />} title="Repay a loan" text="Lower the debt yourself" tone="warning" />
         <ActionCard href="/simulator" icon={<IFlask size={20} />} title="Simulate risk" text="Try a price fall" tone="neutral" />
-      </div>
+      </div>}
       {loans.length > 0 && (
         <section className="stack" aria-labelledby="loan-health-title">
           <div className="section-head"><h2 id="loan-health-title">My loans</h2><Link className="btn btn-ghost btn-sm" href="/positions">All positions<IArrowRight size={16} /></Link></div>
@@ -137,6 +137,7 @@ function HomeLive() {
 
 /** Four figures. Amounts in USDC and EURC stay apart, and the health factor is one named loan, never an average. */
 function Overview({ loans }: { loans: PositionLive[] }) {
+  const { net } = useApp();
   const { data } = usePortfolio();
   const totals = useTotals();
   const d = data!;
@@ -150,7 +151,7 @@ function Overview({ loans }: { loans: PositionLive[] }) {
     <div className="grid-4">
       <MetricCard icon={<ILayers size={20} />} label="Total collateral" value={col.main} foot={col.rest ?? (col.any ? 'At the current oracle price' : 'No collateral deposited')} />
       <MetricCard icon={<IDebt size={20} />} label="Total debt" tone="warning" value={debt.main} foot={debt.rest ?? (debt.any ? `${loans.length} ${loans.length === 1 ? 'loan' : 'loans'}` : 'No open loan')} />
-      <MetricCard icon={<IVault size={20} />} label="Reserve balance" tone="success" value={res.main} foot={res.rest ?? (res.any ? 'Available and allocated' : <Link className="link" href="/reserve">Add funds</Link>)} />
+      <MetricCard icon={<IVault size={20} />} label="Reserve balance" tone="success" value={res.main} foot={res.rest ?? (res.any ? 'Available and allocated' : net.readOnly ? 'Nothing in the vault' : <Link className="link" href="/reserve">Add funds</Link>)} />
       <MetricCard icon={<IGauge size={20} />} label="Health factor" tone="neutral"
         tip={<InfoTip term="Health factor">Collateral value × liquidation threshold ÷ debt. Below 1.00 the loan can be liquidated; higher is safer.</InfoTip>}
         value={worst ? <HfValue hf={worst.hf} trigger={pol?.params.trigger} /> : '—'}
@@ -217,7 +218,7 @@ function RecentActivity({ items, partial, status, error, net }: { items: Activit
       </div>
       {status === 'error' && <Notice tone="danger" role="alert" title="Could not read events">{error ?? 'The events could not be read.'}</Notice>}
       {status !== 'error' && status !== 'ok' && items.length === 0 && <Skeleton lines={3} label="Reading events" />}
-      {status === 'ok' && items.length === 0 && <EmptyState icon={<IPulse />} title={partial ? 'No recent events found' : 'No activity yet'} body={partial ? 'The Arc explorer did not answer, so only the latest blocks were read. Older events may exist.' : 'Deposits, policy changes and repayments for this wallet show up here.'} action={<Link className="btn btn-secondary" href="/reserve">Add to the reserve</Link>} />}
+      {status === 'ok' && items.length === 0 && <EmptyState icon={<IPulse />} title={partial ? 'No recent events found' : 'No activity yet'} body={partial ? 'The Arc explorer did not answer, so only the latest blocks were read. Older events may exist.' : 'Deposits, policy changes and repayments for this wallet show up here.'} action={net.readOnly ? undefined : <Link className="btn btn-secondary" href="/reserve">Add to the reserve</Link>} />}
       {recent.length > 0 && <ActivityList items={recent} net={net} />}
     </section>
   );

@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { formatUnits, parseUnits } from 'viem';
 import { useApp } from '@/lib/app-state';
-import { explorerAddress, explorerTx } from '@/lib/chain';
+import { STATUS_MAINNET, explorerAddress, explorerTx } from '@/lib/chain';
 import { commaHint, isAmbiguousComma, normalizeDecimal } from '@/lib/decimal';
 import { usePortfolio, type TxStepState } from '@/lib/portfolio';
 import type { PositionLive } from '@/lib/hedgora';
@@ -27,6 +27,7 @@ export function parseAmount(s: string, decimals: number): bigint | null {
   if (f.length > decimals) return null;
   try { return parseUnits(t, decimals); } catch { return null; }
 }
+export { amountProblem } from '@/lib/decimal';
 export const plain = (x: bigint, decimals: number) => {
   const s = formatUnits(x, decimals);
   return s.includes('.') ? s.replace(/\.?0+$/, '') : s;
@@ -146,14 +147,26 @@ export function TxPanel({ scoped }: { scoped?: boolean }) {
 export function LiveData({ children, what }: { children: ReactNode; what: string }) {
   const { data, status, error, reload } = usePortfolio();
   if (!data) {
-    if (status === 'error') return <div className="card"><ErrorState title={`Could not read ${what}`} error={<>{error} Nothing is shown in its place.</>} onRetry={() => reload()} /></div>;
+    if (status === 'error') return <div className="card"><ErrorState title={`Could not read ${what}`} error={error} onRetry={() => reload()} /></div>;
     return <div className="card"><Skeleton label={`Reading ${what}`} /></div>;
   }
   return (
     <>
-      {status === 'error' && <Notice tone="warning" role="alert" title="Latest read failed, showing the previous block as stale">{error}</Notice>}
+      {status === 'error' && <Notice tone="warning" role="alert" title="Could not refresh; these are the last figures read">{error}</Notice>}
+      <ReadOnlyNotice />
       {children}
     </>
+  );
+}
+
+/** On a read-only network every write button is off: say so on the page, not only in a tooltip. */
+function ReadOnlyNotice() {
+  const { net, setNetwork } = useApp();
+  if (!net.readOnly) return null;
+  return (
+    <Notice tone="neutral" title={`${net.label} is read-only`}>
+      {STATUS_MAINNET} <button type="button" className="link" onClick={() => setNetwork('testnet')}>Use Arc Testnet</button>
+    </Notice>
   );
 }
 
