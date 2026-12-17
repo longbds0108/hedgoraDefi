@@ -241,7 +241,7 @@ function TopUpFlow({ address }: { address: Address }) {
     { title: `Burn USDC on ${src.name}`,
       state: flow?.burnHash ? 'done' : busy === 'burn' || busy === 'approve' ? 'working' : 'active',
       body: flow?.burnHash
-        ? <>Burned {fmtTok(BigInt(flow.amount), USDC_DP, 2)} USDC · <a className="link" href={srcTx(flow.burnHash)} target="_blank" rel="noreferrer">tx ↗</a></>
+        ? <>Burned {fmtTok(BigInt(flow.amount), USDC_DP, 2)} USDC · <a className="link" href={srcTx(flow.burnHash)} target="_blank" rel="noreferrer">tx&nbsp;↗</a></>
         : busy === 'approve' ? 'Approve exactly this amount for Circle\'s TokenMessenger in the wallet…' : busy === 'burn' ? 'Confirm depositForBurn in the wallet…' : 'Approve (if needed) and burn on the source chain.' },
     { title: 'Circle attestation',
       state: !flow?.burnHash ? 'waiting' : isAttested || flow.minted ? 'done' : irisErr ? 'failed' : 'working',
@@ -253,12 +253,12 @@ function TopUpFlow({ address }: { address: Address }) {
       state: flow?.minted ? 'done' : busy === 'mint' ? 'working' : isAttested ? 'active' : 'waiting',
       body: flow?.minted
         ? <>Minted {fmtTok(BigInt(flow.minted), USDC_DP, 6)} USDC to {shortAddr(address)}{flow.mintedBy === 'relayer' ? ' (submitted by another account)' : ''}
-            {flow.mintHash && <> · <a className="link" href={explorerTx(net, flow.mintHash)} target="_blank" rel="noreferrer">tx ↗</a></>}</>
+            {flow.mintHash && <> · <a className="link" href={explorerTx(net, flow.mintHash)} target="_blank" rel="noreferrer">tx&nbsp;↗</a></>}</>
         : busy === 'mint' ? 'Confirm receiveMessage on Arc in the wallet…' : 'Submit the attested message to MessageTransmitterV2 on Arc. Gas on Arc is paid in USDC.' },
     { title: 'Deposit into your reserve',
       state: flow?.depositHash ? 'done' : busy === 'deposit' || busy === 'approve-deposit' ? 'working' : flow?.minted ? 'active' : 'waiting',
       body: flow?.depositHash
-        ? <>Deposited {fmtTok(BigInt(flow.deposited!), USDC_DP, 2)} USDC · <a className="link" href={explorerTx(net, flow.depositHash)} target="_blank" rel="noreferrer">tx ↗</a> · <Link className="link" href="/reserve">Open reserve</Link></>
+        ? <>Deposited {fmtTok(BigInt(flow.deposited!), USDC_DP, 2)} USDC · <a className="link" href={explorerTx(net, flow.depositHash)} target="_blank" rel="noreferrer">tx&nbsp;↗</a> · <Link className="link" href="/reserve">Open reserve</Link></>
         : 'Optional. Approves this exact amount, then deposits into the ReserveVault.' },
   ];
 
@@ -305,7 +305,7 @@ function TopUpFlow({ address }: { address: Address }) {
           <button className="btn btn-primary btn-block btn-lg" onClick={burn} disabled={!!busy || !value || !!formError || maxFee === null} aria-busy={!!busy}>
             {busy ? <><span className="spinner" aria-hidden />{busy === 'approve' ? 'Approval: confirm in your wallet' : 'Confirm in your wallet'}</> : `Burn on ${here.name}`}
           </button>
-          {srcBal === 0n && <p className="tiny muted">No USDC on {here.name}. The <a className="link" href="https://faucet.circle.com" target="_blank" rel="noreferrer">Circle faucet ↗</a> sends testnet USDC on each of these chains.</p>}
+          {srcBal === 0n && <p className="tiny muted">No USDC on {here.name}. The <a className="link" href="https://faucet.circle.com" target="_blank" rel="noreferrer">Circle faucet&nbsp;↗</a> sends testnet USDC on each of these chains.</p>}
         </section>
       ) : (
         <section className="card is-featured stack" aria-label="Transfer">
@@ -344,9 +344,9 @@ function TopUpFlow({ address }: { address: Address }) {
         <summary>Contracts used</summary>
         <p className="small secondary mt-2">
           Circle CCTP V2 TokenMessengerV2 <code>{shortAddr(TOKEN_MESSENGER_V2)}</code> on the source chain (CCTP domain {src.domain}) and MessageTransmitterV2{' '}
-          <a className="link" href={explorerAddress(net, MESSAGE_TRANSMITTER_V2)} target="_blank" rel="noreferrer">{shortAddr(MESSAGE_TRANSMITTER_V2)} ↗</a> on Arc (domain {ARC_DOMAIN}),
+          <a className="link" href={explorerAddress(net, MESSAGE_TRANSMITTER_V2)} target="_blank" rel="noreferrer">{shortAddr(MESSAGE_TRANSMITTER_V2)}&nbsp;↗</a> on Arc (domain {ARC_DOMAIN}),
           attestations from Circle&apos;s Iris sandbox API, finality threshold {fast ? FAST_THRESHOLD : STANDARD_THRESHOLD}. Hedgora&apos;s own contracts are not involved until the deposit into the{' '}
-          <a className="link" href={explorerAddress(net, vault)} target="_blank" rel="noreferrer">Reserve Vault ↗</a>. <Link className="link" href="/docs#sources">Sources</Link>
+          <a className="link" href={explorerAddress(net, vault)} target="_blank" rel="noreferrer">Reserve Vault&nbsp;↗</a>. <Link className="link" href="/docs#sources">Sources</Link>
         </p>
       </details>
     </div>

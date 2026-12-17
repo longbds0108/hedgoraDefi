@@ -254,7 +254,7 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
               ['Fee for whoever repays', tipText(tipBps!, `${fmtTok(tipMax!, d, 6)} ${stable}`) + (tipBps && tipMax ? ', taken from the protection funds and counted in every limit' : '')],
               ['Who can repay', f.keeperOnly ? 'Hedgora\'s allowlisted bots only' : 'Anyone, once the price is reached'],
               ['Expires', fmtDate(now + days! * 86400)],
-              ['Contract', <a key="pm" className="link" href={explorerAddress(net, net.deployment.protectionManager as string)} target="_blank" rel="noreferrer">ProtectionManager ↗</a>],
+              ['Contract', <a key="pm" className="link" href={explorerAddress(net, net.deployment.protectionManager as string)} target="_blank" rel="noreferrer">ProtectionManager&nbsp;↗</a>],
             ]} />
           </div>
         )}

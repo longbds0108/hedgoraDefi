@@ -67,7 +67,7 @@ function FeedControl({ p }: { p: PositionLive }) {
   return (
     <div className="stack-sm price-feed">
       <div className="between"><strong>cirBTC / {p.market.debt === 'USDC' ? 'USD' : 'EUR'}</strong>
-        <a className="link tiny" href={explorerAddress(net, p.market.feed)} target="_blank" rel="noreferrer">Feed ↗</a></div>
+        <a className="link tiny" href={explorerAddress(net, p.market.feed)} target="_blank" rel="noreferrer">Feed&nbsp;↗</a></div>
       <Kv items={[
         ['Price', <span key="p" className={stale ? 't-warning' : undefined}>{sign}{fmtAmt(priceWad(p), 0)} · {ago(age)} ago{stale ? ' · stale' : ''}</span>],
         ['Your HF on this market', <HfValue key="h" hf={p.hf} trigger={policy?.params.trigger} />],

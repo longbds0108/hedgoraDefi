@@ -161,7 +161,7 @@ function Developer() {
         <h2 className="card-title">{net.label}</h2>
         <Kv items={[
           ['Chain ID', String(net.chainId)], ['RPC', <span key="r" className="mono">{net.rpc.replace('https://', '')}</span>],
-          ['Explorer', <a key="e" className="link" href={net.explorer} target="_blank" rel="noreferrer">{net.explorer.replace('https://', '')} ↗</a>],
+          ['Explorer', <a key="e" className="link" href={net.explorer} target="_blank" rel="noreferrer">{net.explorer.replace('https://', '')}&nbsp;↗</a>],
           ['Gas token', 'USDC, the same balance as the ERC-20 interface'], ['CCTP domain', String(CCTP_DOMAIN_ARC)],
         ]} />
       </section>

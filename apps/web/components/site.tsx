@@ -71,7 +71,7 @@ export function SiteFooter() {
             <li><Link href="/docs">Documentation</Link></li><li><Link href="/docs#architecture">Architecture</Link></li><li><Link href="/docs#addresses">Contract addresses</Link></li><li><Link href="/docs#security">Security model</Link></li>
           </ul></div>
           <div><h2>Network</h2><ul>
-            <li><a href="https://docs.arc.io" target="_blank" rel="noreferrer">Arc docs ↗</a></li><li><a href={NETWORKS.testnet.explorer} target="_blank" rel="noreferrer">Testnet explorer ↗</a></li><li><a href={NETWORKS.mainnet.explorer} target="_blank" rel="noreferrer">Mainnet explorer ↗</a></li><li><a href={NETWORKS.testnet.funding.url} target="_blank" rel="noreferrer">Testnet faucet ↗</a></li>
+            <li><a href="https://docs.arc.io" target="_blank" rel="noreferrer">Arc docs&nbsp;↗</a></li><li><a href={NETWORKS.testnet.explorer} target="_blank" rel="noreferrer">Testnet explorer&nbsp;↗</a></li><li><a href={NETWORKS.mainnet.explorer} target="_blank" rel="noreferrer">Mainnet explorer&nbsp;↗</a></li><li><a href={NETWORKS.testnet.funding.url} target="_blank" rel="noreferrer">Testnet faucet&nbsp;↗</a></li>
           </ul></div>
         </div>
         <div className="footer-base"><span>Hedgora · Unaudited · Built on Arc</span><span>Built with Next.js, wagmi and RainbowKit</span></div>

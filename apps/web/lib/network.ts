@@ -37,7 +37,7 @@ export function useSelectedNetwork(): NetworkId {
 /* ---------- public clients (one per network, shared) ---------- */
 const clients = {} as Record<NetworkId, PublicClient>;
 export function publicClient(id: NetworkId): PublicClient {
-  return (clients[id] ??= createPublicClient({ chain: NETWORKS[id].chain, transport: http(undefined, { timeout: 12_000, retryCount: 2 }) }) as PublicClient);
+  return (clients[id] ??= createPublicClient({ chain: NETWORKS[id].chain, cacheTime: 0, transport: http(undefined, { timeout: 12_000, retryCount: 3, retryDelay: 400 }) }) as PublicClient);
 }
 
 /* ---------- heartbeats ---------- */

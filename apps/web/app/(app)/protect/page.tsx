@@ -439,7 +439,7 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
                   <span>Approve with a transaction instead of a signature (for wallets that cannot sign permits)</span>
                 </label>
               )}
-              {wallet === 0n && free === 0n && <Notice tone="warning" title={`No ${stable} in this wallet`}>Get test {stable} from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">{net.funding.label} ↗</a>, then come back.</Notice>}
+              {wallet === 0n && free === 0n && <Notice tone="warning" title={`No ${stable} in this wallet`}>Get test {stable} from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">{net.funding.label}&nbsp;↗</a>, then come back.</Notice>}
               {tooSmallNotice}
             </>
           )}
@@ -469,7 +469,7 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
                     ['Permission', needApproval ? `The Reserve Vault may take exactly ${cash(plan!.fromWallet)}` : 'None needed'],
                     ['Ends', fmtDate(data!.blockTime + days! * 86400)],
                     ['Network fee', 'Shown by your wallet before you sign'],
-                    ['Contract', <a key="c" className="link" href={explorerAddress(net, pm)} target="_blank" rel="noreferrer">ProtectionManager ↗</a>],
+                    ['Contract', <a key="c" className="link" href={explorerAddress(net, pm)} target="_blank" rel="noreferrer">ProtectionManager&nbsp;↗</a>],
                   ]} />
                   <Notice tone="neutral" title="What can still go wrong">
                     Protection lowers the risk of liquidation but does not remove it: a price gap past 1.00, an out-of-date price or funds that run out can stop a repayment. The contracts are unaudited.

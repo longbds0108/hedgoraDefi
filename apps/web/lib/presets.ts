@@ -256,7 +256,8 @@ export function fmtMoney(x: bigint, symbol: string, decimals: number, dp = 0): s
   const neg = x < 0n;
   const abs = neg ? -x : x;
   const scale = 10n ** BigInt(decimals);
-  const whole = abs / scale;
+  // Whole amounts are prices: to the nearest, like the charts. Amounts with cents are cut, never rounded up.
+  const whole = dp === 0 ? (abs + scale / 2n) / scale : abs / scale;
   let frac = '';
   if (dp > 0) frac = '.' + ((abs % scale) * 10n ** BigInt(dp) / scale).toString().padStart(dp, '0');
   const body = `${whole.toLocaleString('en-US')}${frac}`;

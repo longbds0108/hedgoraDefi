@@ -35,7 +35,7 @@ interface PortfolioState {
   activity: ActivityResult | null;
   activityStatus: 'idle' | 'loading' | 'ok' | 'error';
   activityError?: string;
-  loadActivity: (force?: boolean) => Promise<void>;
+  loadActivity: (force?: boolean, minBlock?: bigint) => Promise<void>;
   run: TxRun | null;
   busy: boolean;
   /** Runs the steps in order; stops at the first failure. Resolves true when every step is mined successfully. */
@@ -105,9 +105,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(t);
   }, [enabled, reload]);
 
-  const dataRef = useRef(data);
-  dataRef.current = data;
-  const loadActivity = useCallback(async (force = false) => {
+  const loadActivity = useCallback(async (force = false, minBlock?: bigint) => {
     if (!enabled || !address) return;
     // The explorer API is rate limited: reuse a result younger than 30 s unless forced by a new transaction.
     if (!force && Date.now() - actAt.current < 30_000) return;
@@ -115,8 +113,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     const k = key;
     setActivityStatus('loading');
     try {
-      const ids = dataRef.current?.policies.map((p) => p.id) ?? [];
-      const r = await readActivity(net, address, ids);
+      const r = await readActivity(net, address, minBlock);
       if (k !== `${net.id}:${address}`) return;
       setActivity(r); setActivityStatus('ok'); setActivityError(undefined);
     } catch (e: any) {
@@ -186,7 +183,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     setBusy(false);
     await reload(lastBlock);
     refreshWallet();
-    if (actAt.current) loadActivity(true);
+    if (actAt.current) loadActivity(true, lastBlock);
     return ok;
   }, [address, enabled, net, readOnly, reload, refreshWallet, loadActivity]);
 
@@ -236,8 +233,9 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     setBusy(false);
     await reload(lastBlock);
     refreshWallet();
+    if (actAt.current) loadActivity(true, lastBlock);
     return ok;
-  }, [address, enabled, net, readOnly, reload, refreshWallet, send]);
+  }, [address, enabled, net, readOnly, reload, refreshWallet, loadActivity, send]);
 
   const clearRun = useCallback(() => setRun(null), []);
 

@@ -68,7 +68,7 @@ function ReserveLive() {
         </section>
       )}
       <Notice tone="neutral" title="Who can move these funds">
-        Only you can withdraw the free balance. Set-aside funds can only go back to you or repay the debt of your own protected loan. Contract: <a className="link" href={explorerAddress(net, net.deployment.reserveVault)} target="_blank" rel="noreferrer">Reserve Vault ↗</a>, unaudited.
+        Only you can withdraw the free balance. Set-aside funds can only go back to you or repay the debt of your own protected loan. Contract: <a className="link" href={explorerAddress(net, net.deployment.reserveVault)} target="_blank" rel="noreferrer">Reserve Vault&nbsp;↗</a>, unaudited.
         {!net.realFunds && <> USDC on another chain? <Link className="link" href="/topup">Top up through CCTP</Link>.</>}
       </Notice>
       {form && <MoveModal mode={form.mode} initial={form.token} onClose={() => setForm(null)} />}
@@ -155,11 +155,11 @@ function MoveModal({ mode, initial, onClose }: { mode: Mode; initial: Stable; on
             : 'Only the free balance can be withdrawn. Lower a loan’s set-aside funds to free more.'} />
         <Kv items={[
           ['Free reserve after', after(r.free, mode === 'deposit' ? 1n : -1n)],
-          ['Wallet after, before gas', after(r.wallet, mode === 'deposit' ? -1n : 1n)],
+          [token === 'USDC' ? 'Wallet after, before gas' : 'Wallet after', after(r.wallet, mode === 'deposit' ? -1n : 1n)],
           ...(mode === 'deposit' ? [['Permission', !ok ? '—' : needApproval ? `Approve exactly ${fmtTok(value!, d, 2)} ${token} first` : 'Already approved'] as [string, string]] : []),
         ]} />
         {mode === 'deposit' && r.wallet === 0n && !net.realFunds && (
-          <Notice tone="warning" title={`No ${token} in this wallet`}>The <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> sends USDC and EURC on Arc Testnet.{token === 'USDC' && <> USDC on another testnet can be moved here with <Link className="link" href="/topup">CCTP top-up</Link>.</>}</Notice>
+          <Notice tone="warning" title={`No ${token} in this wallet`}>The <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet&nbsp;↗</a> sends USDC and EURC on Arc Testnet.{token === 'USDC' && <> USDC on another testnet can be moved here with <Link className="link" href="/topup">CCTP top-up</Link>.</>}</Notice>
         )}
         {sent && <TxPanel />}
       </div>

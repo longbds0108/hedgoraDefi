@@ -47,7 +47,7 @@ export default function HomePage() {
 
 const GET_STARTED = [
   { label: 'Connect wallet', sub: 'Your loans are read from the chain. Nothing is signed.' },
-  { label: 'Choose a loan', sub: 'No loan yet? Open one on a Hedgora test market.' },
+  { label: 'Choose a loan', sub: 'No loan yet? Open one on a Hedgora test market, on Arc Testnet.' },
   { label: 'Protect it', sub: 'Pick a preset, set funds aside, sign once.' },
 ];
 
@@ -310,7 +310,7 @@ function ProtectedCard({ pos, pol, net }: { pos: PositionLive; pol: PolicyLive; 
       {recent && (
         <Notice tone="info" role="status" title={`Repaid ${cash(BigInt(recent.args.amount as bigint))} on ${fmtDate(recent.time!)}`}>
           Liquidation price moved {money(liquidationPriceForDebt(pos.price, pos, BigInt(recent.args.debtBefore as bigint)) ?? 0n)} → <strong>{money(liquidationPriceForDebt(pos.price, pos, BigInt(recent.args.debtAfter as bigint)) ?? 0n)}</strong>.{' '}
-          <a className="link" href={explorerTx(net, recent.tx)} target="_blank" rel="noreferrer">See the transaction ↗</a>
+          <a className="link" href={explorerTx(net, recent.tx)} target="_blank" rel="noreferrer">See the transaction&nbsp;↗</a>
         </Notice>
       )}
       <div className="stack-sm">

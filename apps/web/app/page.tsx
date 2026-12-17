@@ -25,7 +25,7 @@ function Head({ title, sub, id }: { title: string; sub?: string; id?: string }) 
 }
 
 const Tx = ({ hash, children }: { hash: string; children: ReactNode }) => (
-  <a className="link nowrap" href={explorerTx(NETWORKS.testnet, hash)} target="_blank" rel="noreferrer">{children} ↗</a>
+  <a className="link nowrap" href={explorerTx(NETWORKS.testnet, hash)} target="_blank" rel="noreferrer">{children}&nbsp;↗</a>
 );
 
 /** Health factors as recorded on Arc Testnet (JUDGE.md, proof on contract v4): the same price path for both loans. */

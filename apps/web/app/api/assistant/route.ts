@@ -8,6 +8,7 @@
 import { formatUnits, isAddress, type Address } from 'viem';
 import { NETWORKS, STABLES, type NetworkId } from '@/lib/chain';
 import { SKIP_TEXT, readPortfolio, type Portfolio } from '@/lib/hedgora';
+import { policyReach } from '@/lib/repay-floor';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,6 +34,17 @@ export async function GET() {
 
 const n = (x: bigint, d: number, dp = 4) => Number(formatUnits(x, d)).toFixed(dp);
 const hf = (x: bigint | null) => (x === null ? 'no debt' : x > 10n ** 30n ? 'infinite' : Number(formatUnits(x, 18)).toFixed(3));
+
+/** What the policy really does when the loan reaches its trigger, in words the model can repeat. */
+function atTrigger(p: Portfolio, x: Portfolio['policies'][number], d: number, s: string): string {
+  const pos = p.positions.find((q) => q.livePolicyId === x.id);
+  if (!pos || pos.debt === 0n || pos.price === 0n) return 'no debt to repay';
+  if (x.status !== 'active' || x.expired) return 'nothing: the policy is paused or expired';
+  const r = policyReach(pos, x.params, x.allocation, d);
+  if (r.tooSmall === 'funds') return 'NOTHING IS REPAID: the funds or limits allow less than 2.00, which the contract refuses. The user must add funds or raise the limits';
+  if (r.tooSmall === 'levels') return `nothing is repaid at the trigger itself: the repayment would be under 2.00. ${r.startHf ? `Repayments start only at HF ${hf(r.startHf)}` : 'It would not act before liquidation'}. Raising the target fixes it`;
+  return r.pv.repayAtTrigger > 0n ? `repays about ${n(r.pv.repayAtTrigger, d, 2)} ${s}` : 'nothing is repaid: no funds are set aside';
+}
 
 /** Compact, human-unit snapshot. Only what the model needs to explain the position. */
 function snapshot(netId: NetworkId, p: Portfolio) {
@@ -67,6 +79,7 @@ function snapshot(netId: NetworkId, p: Portfolio) {
         lastRepayment: x.lastExecutedAt ? new Date(x.lastExecutedAt * 1000).toISOString() : null,
         executorTip: x.params.tipBps ? `${x.params.tipBps / 100}% capped at ${n(x.params.tipMax, d, 2)} ${s}` : 'none',
         whoCanExecute: x.params.keeperOnly ? 'allowlisted keepers only' : 'anyone',
+        atTrigger: atTrigger(p, x, d, s),
         keeperCheckNow: x.quote ? (x.quote.skip === 'None' ? `executable: would repay ${n(x.quote.amount, d, 6)} ${s}${x.quote.tip ? ` plus a ${n(x.quote.tip, d, 6)} ${s} tip to the caller` : ''}` : SKIP_TEXT[x.quote.skip]) : 'quote unavailable',
       };
     }),
@@ -86,7 +99,8 @@ Facts about Hedgora:
 - The Morpho Blue adapter is deployed on Arc Mainnet only (integration testing). Aave V4 is live on Arc Mainnet (Main Spoke, Forex Spoke), not on Arc Testnet; Hedgora's Aave V4 adapter is fork-tested against the Arc Main Spoke but not deployed on any Arc network. Do not say Hedgora protects Morpho or Aave positions on testnet, and do not say it protects any position on mainnet while mainnet is paused or read-only.
 
 Rules:
-- You are read-only. You cannot sign, send transactions, move funds or change settings. When the user wants an action, tell them which screen to use (Reserve, Positions, Protection) and that they will review and sign it in their wallet.
+- You are read-only. You cannot sign, send transactions, move funds or change settings. When the user wants an action, tell them which screen to use (Reserve Vault, My Positions, Protect Loan) and that they will review and sign it in their wallet.
+- For what a policy will do when its trigger is reached, rely on its atTrigger field, and lead with it when it says nothing is repaid.
 - Use only the numbers in the ON-CHAIN SNAPSHOT. Never invent balances, prices, transactions or audit claims. If data is missing, say so.
 - Show the calculation when you compute something. Label scenarios ("if the price falls 20%") as hypothetical.
 - When drafting a policy, give trigger, target, max per repayment, daily limit, cooldown, expiry and allocation, and explain each briefly.

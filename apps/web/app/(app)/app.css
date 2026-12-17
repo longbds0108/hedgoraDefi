@@ -202,6 +202,12 @@
   .mk-table td[data-label]::before { content: attr(data-label); color: var(--text-muted); }
   .mk-table td.mk-head-cell { padding-bottom: var(--space-2); }
   .mk-table td .mk-amt { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 var(--space-2); }
+  .stack-table, .stack-table tbody { display: block; }
+  .stack-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stack-table tbody tr { display: grid; gap: var(--space-2); padding: var(--space-4) 0; }
+  .stack-table tbody tr + tr { border-top: 1px solid var(--border); }
+  .stack-table td { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); height: auto; padding: 0; border: 0; white-space: normal; }
+  .stack-table td[data-label]::before { content: attr(data-label); color: var(--text-muted); }
   .mk-table td .btn { width: 100%; }
   .mk-toolbar-right { width: 100%; margin: 0; justify-content: space-between; }
 }

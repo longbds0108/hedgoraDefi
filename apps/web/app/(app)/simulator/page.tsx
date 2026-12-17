@@ -34,6 +34,7 @@ export default function SimulatorPage() {
       maxPerExecution: toWadUnits(pol.params.maxPerExecution, dec), dailyLimit: toWadUnits(pol.params.dailyLimit, dec),
       spentToday: toWadUnits(pol.params.dailyLimit - pol.remainingDaily, dec), cooldownMin: Math.round(pol.params.cooldown / 60),
       expiry: new Date(pol.params.expiry * 1000).toISOString(), allocation: toWadUnits(pol.allocation, dec),
+      tipBps: pol.params.tipBps, tipMax: toWadUnits(pol.params.tipMax, dec),
     });
     const q = pol.quote;
     onchain[id] = q ? (
@@ -42,7 +43,7 @@ export default function SimulatorPage() {
         <p className="tiny m-0">
           {q.skip === 'None'
             ? <>The keeper would repay <strong>{fmtTok(q.amount, dec, 6)} {p.market.debt}</strong> now (target needs {fmtTok(q.desired, dec, 6)}). HF {fmtHf(q.hf)}.</>
-            : <>{SKIP_TEXT[q.skip]} Nothing would be repaid at this block.</>}
+            : <>{SKIP_TEXT[q.skip]}</>}
         </p>
         <p className="tiny muted m-0">This is what the contract itself computes; the estimate above uses the same arithmetic and rounding.</p>
       </>

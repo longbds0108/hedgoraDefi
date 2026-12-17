@@ -93,10 +93,10 @@ export function TestLoan({ onReady }: { onReady?: (marketKey: string) => void })
 
   const items = [
     { title: 'Get test tokens', done: step1,
-      body: <>USDC pays network fees on Arc: get USDC and EURC from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">{net.funding.label} ↗</a>.{!hasCollateral && mintable ? (tooLittle ? ' The BTC in this wallet is too little for a test loan; mint more here, it is free.' : ' Test BTC is free to mint here.') : ''}{nothingToLend ? ' No test market has enough to lend right now; try again later.' : ''}</>,
+      body: <>USDC pays network fees on Arc: get USDC and EURC from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">{net.funding.label}&nbsp;↗</a>.{!hasCollateral && mintable ? (tooLittle ? ' The BTC in this wallet is too little for a test loan; mint more here, it is free.' : ' Test BTC is free to mint here.') : ''}{nothingToLend ? ' No test market has enough to lend right now; try again later.' : ''}</>,
       action: !hasCollateral && mintable
         ? <button className="btn btn-primary btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={mint}>Mint test BTC</button>
-        : !hasGas ? <a className="btn btn-primary btn-sm" href={net.funding.url} target="_blank" rel="noreferrer">Open faucet ↗</a> : null },
+        : !hasGas ? <a className="btn btn-primary btn-sm" href={net.funding.url} target="_blank" rel="noreferrer">Open faucet&nbsp;↗</a> : null },
     { title: 'Open a test loan', done: false,
       body: plan.error && step1 ? plan.error : <>Deposits {assetName(col.symbol)} worth about {fmtMoney(LOAN_VALUE * 10n ** BigInt(dDec), pos.market.debt, dDec, 2)} and borrows {plan.borrow ? fmtMoney(plan.borrow, pos.market.debt, dDec, 2) : 'about half'}, leaving a health factor of 1.60.</>,
       action: step1 ? <button className="btn btn-primary btn-sm" disabled={busy || readOnly || !!plan.error} title={readOnly ? READ_ONLY_REASON : plan.error ?? undefined} onClick={open}>Open test loan</button> : null },
@@ -111,7 +111,7 @@ export function TestLoan({ onReady }: { onReady?: (marketKey: string) => void })
           <h2 className="card-title">You have no loan yet</h2>
           <div className="card-sub">Try protection with a test loan: three steps, about a minute.</div>
         </div>
-        <a className="link small" href={PROOF_URL} target="_blank" rel="noreferrer">See it work ↗</a>
+        <a className="link small" href={PROOF_URL} target="_blank" rel="noreferrer">See it work&nbsp;↗</a>
       </div>
       <ol className="onb-steps">
         {items.map((s, i) => (

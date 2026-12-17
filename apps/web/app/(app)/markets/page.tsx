@@ -19,6 +19,7 @@ import {
 } from '@/lib/markets';
 import type { MorphoResponse } from '@/lib/morpho-read';
 import { readTestMarkets, type TestMarketsSnapshot } from '@/lib/hedgora';
+import { aprBps } from '@/lib/liquidation';
 import { FEED_NOTE, INTEGRATIONS } from '@/lib/integration-status';
 import { ago, fmtTok } from '@/components/hedgora-ui';
 import { CHAIN_NAME, LOGO_SOURCE_LABEL, pickTokenLogo, tokenKey } from '@/lib/token-logos';
@@ -251,7 +252,7 @@ function useTestMarkets() {
   return { data, err: data ? null : err, staleErr: data ? err : null, loading, refresh: load };
 }
 
-const aprOf = (ratePerSecond: bigint) => Number((ratePerSecond * 365n * 86_400n * 10_000n) / 10n ** 18n) / 100;
+const aprOf = (ratePerSecond: bigint) => Number(aprBps(ratePerSecond)) / 100;
 
 function HedgoraTable({ snap, err, q, onRetry }: { snap: TestMarketsSnapshot | null; err: string | null; q: string; onRetry: () => void }) {
   const cols = 7;
@@ -494,7 +495,7 @@ function TokenIdentity({ t, href }: { t: TokenLike & { name?: string | null; dec
     <span className="mk-ident">
       <span className="mk-ident-head"><TokenLogo symbol={tokenLabel(t)} src={logo.src} size={18} />{tokenLabel(t)}{t.name ? <span className="muted"> · {t.name}</span> : null}</span>
       <span className="tiny muted">{CHAIN_NAME[t.chainId]} ({t.chainId}){t.decimals != null && <> · {t.decimals} decimals</>}</span>
-      <a className="link mono mk-full" href={href} target="_blank" rel="noreferrer">{t.address} ↗</a>
+      <a className="link mono mk-full" href={href} target="_blank" rel="noreferrer">{t.address}&nbsp;↗</a>
       <span className="tiny muted">Logo: {LOGO_SOURCE_LABEL[logo.source]}</span>
     </span>
   );
@@ -510,7 +511,7 @@ function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => v
   const key = m ? adapterKey(m.id) : null;
   const positionHref = key ? `/positions?manage=${key}` : '/positions';
   const { history, oracle, err } = useMarketExtras(m);
-  const addr = (a: string | null | undefined) => (a ? <a className="link mono" href={explorerAddress(ARC, a)} target="_blank" rel="noreferrer">{shortAddr(a)} ↗</a> : '—');
+  const addr = (a: string | null | undefined) => (a ? <a className="link mono" href={explorerAddress(ARC, a)} target="_blank" rel="noreferrer">{shortAddr(a)}&nbsp;↗</a> : '—');
   const windows = APY_WINDOWS.filter((w) => w !== '1y');
   const f = (raw: string | null) => (m ? `${fullRaw(raw, m.loan.decimals)}${raw != null && m.loan.decimals != null ? ` ${m.loan.symbol}` : ''}` : '');
   const src = (field: string, raw: string | null, block: string | null) => (
@@ -623,8 +624,8 @@ function ReserveDrawer({ r, snap, onClose }: { r: AaveV4Reserve | null; snap: Aa
             ['Oracle price', price == null ? '— (read failed)' : <span key="p" className="mk-src"><span>${price.toLocaleString('en-US', { maximumFractionDigits: 6 })}</span><span className="tiny muted mono">getReservePrice({r.reserveId}) = {r.priceRaw} ({pd} decimals)</span></span>],
             ['Collateral factor', r.collateralFactorBps == null ? '—' : r.collateralFactorBps === 0 ? 'Borrow only' : `${(r.collateralFactorBps / 100).toFixed(2)}%`],
             ['Max liquidation bonus', r.maxLiquidationBonusBps == null ? '—' : `${((r.maxLiquidationBonusBps - 10_000) / 100).toFixed(2)}%`],
-            ['Hub', <span key="h" className="mk-src"><a className="link mono" href={arcscan(r.hub)} target="_blank" rel="noreferrer">{shortAddr(r.hub)} ↗</a><span className="tiny muted">asset id {r.assetId}{sharing > 1 ? ` · shared by ${sharing} reserves here` : ''}</span></span>],
-            ['Spoke', <a key="sp" className="link mono" href={arcscan(snap.spoke)} target="_blank" rel="noreferrer">{shortAddr(snap.spoke)} ↗</a>],
+            ['Hub', <span key="h" className="mk-src"><a className="link mono" href={arcscan(r.hub)} target="_blank" rel="noreferrer">{shortAddr(r.hub)}&nbsp;↗</a><span className="tiny muted">asset id {r.assetId}{sharing > 1 ? ` · shared by ${sharing} reserves here` : ''}</span></span>],
+            ['Spoke', <a key="sp" className="link mono" href={arcscan(snap.spoke)} target="_blank" rel="noreferrer">{shortAddr(snap.spoke)}&nbsp;↗</a>],
             ['Read at', `block ${blockNo(snap.block)} (${clock(snap.blockTime * 1000)})`],
           ]} />
           <p className="tiny muted">

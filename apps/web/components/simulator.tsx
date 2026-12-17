@@ -3,10 +3,10 @@
 import { formatUnits } from 'viem';
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { assetName } from '@/lib/presets';
-import { compute, fmtAmt, fmtHf, fmtMoney, fmtPct, riskTier, toNum, toWad, w, type LimitReason, type RiskInputs, type RiskResult } from '@/lib/risk';
+import { compute, fmtHf, fmtMoney, fmtPct, riskTier, toNum, toWad, w, type LimitReason, type RiskInputs, type RiskResult } from '@/lib/risk';
 import { ChartCard } from './cards';
 import { HealthChart } from './charts';
-import { NumField } from './hedgora-ui';
+import { NumField, fmtTok } from './hedgora-ui';
 import { IAlert, IArrowRight, ICheck, IInfo, IRefresh } from './icons';
 import { RangeInput } from './range-input';
 import { EXAMPLE, exampleDebt } from './landing-example';
@@ -27,18 +27,23 @@ const MIN_SHOCK = -60, MAX_SHOCK = 30;
 const ex = (x: bigint) => formatUnits(x, 18);
 function fromPosition(p: Position, pol?: Policy): Form {
   return {
-    quantity: ex(p.collateral.quantity), basePrice: ex(p.collateral.price), debt: ex(p.debt.amount),
+    quantity: ex(p.collateral.quantity), basePrice: ex(p.collateral.price - (p.collateral.price % w('0.01'))), debt: ex(p.debt.amount),
     lt: ex(p.lt * 100n), trigger: pol ? ex(pol.trigger) : '1.30', target: pol ? ex(pol.target) : '1.60',
     allocation: pol ? ex(pol.allocation) : '0', maxPerExecution: pol ? ex(pol.maxPerExecution) : '1000',
     remainingDaily: pol ? ex(pol.dailyLimit - pol.spentToday) : '1500', cooldownLeft: '0',
   };
 }
 
+/** Token amounts are cut to the cent, like everywhere else in the app. */
+const money2 = (x: bigint) => fmtTok(x, 18, 2);
+/** The contract does not send a repayment under 2.00 unless it clears the loan (Skip.RepayTooSmall). */
+const tooSmall = (r: RiskResult, debt: bigint) => r.actualRepay > 0n && r.actualRepay < w('2') && r.actualRepay < debt;
+
 type Outcome = { title: string; tone: 'success' | 'warning' | 'danger' | 'neutral'; text: string };
 
 /** Says in words what compute() returned; every figure comes from that result. */
 function explain(r: RiskResult, i: RiskInputs, o: { coolingDown: boolean; cooldown: string; price: string; asset: string; sym: string }): Outcome {
-  const amt = (x: bigint) => `${fmtAmt(x, 2)} ${o.sym}`;
+  const amt = (x: bigint) => `${money2(x)} ${o.sym}`;
   const hf = fmtHf(r.hf), trigger = fmtHf(i.trigger), target = fmtHf(i.target);
   const limit: Record<LimitReason, string> = {
     target: '', debt: '',
@@ -50,6 +55,10 @@ function explain(r: RiskResult, i: RiskInputs, o: { coolingDown: boolean; cooldo
   if (r.state === 'no-debt') return { title: 'No debt', tone: 'neutral', text: 'There is no debt in this scenario, so there is nothing to repay or liquidate.' };
   if (r.state === 'healthy') return { title: 'No repayment required', tone: 'success', text: `With ${o.asset} at ${o.price} the health factor is ${hf}, above the ${trigger} trigger.` };
   if (o.coolingDown) return { title: 'Execution blocked', tone: 'warning', text: `The trigger is reached, but the last repayment was too recent. The next one can run in ${o.cooldown} min.` };
+  if (tooSmall(r, i.debt)) return {
+    title: r.state === 'liquidatable' ? 'Liquidation risk' : 'Execution blocked', tone: 'danger',
+    text: `${r.state === 'liquidatable' ? `The health factor falls to ${hf}, below 1.00: the loan can be liquidated. ` : ''}The repayment would be ${amt(r.actualRepay)}, and the contract does not send one under 2.00 unless it clears the loan${why ? `; ${why}` : ''}.`,
+  };
   if (r.state === 'liquidatable') return {
     title: 'Liquidation risk', tone: 'danger',
     text: `The health factor falls to ${hf}, below 1.00: the loan can be liquidated before a repayment lands.${r.actualRepay > 0n ? ` A repayment of ${amt(r.actualRepay)} would bring it to ${fmtHf(r.postHF)}${why ? `; ${why}` : ''}.` : ''}`,
@@ -89,6 +98,8 @@ export function RiskSimulator({ positions = [], policies = [], onchain = {} }: {
   useEffect(() => { if (own && !touched.current) { touched.current = true; choose(own); } }, [own]); // eslint-disable-line react-hooks/exhaustive-deps
   const deferred = useDeferredValue({ form, drop });
 
+  // The fee of the wallet's own policy, which comes out of the same funds.
+  const tip = policies.find((q) => q.positionId === sourceId && q.status === 'active');
   const parsed = useMemo(() => {
     const f = deferred.form;
     const errs: Partial<Record<keyof Form, string>> = {};
@@ -100,9 +111,9 @@ export function RiskSimulator({ positions = [], policies = [], onchain = {} }: {
     if (!errs.trigger && trigger <= w('1')) errs.trigger = 'Trigger must be above 1.00';
     if (!errs.target && target <= trigger) errs.target = 'Target must exceed trigger';
     if (!errs.basePrice && basePrice === 0n) errs.basePrice = 'Price must be above 0';
-    const inputs = { quantity, debt, lt: ltPct / 100n, trigger, target, allocation, maxPerExecution, remainingDaily };
+    const inputs = { quantity, debt, lt: ltPct / 100n, trigger, target, allocation, maxPerExecution, remainingDaily, tipBps: tip?.tipBps, tipMax: tip?.tipMax };
     return { errs, inputs, basePrice, cooldownLeft };
-  }, [deferred]);
+  }, [deferred, tip]);
 
   const hasErr = Object.keys(parsed.errs).length > 0;
   const priceAt = (d: number) => (parsed.basePrice * BigInt(100 + d)) / 100n;
@@ -112,9 +123,10 @@ export function RiskSimulator({ positions = [], policies = [], onchain = {} }: {
   const base = at(0);
   const res = compute(inputs);
   const coolingDown = parsed.cooldownLeft > 0n && res.triggered;
-  const repay = coolingDown ? 0n : res.actualRepay;
+  const held = coolingDown || tooSmall(res, inputs.debt); // nothing is sent
+  const repay = held ? 0n : res.actualRepay;
   const postDebt = parsed.inputs.debt - repay;
-  const postHf = coolingDown ? res.hf : res.postHF;
+  const postHf = held ? res.hf : res.postHF;
   // The liquidation price does not depend on the scenario price: it is debt ÷ (collateral × LT).
   const liqAfter = repay > 0n ? compute({ ...inputs, debt: postDebt }).liquidationPrice : res.liquidationPrice;
   const outcome: Outcome = hasErr ? { title: 'Check the inputs', tone: 'danger', text: Object.values(parsed.errs)[0]! }
@@ -195,9 +207,9 @@ export function RiskSimulator({ positions = [], policies = [], onchain = {} }: {
           </div>
           <dl className="figures is-3">
             <div><dt>{assetName(colSym)} price</dt><dd>{dash(money(inputs.price))}<small>{pctText(shock)} from {money(parsed.basePrice)}</small></dd></div>
-            <div><dt>Repaid from the reserve</dt><dd>{dash(`${fmtAmt(repay, 2)} ${sym}`)}</dd></div>
-            <div><dt>Remaining debt</dt><dd>{dash(`${fmtAmt(postDebt, 2)} ${sym}`)}</dd></div>
-            <div><dt>Remaining reserve</dt><dd>{dash(`${fmtAmt(parsed.inputs.allocation - repay, 2)} ${sym}`)}</dd></div>
+            <div><dt>Repaid from the reserve</dt><dd>{dash(`${money2(repay)} ${sym}`)}</dd></div>
+            <div><dt>Remaining debt</dt><dd>{dash(`${money2(postDebt)} ${sym}`)}</dd></div>
+            <div><dt>Remaining reserve</dt><dd>{dash(`${money2(parsed.inputs.allocation - repay - (held ? 0n : res.tip))} ${sym}`)}</dd></div>
             <div><dt>Liquidation price</dt><dd>{dash(liqAfter ? money(liqAfter) : '—')}{!hasErr && repay > 0n && res.liquidationPrice && <small>was {money(res.liquidationPrice)}</small>}</dd></div>
             <div><dt>Loan to value</dt><dd>{dash(fmtPct(res.ltv))}</dd></div>
           </dl>
@@ -210,7 +222,7 @@ export function RiskSimulator({ positions = [], policies = [], onchain = {} }: {
               xTicks={[-60, -40, -20, 0, 20]} fmtX={(x) => pctText(Math.round(x))} tipTitle={(x) => `${pctText(Math.round(x))} · ${money(priceAt(Math.round(x)))}`}
               series={[
                 { key: 'before', label: 'Without a repayment', kind: 'ref', f: (x) => toNum(chart.hfs(x).hf ?? 0n) },
-                { key: 'after', label: 'After the repayment', kind: '1', f: (x) => { const r = chart.hfs(x); const v = parsed.cooldownLeft > 0n ? r.hf : r.triggered ? r.postHF : r.hf; return v === null ? null : toNum(v); } },
+                { key: 'after', label: 'After the repayment', kind: '1', f: (x) => { const r = chart.hfs(x); const v = parsed.cooldownLeft > 0n || tooSmall(r, parsed.inputs.debt) ? r.hf : r.triggered ? r.postHF : r.hf; return v === null ? null : toNum(v); } },
               ]}
               rules={[{ value: 1, label: 'Liquidation', kind: 'liq' }, { value: toNum(inputs.trigger), label: 'Trigger', kind: 'trig' }, { value: toNum(inputs.target), label: 'Target', kind: 'tgt' }]}
               label={`Simulated health factor for price changes from −60% to +30%. At ${pctText(shock)}: ${fmtHf(res.hf)} before and ${fmtHf(postHf)} after the repayment.`} />
@@ -220,15 +232,16 @@ export function RiskSimulator({ positions = [], policies = [], onchain = {} }: {
         <section className="card">
           <div className="card-header"><div><h2 className="card-title">Compare price falls</h2><div className="card-sub">Same loan and limits. Cooldown not applied.</div></div></div>
           <div className="data-table-wrapper">
-            <table className="data-table">
+            <table className="data-table stack-table">
               <thead><tr><th>Change</th><th className="r">Price</th><th className="r">Before</th><th className="r">Repaid</th><th className="r">After</th><th>Outcome</th></tr></thead>
               <tbody>{[-5, -10, -20, -30, -40].map((d) => {
                 const r = at(d);
+                const none = tooSmall(r, parsed.inputs.debt);
                 const o = explain(r, { ...parsed.inputs, price: priceAt(d) }, { coolingDown: false, cooldown: '0', price: '', asset: '', sym });
                 return (
                   <tr key={d}>
-                    <td>{pctText(d)}</td><td className="r">{dash(money(priceAt(d)))}</td><td className="r">{dash(fmtHf(r.hf))}</td><td className="r">{dash(fmtAmt(r.actualRepay, 2))}</td><td className="r">{dash(fmtHf(r.postHF))}</td>
-                    <td>{dash(<span className={`badge ${o.tone === 'neutral' ? '' : `badge-${o.tone}`}`}>{o.title}</span>)}</td>
+                    <td><b>{pctText(d)}</b></td><td data-label="Price" className="r">{dash(money(priceAt(d)))}</td><td data-label="Health factor before" className="r">{dash(fmtHf(r.hf))}</td><td data-label="Repaid" className="r">{dash(money2(none ? 0n : r.actualRepay))}</td><td data-label="Health factor after" className="r">{dash(fmtHf(none ? r.hf : r.postHF))}</td>
+                    <td data-label="Outcome">{dash(<span className={`badge ${o.tone === 'neutral' ? '' : `badge-${o.tone}`}`}>{o.title}</span>)}</td>
                   </tr>
                 );
               })}</tbody>

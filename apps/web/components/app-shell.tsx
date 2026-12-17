@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { shortAddr, useApp } from '@/lib/app-state';
 import { explorerAddress, networkByChainId } from '@/lib/chain';
 import { fmtBlock, useNetworkStatus } from '@/lib/network';
-import { fmtAmt } from '@/lib/risk';
+import { fmtTok } from './hedgora-ui';
 import { BrandMark, NetworkSwitch } from './network-switch';
 import { ThemeToggle } from './theme-toggle';
 import { Toaster, copyText } from './toast';
@@ -108,8 +108,8 @@ function WalletMenu({ hideWhenDisconnected = false }: { hideWhenDisconnected?: b
               ['Wallet network', <span key="w" className={wrong ? 't-warning' : undefined}>{walletNet}</span>],
               ['Hedgora reads', net.label],
               ...(source === 'live' ? [
-                ['USDC, also pays gas', live.gas !== null ? fmtAmt(live.gas, 4) : '—'],
-                ['EURC', live.eurc !== null ? fmtAmt(live.eurc, 2) : '—'],
+                ['USDC, also pays gas', live.gas !== null ? fmtTok(live.gas, 18, 4) : '—'],
+                ['EURC', live.eurc !== null ? fmtTok(live.eurc, 18, 2) : '—'],
               ] as [string, string][] : []),
             ]} />
             {live.status === 'error' && <span className="tiny t-warning">Balances could not be refreshed; the last read is shown.</span>}

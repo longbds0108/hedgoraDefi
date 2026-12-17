@@ -15,8 +15,9 @@ import { PriceLab } from '@/components/price-lab';
 import { mockErc20Abi, mockMarketAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
 import { NETWORKS, NETWORK_IDS, READ_ONLY_REASON, STABLE_SIGN, explorerAddress, marketLink } from '@/lib/chain';
-import { WAD, readClient, type PositionLive } from '@/lib/hedgora';
-import { distanceToLiquidationPct, liquidationPrice } from '@/lib/presets';
+import { WAD, latestBlock, readClient, type PositionLive } from '@/lib/hedgora';
+import { distanceToLiquidationPct, liquidationPrice, maxFunds } from '@/lib/presets';
+import { policyReach } from '@/lib/repay-floor';
 import { borrowBlock, borrowLimit, borrowStepLabel, exactAmount, type BorrowLimit } from '@/lib/borrow';
 import { usePortfolio, type TxStepDef } from '@/lib/portfolio';
 import { fmtAmt, fmtHf, riskTier, toNum } from '@/lib/risk';
@@ -182,7 +183,7 @@ function DetailsDrawer({ p, onClose, onManage }: { p: PositionLive; onClose: () 
   const liq = priceAtHf(p, WAD);
   return (
     <Drawer open onClose={onClose} title={`${p.market.collateral.symbol} / ${p.market.debt}`} sub={p.market.label}
-      footer={<><a className="btn btn-secondary" href={marketLink(net, p.market)} {...(p.market.mock ? { target: '_blank', rel: 'noreferrer' } : {})}>Market ↗</a><button className="btn btn-primary" onClick={onManage}>{net.readOnly ? 'View position' : 'Manage position'}</button></>}>
+      footer={<><a className="btn btn-secondary" href={marketLink(net, p.market)} {...(p.market.mock ? { target: '_blank', rel: 'noreferrer' } : {})}>Market&nbsp;↗</a><button className="btn btn-primary" onClick={onManage}>{net.readOnly ? 'View position' : 'Manage position'}</button></>}>
       <div className="stack">
         {p.debt > 0n && <LoanHealthChart pos={p} pol={policy} height={230} />}
         <Kv items={[
@@ -216,10 +217,12 @@ type LimitState = { status: 'loading' | 'ok' | 'error'; limit: BorrowLimit | nul
  * wallet's collateral value, debt and LT. Re-read whenever the portfolio refresh sees a change, and on demand
  * (right before sending, and after a failed borrow) so a stale limit is never what decides.
  */
-function useBorrowLimit(p: PositionLive, enabled: boolean) {
+function useBorrowLimit(p: PositionLive, enabled: boolean, seen: bigint) {
   const { net, address } = useApp();
   const [state, setState] = useState<LimitState>({ status: 'loading', limit: null });
   const req = useRef(0);
+  const seenRef = useRef(seen); // the block the page already shows: the limit must not come from an older one
+  seenRef.current = seen;
   const reload = useCallback(async (): Promise<BorrowLimit | null> => {
     if (!address) return null;
     const id = ++req.current;
@@ -227,7 +230,7 @@ function useBorrowLimit(p: PositionLive, enabled: boolean) {
     try {
       const c = readClient(net);
       const m = p.market.market;
-      const blockNumber = await c.getBlockNumber();
+      const blockNumber = await latestBlock(net, seenRef.current);
       const at = { blockNumber } as const;
       const [liquidity, cv, debt, lt] = await Promise.all([
         c.readContract({ ...at, address: net.tokens[p.market.debt].address, abi: erc20Abi, functionName: 'balanceOf', args: [m] }),
@@ -276,16 +279,18 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
     if (p.collateralValue <= need || p.collateralValue === 0n) return 0n;
     return ((p.collateralValue - need) * p.collateral) / p.collateralValue;
   })();
+  // USDC also pays the network fee on Arc, so a repayment leaves a little of it.
+  const spendable = maxFunds(p.debtWallet, debt);
   const MINT_CAP = 10n ** BigInt(col.decimals); // 1 mcirBTC per mint keeps test positions small
   // Mock markets: the borrow limit comes from a fresh on-chain read. Other markets are read-only here.
   const checkBorrow = op === 'borrow' && p.market.mock;
-  const lim = useBorrowLimit(p, checkBorrow);
+  const lim = useBorrowLimit(p, checkBorrow, data!.block);
   // Exact, untruncated: "Available to borrow", the Max fill and the over-limit message must name the same value.
   const fmtDebt = (x: bigint) => `${exactAmount(x, dDec)} ${debt}`;
   const max = op === 'mint' ? MINT_CAP : op === 'collateral' ? p.collateralWallet : op === 'withdraw' ? maxWithdraw
     : op === 'borrow' ? (checkBorrow ? lim.limit?.available ?? 0n : maxBorrowAtHf1 < p.liquidity ? maxBorrowAtHf1 : p.liquidity)
     : op === 'liquidate' ? (maxLiquidation(p.debt) < p.debtWallet ? maxLiquidation(p.debt) : p.debtWallet)
-    : (p.debt < p.debtWallet ? p.debt : p.debtWallet);
+    : (p.debt < spendable ? p.debt : spendable);
   const seized = op === 'liquidate' && value && value > 0n
     ? seizedFor(value, { debt: p.debt, collateral: p.collateral, price: p.price, feedDecimals: p.feedDecimals, collateralDecimals: col.decimals, debtDecimals: dDec })
     : null;
@@ -296,18 +301,23 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
   const error = amt === '' ? null : value === null ? 'Enter a valid amount' : value === 0n ? 'Enter an amount above zero'
     : op === 'borrow' && p.collateral === 0n ? `Add ${col.symbol} as collateral first`
     : checkBorrow ? (lim.limit ? borrowBlock(value, lim.limit, fmtDebt)?.message ?? null : null)
-    : value > max ? ({ mint: 'Up to 1 mcirBTC per mint', collateral: `More than the ${col.symbol} in your wallet`, withdraw: 'Would drop the position below HF 1.00', borrow: maxBorrowAtHf1 < p.liquidity ? 'Would drop the position below HF 1.00' : 'More than the market can lend', repay: p.debt < p.debtWallet ? 'More than the debt' : 'More than your wallet balance', liquidate: maxLiquidation(p.debt) < p.debtWallet ? 'More than half of the debt (the close factor)' : 'More than your wallet balance' }[op]) : null;
+    : value > max ? ({ mint: 'Up to 1 mcirBTC per mint', collateral: `More than the ${col.symbol} in your wallet`, withdraw: 'Would drop the position below HF 1.00', borrow: maxBorrowAtHf1 < p.liquidity ? 'Would drop the position below HF 1.00' : 'More than the market can lend', repay: p.debt < spendable ? 'More than the debt' : value <= p.debtWallet ? 'Leave 0.10 USDC in the wallet for network fees' : 'More than your wallet balance', liquidate: maxLiquidation(p.debt) < p.debtWallet ? 'More than half of the debt (the close factor)' : 'More than your wallet balance' }[op]) : null;
 
-  // Borrow stays disabled until a limit has been read, and while that read has failed.
   // Borrowing or removing collateral down to the edge is allowed by the market, so say plainly what it means.
   const riskier = (op === 'borrow' || op === 'withdraw') && !error && preview ? riskTier(preview, policy?.params.trigger) : null;
   const edge = riskier === 'critical';
+  // After the action the policy may have too little, or too small a step, to send a repayment at all.
+  const acts = policy?.status === 'active' && !policy.expired && !policyReach({
+    debt: op === 'borrow' ? p.debt + (value ?? 0n) : p.debt, lt: p.lt, price: p.price,
+    collateralValue: op === 'withdraw' ? p.collateralValue - colValue(value ?? 0n) : p.collateralValue,
+  }, policy.params, policy.allocation, dDec).tooSmall;
   const room = preview && preview > (WAD * 1005n) / 1000n ? `${((1 - 1 / toNum(preview)) * 100).toFixed(1)} %` : null;
 
+  // Borrow stays disabled until a limit has been read, and while that read has failed.
   const limitBlocked = checkBorrow && (!lim.limit || lim.status === 'error');
 
   // Interest that can be added between the page's read and the repayment (an hour at 10 % a year is 0.001 %).
-  const payOffRoom = (() => { const x = p.debt / 50_000n + 10n; const spare = p.debtWallet > p.debt ? p.debtWallet - p.debt : 0n; return x < spare ? x : spare; })();
+  const payOffRoom = (() => { const x = p.debt / 50_000n + 10n; const spare = spendable > p.debt ? spendable - p.debt : 0n; return x < spare ? x : spare; })();
 
   // A Max typed a moment ago still means the whole debt once interest has moved it on.
   const payOff = op === 'repay' && value !== null && p.debt > 0n && value <= p.debt && p.debt - value <= payOffRoom;
@@ -381,8 +391,8 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
         </div>
         {!net.readOnly && !col.mintable && p.collateralWallet === 0n && p.collateral === 0n && (
           <Notice tone="neutral" title="Get testnet cirBTC from Circle">
-            This market takes Circle&apos;s official testnet cirBTC (<a className="link" href={explorerAddress(net, col.address)} target="_blank" rel="noreferrer">{col.address.slice(0, 6)}…{col.address.slice(-4)} ↗</a>).
-            Request it from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> (choose Arc Testnet), or use the mcirBTC fallback market, where you can mint test collateral.
+            This market takes Circle&apos;s official testnet cirBTC (<a className="link" href={explorerAddress(net, col.address)} target="_blank" rel="noreferrer">{col.address.slice(0, 6)}…{col.address.slice(-4)}&nbsp;↗</a>).
+            Request it from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet&nbsp;↗</a> (choose Arc Testnet), or use an mcirBTC market, where you can mint test collateral.
           </Notice>
         )}
         <AmountField label="Amount" value={amt} onChange={(v) => { setAmt(v); setNote(null); }} symbol={sym} decimals={dec} max={max}
@@ -423,11 +433,11 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
           </Notice>
         )}
         {(riskier === 'risk') && (
-          <Notice tone="warning" role="status" title={policy ? 'This reaches your protection trigger' : 'Little room for a price fall'}>
-            {policy ? <>A repayment can be sent right after, from this loan&apos;s protection funds.</> : <>If {col.symbol} falls about {room}, the loan can be liquidated.</>}
+          <Notice tone="warning" role="status" title={acts ? 'This reaches your protection trigger' : policy ? 'Your protection would not act' : 'Little room for a price fall'}>
+            {acts ? <>A repayment can be sent right after, from this loan&apos;s protection funds.</> : policy ? <>It is off, or its funds or settings allow only a repayment under 2.00, which is not sent. If {col.symbol} falls about {room}, the loan can be liquidated.</> : <>If {col.symbol} falls about {room}, the loan can be liquidated.</>}
           </Notice>
         )}
-        {preview !== undefined && (
+        {preview !== undefined && !error && (
           <Kv items={[['Health factor now', <HfValue key="a" hf={p.hf} trigger={policy?.params.trigger} />], ['After this action', <HfValue key="b" hf={preview} trigger={policy?.params.trigger} />]]} />
         )}
         <Kv items={[

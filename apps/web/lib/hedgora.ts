@@ -20,9 +20,20 @@ const clients = {} as Record<NetworkId, PublicClient>;
 export function readClient(net: ArcNetwork): PublicClient {
   return (clients[net.id] ??= createPublicClient({
     chain: net.chain,
+    // No cached block number: a read right after a transaction must not use the block from before it.
+    cacheTime: 0,
     batch: { multicall: { wait: 8 } },
-    transport: http(undefined, { timeout: 15_000, retryCount: 3 }),
+    // The public RPC refuses bursts (429): wait 0.5, 1, 2 and 4 s rather than give up within a second.
+    transport: http(undefined, { timeout: 15_000, retryCount: 4, retryDelay: 500 }),
   }) as PublicClient);
+}
+
+/** Latest block, but not one older than `min`: the public RPC is several nodes, and one can lag behind a receipt. */
+export async function latestBlock(net: ArcNetwork, min = 0n): Promise<bigint> {
+  const c = readClient(net);
+  let b = await c.getBlockNumber();
+  for (let i = 0; b < min && i < 5; i++) { await new Promise((r) => setTimeout(r, 700)); b = await c.getBlockNumber(); }
+  return b;
 }
 
 /* ---------- on-chain enums ---------- */
@@ -185,6 +196,9 @@ export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Po
     };
   }));
 
+  // Both are awaited at the end; if the next read fails first, their own failure must not go unhandled.
+  reservesP.catch(() => {}); positionsP.catch(() => {});
+
   const [ids, maxOracleAge, paused, pausedUntil] = await Promise.all([
     c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'policiesOf', args: [owner] }),
     c.readContract({ ...at, address: pm, abi: protectionManagerAbi, functionName: 'maxOracleAge' }),
@@ -333,11 +347,13 @@ async function rpcLogs(net: ArcNetwork, owner: Address, ids: bigint[], from: big
  * The wallet's events, newest first. What this browser has already read is continued from its last block over the RPC;
  * the explorer, which allows few requests, is asked only for a history that is missing or too old to continue.
  */
-export async function readActivity(net: ArcNetwork, owner: Address, policyIds: bigint[]): Promise<ActivityResult> {
+export async function readActivity(net: ArcNetwork, owner: Address, minBlock?: bigint): Promise<ActivityResult> {
   const start = net.deployBlock ?? 0n;
   const key = cacheKey(net.deployment.protectionManager as string, owner);
   const cache = loadCache(key);
-  const latest = await readClient(net).getBlockNumber();
+  const latest = await latestBlock(net, minBlock);
+  // Read at the same block as the history: a stored history must not miss a policy that existed when it was written.
+  const policyIds = [...await readClient(net).readContract({ address: net.deployment.protectionManager as Address, abi: protectionManagerAbi, functionName: 'policiesOf', args: [owner], blockNumber: latest })];
   const ids = policyIds.map(String);
   const floor = (x: bigint) => (x < start ? start : x);
 

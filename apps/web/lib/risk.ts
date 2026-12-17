@@ -160,7 +160,15 @@ export const fmtUsd = (x: bigint, dp = 0) => `$${fmtFixed(x, dp)}`;
 export const fmtAmt = (x: bigint, dp = 0) => fmtFixed(x, dp);
 /** Money in a position's quote currency: USDC-quoted → $, EURC-quoted → €. */
 export const fmtMoney = (x: bigint, quote: string, dp = 0) => `${quote === 'EURC' ? '€' : '$'}${fmtFixed(x, dp)}`;
-export const fmtHf = (x: bigint | null) => (x === null ? '∞' : toNum(x) >= 100 ? '>99' : fmtFixed(x, 2));
+/**
+ * Cut to two decimals, not rounded: 0.999 must not read as 1.00, nor 1.297 as a 1.30 trigger not yet reached.
+ * From 1.00 up, 0.0001 of slack hides integer truncation and a moment's interest (a target of 1.60 read back as 1.59999).
+ */
+export const fmtHf = (x: bigint | null) => {
+  if (x === null) return '∞';
+  const v = x >= WAD ? x + WAD / 10_000n : x;
+  return v >= 100n * WAD ? '>99' : toNum(v - (v % (WAD / 100n))).toFixed(2);
+};
 export const fmtPct = (x: bigint | null, dp = 1) => (x === null ? '—' : `${fmtFixed(x * 100n, dp)}%`);
 
 export type RiskTier = 'safe' | 'watch' | 'risk' | 'critical' | 'none';

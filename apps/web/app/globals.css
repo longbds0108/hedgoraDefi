@@ -221,6 +221,7 @@ code { font-family: var(--font-data); font-size: 0.92em; }
 .card.is-interactive, .is-interactive { transition: background-color var(--t-hover) var(--ease), border-color var(--t-hover) var(--ease), transform var(--t-hover) var(--ease); }
 .card.is-interactive:focus-visible { outline-offset: 3px; border-radius: var(--r-lg); }
 .card-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-4); }
+.card-header:not(:has(.card-sub)) { align-items: center; }
 .card-title { font: 600 var(--text-lg)/1.35 var(--font-ui); letter-spacing: -0.012em; }
 .card-sub { color: var(--text-muted); font-size: var(--text-sm); margin-top: 2px; }
 .inset { background: var(--surface-elevated); border-radius: var(--r-md); padding: var(--space-4); min-width: 0; }
@@ -364,6 +365,8 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--primary-
 .amount-clear { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--text-muted); }
 .amount-clear:hover { background: var(--surface-hover); color: var(--text-primary); }
 .pct-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.sim-shock .pct-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.sim-shock .pct-row button { min-width: 0; padding-inline: 2px; }
 .pct-row button { min-height: 32px; min-width: 48px; padding: 4px 10px; border-radius: var(--r-sm); background: var(--surface-hover); color: var(--text-secondary); font: 500 var(--text-xs)/1 var(--font-ui); transition: background-color var(--t-hover), color var(--t-hover); }
 .pct-row button:hover:not(:disabled) { color: var(--primary-on-soft); background: var(--primary-soft); }
 .pct-row button[aria-pressed='true'] { background: var(--primary-soft); color: var(--primary-on-soft); }

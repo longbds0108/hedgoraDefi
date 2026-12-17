@@ -32,6 +32,8 @@ export interface Policy {
   cooldownMin: number;
   expiry: string;
   allocation: bigint;       // currently allocated (remaining)
+  tipBps: number;
+  tipMax: bigint;
   lastExecution?: string;
 }
 

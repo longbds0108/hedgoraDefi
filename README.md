@@ -63,7 +63,7 @@ Adapter changes and the oracle window wait 24 hours behind a timelock, and an ad
 | Aave V4 adapter | fork of Arc Mainnet (live Main Spoke; USDC simulated as for Morpho) and of Ethereum mainnet | `test/fork/AaveV4ArcMainnetFork.t.sol` (4) and `test/fork/AaveV4MainnetFork.t.sol` (3), opt-in |
 | Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal, expected policy version, several instances on one key, RPC URL fallback | local anvil | `keeper/test/e2e.mjs`, 29 checks (plus 26 unit tests) |
 | Feed refresher: one pass, pause switch, gas check, RPC refusal and retry, abnormal price reading, wrong key, role switch in the image | local anvil | `keeper/test/feed-refresher-e2e.mjs`, 27 checks |
-| App maths match the contract; tip default, gas warning and the 2.00 minimum repayment | local Node tests, and against `previewPolicy` on chain | `apps/web/tests/*.test.ts`, 90 tests; `npm run test:onchain` against v4: 48 of 48 previews equal (minimum-repayment skip included) on 8 real loans, block 76552548 (2026-12-10) |
+| App maths match the contract; tip default, gas warning and the 2.00 minimum repayment | local Node tests, and against `previewPolicy` on chain | `apps/web/tests/*.test.ts`, 92 tests; `npm run test:onchain` against v4: 48 of 48 previews equal (minimum-repayment skip included) on 8 real loans, block 76552548 (2026-12-10) |
 | Audit | **not done** | none |
 
 ## Run it

@@ -225,9 +225,23 @@ The same wallet repeated the affected paths on Arc Testnet with the fixes, mostl
 The hosted keeper acted again: borrowing to health factor 1.28 was followed by a 2.34 USDC repayment, to 1.50.
 The public RPC again refused some sends (`eth_sendRawTransaction` "does not exist"); a retry worked each time.
 
-The simulator still rounds its own estimate, so its repayment can differ from the one sent by 0.01.
+### Second pass (2026-12-17)
+
+Every app page was read again at 390 px and 1440 px, and the flows below were run on Arc Testnet. Found and fixed:
+
+- After adding collateral the borrow limit stayed at its old value and Borrow stayed disabled: the block number was cached.
+- Repay "Max" in USDC could use the last USDC, which also pays the network fee. It now keeps 0.10.
+- The simulator showed a repayment under 2.00 as sent and left out the fee. It now applies both, and cuts amounts like the app.
+- A health factor was rounded up (0.999 read as 1.00). Prices differed by 1 between screens. The borrow rate was 9.99 % on
+  Markets and 10.00 % on Positions.
+- "Need attention" missed a loan whose protection funds are too low to act.
+- The AI assistant said funds of 1.15 USDC could still repay. It now gets what each policy really does at its trigger.
+- A burst of reads refused by the RPC (429) raised an unhandled error; reads now wait longer and try again.
+- On phones: the simulator table was cut off, a price button wrapped, chart labels overlapped.
+
+Run on chain: mint test BTC, a 4.20 EURC loan protected with the suggested target, reserve deposit and withdrawal,
+change and top up of a protection. Also checked: a wallet with more than 1,000 events (simulated explorer answer).
 
 ### Not covered
 
-The mint button itself (the wallet already held enough test BTC; the offer was checked read-only with another address),
 CCTP top-up, and a real wallet extension or phone.

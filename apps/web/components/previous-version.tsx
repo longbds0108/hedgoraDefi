@@ -71,7 +71,7 @@ export function PreviousVersion() {
       </div>
       <Notice tone="warning" role="status" title="Hedgora moved to contract v4">
         These are on the previous contract ({' '}
-        <a className="link" href={explorerAddress(net, pm)} target="_blank" rel="noreferrer">v3 manager ↗</a>). It still repays, but new protection is
+        <a className="link" href={explorerAddress(net, pm)} target="_blank" rel="noreferrer">v3 manager&nbsp;↗</a>). It still repays, but new protection is
         created on v4 only. Stop it here to get the funds back, then protect the loan again on v4.
       </Notice>
       <ul className="stack-sm list-plain">

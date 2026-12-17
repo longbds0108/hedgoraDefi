@@ -6,7 +6,7 @@ import { HealthChart, type Rule, type Series } from './charts';
 import { useApp } from '@/lib/app-state';
 import type { PolicyLive, PositionLive } from '@/lib/hedgora';
 import { STABLES, type Stable } from '@/lib/chain';
-import { MAX_UINT, assetName, fmtMoney, previewLocal, priceAt, type Terms } from '@/lib/presets';
+import { MAX_UINT, assetName, fmtMoney, fundsAlmostEmpty, previewLocal, priceAt, type Terms } from '@/lib/presets';
 import { policyReach, type Reach } from '@/lib/repay-floor';
 import { fmtHf, riskTier, toNum } from '@/lib/risk';
 import { Notice } from './ui';
@@ -26,6 +26,7 @@ export function needsAttention(p: PositionLive, pol: PolicyLive | undefined) {
   if (tier === 'risk' || tier === 'critical') return true;
   if (!pol) return false;
   if (pol.expired || pol.status === 'paused' || pol.allocation === 0n) return true;
+  if (fundsAlmostEmpty(pol.allocation, 6, pol.params) && pol.allocation < p.debt) return true;
   const reach = policyReach(p, pol.params, pol.allocation, 6); // both stablecoins have 6 decimals
   return reach.tooSmall === 'funds' || (reach.tooSmall === 'levels' && reach.startHf === null);
 }
@@ -80,10 +81,14 @@ export function LoanHealthChart({ pos, pol, height }: { pos: PositionLive; pol?:
     ...(pol ? [{ value: toNum(pol.params.trigger), label: 'Trigger', kind: 'trig' as const }, { value: toNum(pol.params.target), label: 'Target', kind: 'tgt' as const }] : []),
   ];
   const yMax = Math.min(5, Math.max(2, hf * 1.25, pol ? toNum(pol.params.target) + 0.3 : 0));
+  // The liquidation price and the price now come first; the left edge only when there is room for it.
+  const gap = (to - from) * 0.24;
+  const marks = price - liq > gap ? [liq, price] : [price];
+  const ticks = marks[0] - from > gap * 1.2 ? [from + (to - from) * 0.04, ...marks] : marks;
   const asset = assetName(pos.market.collateral.symbol);
   return (
     <HealthChart from={from} to={to} step={(to - from) / 100} series={series} rules={rules} marker={price} yMax={yMax} height={height}
-      xTicks={[from + (to - from) * 0.04, liq, price].filter((x, i, a) => i === 0 || x - a[i - 1] > (to - from) * 0.16)} fmtX={fmt} tipTitle={(p) => `${asset} at ${fmt(p)}`}
+      xTicks={ticks} fmtX={fmt} tipTitle={(p) => `${asset} at ${fmt(p)}`}
       label={`Health factor against the ${asset} price. Now ${hf.toFixed(2)} at ${fmt(price)}; liquidation at ${fmt(liq)}${trigger ? `; trigger ${trigger.toFixed(2)}` : ''}.`} />
   );
 }

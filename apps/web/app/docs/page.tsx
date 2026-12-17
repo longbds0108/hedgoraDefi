@@ -36,7 +36,7 @@ const Section = ({ id, title, children }: { id: string; title: string; children:
 );
 const Sub = ({ id, children }: { id: string; children: ReactNode }) => <h3 id={id}><a href={`#${id}`} className="anchor">{children}</a></h3>;
 const App = ({ href, children }: { href: string; children: ReactNode }) => <Link prefetch={false} className="link" href={href}>{children}</Link>;
-const Out = ({ href, children }: { href: string; children: ReactNode }) => <a className="link" href={href} target="_blank" rel="noreferrer">{children} ↗</a>;
+const Out = ({ href, children }: { href: string; children: ReactNode }) => <a className="link" href={href} target="_blank" rel="noreferrer">{children}&nbsp;↗</a>;
 const PrevNext = ({ prev, next }: { prev?: [string, string]; next?: [string, string] }) => (
   <nav className="docs-prevnext" aria-label={next ? 'Next part' : 'Previous part'}>
     {prev ? <a href={`#${prev[0]}`}><small>Previous</small>{prev[1]}</a> : <span />}
@@ -262,7 +262,7 @@ actual  = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</Cod
               <div><dt>USDC, EURC, cirBTC</dt><dd>docs.arc.io contract addresses. Symbol and decimals read on chain.</dd></div>
               <div><dt>CCTP V2 (TokenMessengerV2, MessageTransmitterV2, Arc domain 26)</dt><dd>docs.arc.io and developers.circle.com. Attestations come from Circle’s Iris sandbox.</dd></div>
               <div><dt>PythProFeedRelay</dt><dd>A Hedgora contract on Arc Testnet. It writes only BTC/USD and EUR/USD values signed by Pyth Pro to the mock feed of its market. Fetching signed prices needs a Pyth Pro access token.</dd></div>
-              <div><dt>mcirBTC</dt><dd>Hedgora’s test token on Arc Testnet. Anyone can mint it. It is the fallback collateral when a wallet holds no Circle cirBTC.</dd></div>
+              <div><dt>mcirBTC</dt><dd>Hedgora’s test token on Arc Testnet. Anyone can mint it. Use it when a wallet holds too little Circle cirBTC for a test loan.</dd></div>
               <div><dt>Chainlink and Pyth on Arc</dt><dd>Chainlink BTC/USD and EUR/USD and Pyth Core are listed for Arc Mainnet only. Arc Testnet has Pyth Pro, which stores no price.</dd></div>
               <div><dt>Stork</dt><dd>docs.stork.network. Superseded by Pyth Pro on 2026-12-10 and not used by Hedgora. Its BTCUSD value, read on chain that day, was 171 days old, so it could not price a loan.</dd></div>
               <div><dt>Morpho Blue</dt><dd>Deployed on Arc Mainnet only. No code at that address on Arc Testnet.</dd></div>
