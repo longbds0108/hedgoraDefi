@@ -13,17 +13,16 @@ import { useApp } from '@/lib/app-state';
 import { READ_ONLY_REASON, STABLE_SIGN, explorerAddress } from '@/lib/chain';
 import { SKIP_TEXT, WAD, readClient, type PolicyLive, type PositionLive } from '@/lib/hedgora';
 import { signPermit, type PermitSig } from '@/lib/permit';
-import { minTargetFor, policyReach } from '@/lib/repay-floor';
-import { SmallRepayNotice } from './loan-view';
+import { limitBlocksToday, minTargetFor, policyReach } from '@/lib/repay-floor';
+import { DailyLimitNotice, SmallRepayNotice, protectionStatus, usedUpToday } from './loan-view';
 import { usePortfolio } from '@/lib/portfolio';
 import { fmtAmt, fmtHf } from '@/lib/risk';
-import { DEFAULT_TIP_BPS, defaultTipMax, tipGasWarning, tipMaxError } from '@/lib/tip';
+import { DEFAULT_TIP_BPS, MIN_TIP_DISPLAY, defaultTipMax, tipGasWarning, tipMaxError, tipText } from '@/lib/tip';
 import {
-  FUNDS_ALMOST_EMPTY, MIN_MAX_PER_EXECUTION_DISPLAY, assetName, distanceToLiquidationPct, fmtMoney, fundsAlmostEmpty, liquidationPrice, maxFunds, priceAt, repaymentsCovered, maxPerExecutionError, minMaxPerExecution, minRepayBudget } from '@/lib/presets';
+  FUNDS_ALMOST_EMPTY, MIN_MAX_PER_EXECUTION_DISPLAY, assetName, distanceToLiquidationPct, fmtMoney, fundsAlmostEmpty, liquidationPrice, maxFunds, previewLocal, priceAt, repaymentsCovered, maxPerExecutionError, minMaxPerExecution, minRepayBudget } from '@/lib/presets';
 
 const MAX_TARGET = 10n * WAD;
 const MAX_TIP_BPS = 50; // ProtectionManager.MAX_TIP_BPS
-const tipText = (bps: number, max: string) => (bps === 0 || max === '0' ? 'None' : `${(bps / 100).toFixed(2)}% of each repayment, at most ${max}`);
 
 export const PAUSED_REASON = 'The admin has paused new exposure (new policies, added funds, resumes). Each pause lasts at most 7 days; the admin can pause again. A pause only blocks new exposure; protection, revokes and withdrawals keep working.';
 
@@ -50,7 +49,7 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
     <div className="card stack">
       <div className="card-header mb-0">
         <Pair c={{ symbol: pos?.market.collateral.symbol ?? 'cirBTC', color: 'var(--btc)' }} d={{ symbol: stable, color: 'var(--usdc)' }} sub={<span title={`Policy #${pol.id} · version ${pol.version}`}>{pos?.market.label ?? 'Protection'}</span>} />
-        <PolicyBadge status={pol.expired ? 'expired' : pol.status === 'paused' ? 'paused' : 'active'} />
+        <PolicyBadge status={protectionStatus(pos, pol)} />
       </div>
       <dl className="figures is-4">
         <div><dt>Acts if {asset} falls below</dt><dd>{pv && pos ? <>{money(reach?.startPrice ?? priceAt(pos.price, pv.triggerPriceRatio))} <InfoTip term={`HF ${fmtHf(pol.params.trigger)} → ${fmtHf(pol.params.target)}`}>At this price the loan's health factor reaches the trigger, {fmtHf(pol.params.trigger)}. Hedgora then repays enough debt to bring it back to {fmtHf(pol.params.target)}.</InfoTip></> : '—'}</dd></div>
@@ -74,6 +73,7 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
           ? <>A repayment of <strong>{cash(q.amount)}</strong> can be sent now{pos ? <> (health factor → <HfValue hf={hfAfter(pos, -q.amount)} />)</> : null}.</>
           : SKIP_TEXT[q.skip]}</span>
       </div>
+      {pos && !pol.expired && pol.status === 'active' && usedUpToday(pos, pol) && <DailyLimitNotice pos={pos} left={pol.remainingDaily} limit={pol.params.dailyLimit} blockTime={data!.blockTime} action="To be covered before then, raise “Most per day” with Change." />}
       {pos && reach && <SmallRepayNotice reach={reach} pos={pos} trigger={pol.params.trigger} action="Use Change to raise the level it repays up to." />}
       {fundsAlmostEmpty(pol.allocation, d, pol.params) && (
         <Notice tone="warning" role="status" title={FUNDS_ALMOST_EMPTY}>
@@ -197,6 +197,20 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
   const reach = valid && pos.debt > 0n ? policyReach(pos, { trigger: trigger!, target: target!, maxPerExecution: maxPer!, dailyLimit: daily!, tipBps: tipBps!, tipMax: tipMax! }, existing ? existing.allocation : alloc!, d) : null;
   const better = reach?.tooSmall === 'levels' && trigger ? minTargetFor(pos.debt, pos.hf !== null && pos.hf < trigger ? pos.hf : trigger, d) : null;
 
+  // What happens as soon as these terms are saved: a loan already at the trigger is repaid at once, unless today's limit
+  // (what was spent today counts against the new one) leaves too little.
+  const reached = trigger !== null && pos.hf !== null && pos.hf <= trigger;
+  const running = existing?.status !== 'paused';
+  // spentToday can be left over from an earlier day, so it counts only when the contract says nothing is left today.
+  const spent = !existing ? 0n : existing.remainingDaily === 0n ? existing.spentToday : existing.params.dailyLimit - existing.remainingDaily;
+  const leftToday = daily !== null && daily > spent ? daily - spent : 0n;
+  const funds = existing ? existing.allocation : alloc ?? 0n;
+  const noneToday = !!reach && limitBlocksToday(pos.debt, { maxPerExecution: maxPer!, dailyLimit: daily!, tipBps: tipBps!, tipMax: tipMax! }, funds, leftToday, d);
+  const repaysNow = reach && reached && running && !noneToday
+    ? previewLocal(pos, { trigger: trigger!, target: target!, maxPerExecution: maxPer!, dailyLimit: leftToday, tipBps: tipBps!, tipMax: tipMax! }, funds, d).repayAtTrigger : 0n;
+  const priceOld = now - pos.priceUpdatedAt > data!.maxOracleAge;
+  const asset = assetName(pos.market.collateral.symbol);
+
   const submit = async () => {
     if (!valid) return;
     const params = {
@@ -221,15 +235,21 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
           ['Free reserve', `${fmtTok(free, d, 2)} ${stable}`],
         ]} />
         <div className="grid-2 gap-3">
-          <NumField label="Act at health factor" value={f.trigger} onChange={set('trigger')} error={e.trigger} hint={trigPrice ? `Reached at ${sign}${fmtAmt(trigPrice, 0)}` : 'A repayment starts here'} />
+          <NumField label="Act at health factor" value={f.trigger} onChange={set('trigger')} error={e.trigger} hint={!trigPrice ? 'A repayment starts here' : reached ? <span className="t-warning">Already reached: {asset} is at {fmtMoney(pos.price, stable, pos.feedDecimals)}</span> : `Reached at ${sign}${fmtAmt(trigPrice, 0)}`} />
           <NumField label="Repay up to health factor" value={f.target} onChange={set('target')} error={e.target} hint="A repayment aims for this" />
           <NumField label="Most per repayment" value={f.maxPer} onChange={set('maxPer')} suffix={stable} error={e.maxPer} hint={`At least ${fmtTok(minRepayBudget(d, tipBps ?? 0, tipMax ?? 0n), d, 2)}: a ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee`} />
           <NumField label="Most per day (UTC)" value={f.daily} onChange={set('daily')} suffix={stable} error={e.daily} />
           <NumField label="Wait between repayments" value={f.cooldown} onChange={set('cooldown')} suffix="min" error={e.cooldown} hint="Minimum gap between repayments" />
           <NumField label="Expires in" value={f.days} onChange={set('days')} suffix="days" error={e.days} />
-          <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={set('tipBps')} suffix="bps" error={e.tipBps} hint="In basis points: 10 is 0.1 %, 0 is no fee, at most 50" />
+          <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={set('tipBps')} suffix="bps" error={e.tipBps} hint={`In basis points: 10 is 0.1 %, 0 is no fee, at most 50. The fee is at least ${MIN_TIP_DISPLAY}`} />
           <NumField label="Fee cap per repayment" value={f.tipMax} onChange={set('tipMax')} suffix={stable} error={e.tipMax} hint={tipWarn ? <span className="t-warning">{tipWarn}</span> : 'The fee never goes above this'} />
         </div>
+        {repaysNow > 0n && (
+          <Notice tone="warning" role="status" title="This starts a repayment right away">
+            The health factor is {fmtHf(pos.hf)} now, not above {fmtHf(trigger)}. {priceOld ? 'When the price updates' : 'Once you save'}, about {fmtMoney(repaysNow, stable, d, 2)} of the loan is repaid from the protection funds.
+          </Notice>
+        )}
+        {running && noneToday && <DailyLimitNotice pos={pos} left={leftToday} limit={daily!} blockTime={now} action="To be covered before then, raise “Most per day”." />}
         {reach && trigger && <SmallRepayNotice reach={reach} pos={pos} trigger={trigger}
           action={better !== null ? <button type="button" className="link" onClick={() => set('target')(plain(better, 18))}>Repay up to {fmtHf(better)} instead</button> : undefined} />}
         {reach?.tooSmall === 'funds' && <Notice tone="warning" role="status" title="Funds or limits are too low">They allow a repayment under {MIN_MAX_PER_EXECUTION_DISPLAY}, which the contract does not send. Raise the limits here, or top up the protection funds.</Notice>}
@@ -251,7 +271,7 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
               ['Protection funds', existing ? `${fmtTok(existing.allocation, d, 6)} ${stable} (unchanged)` : `${fmtTok(alloc!, d, 6)} ${stable}`],
               ['Most per repayment · per day (UTC)', `${fmtTok(maxPer!, d, 6)} · ${fmtTok(daily!, d, 6)} ${stable}`],
               ['Wait between repayments', `${cooldown} min`],
-              ['Fee for whoever repays', tipText(tipBps!, `${fmtTok(tipMax!, d, 6)} ${stable}`) + (tipBps && tipMax ? ', taken from the protection funds and counted in every limit' : '')],
+              ['Fee for whoever repays', tipText(tipBps!, tipMax!, `${fmtTok(tipMax!, d, 2)} ${stable}`) + (tipBps && tipMax ? ', taken from the protection funds and counted in every limit' : '')],
               ['Who can repay', f.keeperOnly ? 'Hedgora\'s allowlisted bots only' : 'Anyone, once the price is reached'],
               ['Expires', fmtDate(now + days! * 86400)],
               ['Contract', <a key="pm" className="link" href={explorerAddress(net, net.deployment.protectionManager as string)} target="_blank" rel="noreferrer">ProtectionManager&nbsp;↗</a>],

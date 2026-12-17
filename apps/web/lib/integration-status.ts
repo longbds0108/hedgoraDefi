@@ -48,8 +48,8 @@ export const INTEGRATIONS: Record<IntegrationKey, Integration> = {
   cctp: {
     name: 'Circle CCTP V2',
     network: 'Arc Testnet',
-    short: 'Arc Testnet · one transfer recorded',
-    detail: 'The Top up page moves testnet USDC from five chains to Arc and then into the reserve. One Base Sepolia → Arc transfer is recorded; the browser flow was not run with a wallet.',
+    short: 'Arc Testnet · run end to end from the app',
+    detail: 'The Top up page moves testnet USDC from five chains to Arc and then into the reserve. Run from the app on 2026-12-17: 5 USDC from Base Sepolia to Arc, then into the reserve.',
   },
   gatewayStableFx: {
     name: 'Gateway · StableFX',

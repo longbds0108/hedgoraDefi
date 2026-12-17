@@ -20,7 +20,8 @@ const PROMPTS: { text: string; icon: ReactNode }[] = [
   { text: 'Help me create a protection policy.', icon: <ISliders size={18} /> },
   { text: 'Why did the keeper skip my policy?', icon: <IClock size={18} /> },
 ];
-type Msg = { role: 'user' | 'assistant'; content: string; error?: boolean; basis?: string };
+/** `wallet`: the answer was written from this wallet's figures. */
+type Msg = { role: 'user' | 'assistant'; content: string; error?: boolean; basis?: string; wallet?: boolean };
 const BASIS: Record<string, string> = {
   ok: 'Based on the on-chain snapshot',
   empty: 'Snapshot read: this wallet has no Hedgora position yet',
@@ -53,14 +54,18 @@ export default function AssistantPage() {
   const ask = async (text: string) => {
     const q = text.trim();
     if (!q || busy || !ready) return;
-    const history = [...msgs.filter((m) => !m.error), { role: 'user' as const, content: q }];
+    const history: Msg[] = [...msgs.filter((m) => !m.error), { role: 'user', content: q }];
     setMsgs([...history, { role: 'assistant', content: '' }]);
+    const sharing = canShare && share;
+    // With sharing off, earlier answers written from the wallet's figures stay on screen but are not sent again, and
+    // neither are the questions they answer.
+    const sent = sharing ? history : history.filter((m, i) => !m.wallet && !history[i + 1]?.wallet);
     setInput(''); setBusy(true);
     const ac = new AbortController(); abortRef.current = ac;
     try {
       const r = await fetch('/api/assistant', {
         method: 'POST', headers: { 'content-type': 'application/json' }, signal: ac.signal,
-        body: JSON.stringify({ network: net.id, address: canShare && share ? address : undefined, share: canShare && share, messages: history.map(({ role, content }) => ({ role, content })) }),
+        body: JSON.stringify({ network: net.id, address: sharing ? address : undefined, share: sharing, messages: sent.map(({ role, content }) => ({ role, content })) }),
       });
       if (!r.ok || !r.body) {
         const j = await r.json().catch(() => ({}));
@@ -74,7 +79,7 @@ export default function AssistantPage() {
         const { done, value } = await reader.read();
         if (done) break;
         acc += dec.decode(value, { stream: true });
-        setMsgs((m) => { const c = [...m]; c[c.length - 1] = { role: 'assistant', content: acc, basis }; return c; });
+        setMsgs((m) => { const c = [...m]; c[c.length - 1] = { role: 'assistant', content: acc, basis, wallet: snap === 'ok' || snap === 'empty' }; return c; });
       }
       if (!acc) throw new Error('The model returned an empty answer.');
     } catch (e: any) {
@@ -95,7 +100,7 @@ export default function AssistantPage() {
         actions={msgs.length > 0 && <button className="btn btn-secondary" onClick={() => { abortRef.current?.abort(); setMsgs([]); setBusy(false); }}><IPlus size={17} />New conversation</button>} />
       {msgs.length === 0 && (
         <PageHero id="chat-hero" title="How can I help with your loan?" art={<ChatArt />}
-          body={canShare && share ? 'Answers use your positions read from the chain when you ask.' : 'Ask a general question, or connect a wallet for answers about your own loans.'} />
+          body={canShare && share ? 'Answers use your positions read from the chain when you ask.' : canShare ? 'Sharing is off, so answers are general. Turn it on to ask about your own loans.' : 'Ask a general question, or connect a wallet for answers about your own loans.'} />
       )}
       <div className="chat-layout">
         <section className={`card chat-main${msgs.length === 0 ? ' is-empty' : ''}`} aria-label="Chat">

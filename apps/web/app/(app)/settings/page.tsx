@@ -10,6 +10,7 @@ import { NetLogo } from '@/components/network-switch';
 import { copyText, toast } from '@/components/toast';
 import { EmptyState, IntegrationBadge, Kv, Notice } from '@/components/ui';
 import { useApp } from '@/lib/app-state';
+import { chainName } from '@/lib/chain-names';
 import { CCTP_DOMAIN_ARC, ECOSYSTEM, NETWORKS, NETWORK_IDS, STABLES, explorerAddress, type NetworkId } from '@/lib/chain';
 import { fmtBlock, useNetworkStatus } from '@/lib/network';
 import { usePortfolio } from '@/lib/portfolio';
@@ -105,7 +106,7 @@ function WalletNetwork() {
         {address ? <>
           <Kv items={[
             ['Address', <span key="a" className="row gap-2 justify-end"><span className="mono">{address.slice(0, 10)}…{address.slice(-6)}</span><button className="icon-btn is-sm" aria-label="Copy address" onClick={() => copyText(address, 'Address copied')}><ICopy size={16} /></button></span>],
-            ['Wallet network', walletNetwork ? `${walletNetwork.label} (${chainId})` : `Chain ${chainId}`],
+            ['Wallet network', walletNetwork ? `${walletNetwork.label} (${chainId})` : chainName(chainId)],
             ['Matches Hedgora', chainId === net.chainId ? 'Yes' : `No, Hedgora reads ${net.label}`],
           ]} />
           {chainId !== net.chainId && <button className="btn btn-primary self-start" onClick={switchNetwork}>Switch wallet to {net.label}</button>}

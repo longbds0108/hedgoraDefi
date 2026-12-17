@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '@/components/app-shell';
 import { ActivityIntro } from '@/components/page-intro';
 import { SourceGate } from '@/components/source-gate';
-import { LiveData } from '@/components/hedgora-ui';
+import { LiveData, savedTz } from '@/components/hedgora-ui';
 import { Button, EmptyState, ErrorState, Notice, Skeleton } from '@/components/ui';
 import { IFilter, IPulse, IRefresh } from '@/components/icons';
 import { useApp } from '@/lib/app-state';
@@ -26,11 +26,11 @@ const GROUPS: [ActivityGroup | 'all', string][] = [['all', 'All'], ['repayment',
 const ASSETS = [['all', 'All assets'], ['USDC', 'USDC'], ['EURC', 'EURC']] as const;
 const PERIODS = [[0, 'All time'], [1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days']] as const;
 
-/** Items grouped by local day, newest first, in the order the source returned them. */
-function byDay(items: ActivityItem[]): { day: string; items: ActivityItem[] }[] {
+/** Items grouped by day in the chosen time zone, newest first, in the order the source returned them. */
+function byDay(items: ActivityItem[], utc: boolean): { day: string; items: ActivityItem[] }[] {
   const out: { day: string; items: ActivityItem[] }[] = [];
   for (const i of items) {
-    const day = i.time ? new Date(i.time * 1000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : 'Time unknown';
+    const day = i.time ? new Date(i.time * 1000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', ...(utc ? { timeZone: 'UTC' } : {}) }) : 'Time unknown';
     const last = out[out.length - 1];
     if (last && last.day === day) last.items.push(i); else out.push({ day, items: [i] });
   }
@@ -50,7 +50,7 @@ function ActivityLive() {
   const shown = useMemo(() => (items ?? []).filter((i) => (group === 'all' || activityGroup(i) === group)
     && (asset === 'all' || activityAsset(i, net) === asset)
     && (days === 0 || (i.time !== null && now - i.time <= days * 86400))), [items, group, asset, days, net, now]);
-  const grouped = useMemo(() => byDay(shown), [shown]);
+  const grouped = useMemo(() => byDay(shown, savedTz() === 'utc'), [shown]);
   const filtered = group !== 'all' || asset !== 'all' || days !== 0;
   const clear = () => { setGroup('all'); setAsset('all'); setDays(0); };
 

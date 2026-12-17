@@ -203,6 +203,6 @@ export const ECOSYSTEM: { name: string; role: string; status: IntegrationStatus;
   { name: 'Morpho', role: 'Lending adapter', status: 'planned', note: `Adapter v1 · ${INTEGRATIONS.morpho.short}`, logo: '/eco/morpho.png', desc: 'Morpho Blue markets, with accrued debt and the oracle price.' },
   { name: 'Safe', role: 'Admin multisig', status: 'planned', note: 'Safe v1.4.1 on both Arc networks · handover script rehearsed on a fork', logo: '/eco/safe.png', desc: 'Takes over ProtectionManager ownership on a mainnet deployment; admin changes then need several signers.' },
   { name: 'Railway', role: 'Keeper & price relay', status: 'testnet', note: 'Keeper and feed refresher run 24/7 against Arc Testnet', logo: '/eco/railway.png', desc: 'Hosts the keeper that executes policies and the service that relays Pyth Pro prices.' },
-  { name: 'Vercel', role: 'Web hosting', status: 'live', note: 'hedgora.vercel.app · redeploys on every push to main', logo: '/eco/vercel.png', desc: 'Serves this app and its server routes.' },
+  { name: 'Vercel', role: 'Web hosting', status: 'live', note: 'www.hedgora.xyz · redeploys on every push to main', logo: '/eco/vercel.png', desc: 'Serves this app and its server routes.' },
   { name: 'DeepSeek', role: 'AI assistant', status: 'live', note: 'Assistant page · on-chain context read on the server', logo: '/eco/deepseek.png', desc: 'Explains a position from on-chain data read on the server; the API key never reaches the browser.' },
 ];

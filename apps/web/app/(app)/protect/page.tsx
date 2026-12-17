@@ -13,7 +13,7 @@ import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, NumField, TxPanel, fmtDate, fmtTok, parseAmount, plain } from '@/components/hedgora-ui';
 import { EmptyState, HealthBadge, HfValue, Kv, Notice, Pair, PolicyBadge, Skeleton, SkeletonText, Stepper } from '@/components/ui';
 import { IArrowRight, IShield } from '@/components/icons';
-import { LoanHealthChart, byRisk, policyOf } from '@/components/loan-view';
+import { LoanHealthChart, byRisk, policyOf, protectionStatus } from '@/components/loan-view';
 import { InfoTip } from '@/components/info-tip';
 import { PolicyCard, PolicyDrawer } from '@/components/policy-manage';
 import { TestLoan } from '@/components/test-loan';
@@ -26,7 +26,7 @@ import { signPermit, type PermitSig } from '@/lib/permit';
 import { usePortfolio } from '@/lib/portfolio';
 import { minTargetFor } from '@/lib/repay-floor';
 import { fmtHf } from '@/lib/risk';
-import { MAX_TIP_BPS_CONTRACT, MIN_TIP_6DP, tipFor } from '@/lib/tip';
+import { MAX_TIP_BPS_CONTRACT, MIN_TIP_6DP, MIN_TIP_DISPLAY, tipFor } from '@/lib/tip';
 import {
   DEFAULT_PRESET, MIN_MAX_PER_EXECUTION_DISPLAY, editedFields, presetSwitchAction, PRESETS, PRESET_NOTE, WAD, assetName, coversFallTo, defaultTerms, distanceToLiquidationPct, fmtMoney,
   liquidationPrice, maxFunds, maxPerExecutionError, minRepayBudget, openTerms, priceAt, suggestedFunds, type PresetKey, type Terms,
@@ -96,7 +96,7 @@ function LoanOption({ p, selected, onPick }: { p: PositionLive; selected: boolea
   const liq = liquidationPrice(p.price, p);
   return (
     <button type="button" role="radio" aria-checked={selected} className="option-card loan-option" onClick={onPick}>
-      <span className="between"><Pair c={{ symbol: p.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: p.market.debt, color: 'var(--usdc)' }} sub={p.market.label} /><PolicyBadge status={pol ? (pol.expired ? 'expired' : pol.status === 'paused' ? 'paused' : 'active') : 'none'} /></span>
+      <span className="between"><Pair c={{ symbol: p.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: p.market.debt, color: 'var(--usdc)' }} sub={p.market.label} /><PolicyBadge status={protectionStatus(p, pol)} /></span>
       <span className="loan-option-figures">
         <span><small>Collateral</small><b>{fmtMoney(p.collateralValue, p.market.debt, d, 2)}</b></span>
         <span><small>Debt</small><b>{fmtMoney(p.debt, p.market.debt, d, 2)}</b></span>
@@ -249,7 +249,7 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
     const { fromReserve, fromWallet, steps } = plan;
     let sig: PermitSig | null = null;
     const n = steps.length;
-    const label = (i: number, text: string) => (n > 1 ? `Step ${i + 1} of ${n}: ${text}` : text);
+    const label = (i: number, text: string) => (n > 1 ? `Step ${i + 1} of ${n}: ${text}` : text[0].toUpperCase() + text.slice(1));
     const defs = steps.map((step: FundingStep, i) => {
       switch (step) {
         case 'createFromReserve':
@@ -405,7 +405,7 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
                   <NumField label="Most per day (UTC)" value={f.daily} onChange={setO('daily')} suffix={stable} error={e.daily} hint={hint('daily')} range={{ min: 2, max: pool * 2, step: 0.01, dp: 2 }} />
                   <NumField label="Wait between repayments" value={f.cooldown} onChange={setO('cooldown')} suffix="s" error={e.cooldown} hint={hint('cooldown', 'Time for the price and the loan to settle')} range={{ min: 0, max: 3600, step: 30 }} />
                   <NumField label="Ends in" value={f.days} onChange={setO('days')} suffix="days" error={e.days} hint={hint('days')} range={{ min: 1, max: 365, step: 1 }} />
-                  <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={setO('tipBps')} suffix="bps" error={e.tipBps} hint={hint('tipBps', 'In basis points: 10 is 0.1 %')} />
+                  <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={setO('tipBps')} suffix="bps" error={e.tipBps} hint={hint('tipBps', `In basis points: 10 is 0.1 %. The fee is at least ${MIN_TIP_DISPLAY}`)} />
                   <NumField label="Fee cap per repayment" value={f.tipMax} onChange={setO('tipMax')} suffix={stable} error={e.tipMax} hint={hint('tipMax')} />
                 </div>
                 {edited.length > 0 && <button type="button" className="btn btn-ghost btn-sm mt-3" onClick={() => setOver({})}>Reset to preset</button>}

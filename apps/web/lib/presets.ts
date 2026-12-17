@@ -23,7 +23,7 @@ export function minMaxPerExecution(decimals: number): bigint {
 export const MIN_MAX_PER_EXECUTION = minMaxPerExecution(6);
 
 export const MAX_PER_EXECUTION_TOO_LOW =
-  `At least ${MIN_MAX_PER_EXECUTION_DISPLAY} so the executor tip stays under 0.5 % of each repayment.`;
+  `At least ${MIN_MAX_PER_EXECUTION_DISPLAY}: the contract does not send a smaller repayment.`;
 
 /**
  * Smallest budget (max per repayment, protection funds) that still leaves a 2.00 repayment once the tip is taken out:
@@ -54,12 +54,11 @@ export const maxPerBelowBudget = (need: bigint, decimals: number) =>
  */
 export function maxPerExecutionError(maxPer: bigint | null, decimals: number, tip?: { tipBps: number; tipMax: bigint }): string | null {
   if (maxPer === null || maxPer === 0n) return 'Enter an amount above zero';
-  if (maxPer < minMaxPerExecution(decimals)) return MAX_PER_EXECUTION_TOO_LOW;
   if (tip) {
     const need = minRepayBudget(decimals, tip.tipBps, tip.tipMax);
-    if (maxPer < need) return maxPerBelowBudget(need, decimals);
+    if (maxPer < need && need > minMaxPerExecution(decimals)) return maxPerBelowBudget(need, decimals);
   }
-  return null;
+  return maxPer < minMaxPerExecution(decimals) ? MAX_PER_EXECUTION_TOO_LOW : null;
 }
 
 /**

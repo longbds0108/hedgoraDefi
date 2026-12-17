@@ -124,7 +124,8 @@ const PSTAT: Record<PolicyStatus, { cls: string; label: string; glyph: string }>
   expired: { cls: '', label: 'Expired', glyph: '○' },
   revoked: { cls: 'badge-danger', label: 'Revoked', glyph: '✕' },
 };
-export function PolicyBadge({ status }: { status: PolicyStatus | 'none' | 'unsupported' }) {
+export function PolicyBadge({ status }: { status: PolicyStatus | 'none' | 'unsupported' | 'empty' | 'limit' }) {
+  if (status === 'empty' || status === 'limit') return <span className="badge badge-warning"><span className="glyph" aria-hidden>▲</span>{status === 'empty' ? 'Out of funds' : 'Daily limit used'}</span>;
   if (status === 'none') return <span className="badge"><span className="glyph" aria-hidden>○</span>Unprotected</span>;
   if (status === 'unsupported') return <span className="badge"><span className="glyph" aria-hidden>⊘</span>Unsupported</span>;
   const s = PSTAT[status];
@@ -244,6 +245,9 @@ export type TxStep = { label: ReactNode; state: TxState; href?: string; hrefLabe
 export function TxStatus({ title, steps, done, ok, onDismiss }: { title: ReactNode; steps: TxStep[]; done?: boolean; ok?: boolean; onDismiss?: () => void }) {
   const active = steps.find((s) => s.state !== 'confirmed' && s.state !== 'pending');
   const head = done && ok ? 'Confirmed' : active ? TX_TEXT[active.state] : 'Preparing';
+  // One step with the panel's own name: the header already says what it is and where it stands.
+  const single = steps.length === 1;
+  const bare = (s: TxStep) => single && s.label === title;
   return (
     <div className={`tx-panel${done ? (ok ? ' is-ok' : ' is-failed') : ''}`} role="status" aria-live="polite">
       <div className="tx-head">
@@ -251,21 +255,21 @@ export function TxStatus({ title, steps, done, ok, onDismiss }: { title: ReactNo
         <div><strong>{title}</strong><span className="tiny muted">{head}</span></div>
         {onDismiss && <button type="button" className="icon-btn" onClick={onDismiss} aria-label="Dismiss"><IClose size={18} /></button>}
       </div>
-      <ol className="tx-steps">
+      {!(steps[0] && bare(steps[0]) && !steps[0].href && !steps[0].error) && <ol className="tx-steps">
         {steps.map((s, i) => (
           <li key={i} data-state={TX_TONE[s.state]}>
             <span className="tx-dot" aria-hidden>{s.state === 'confirmed' ? <ICheck size={14} /> : TX_TONE[s.state] === 'failed' ? <IAlert size={14} /> : i + 1}</span>
             <span className="tx-label">
-              <span className="tx-title">{s.label}</span>
+              {!bare(s) && <span className="tx-title">{s.label}</span>}
               <span className="tx-meta">
-                <span className="tx-state">{TX_TEXT[s.state]}</span>
+                {!single && <span className="tx-state">{TX_TEXT[s.state]}</span>}
                 {s.href && <a className="link" href={s.href} target="_blank" rel="noreferrer">{s.hrefLabel ?? 'View tx ↗'}</a>}
               </span>
               {s.error && <span className="tx-error">{s.error}</span>}
             </span>
           </li>
         ))}
-      </ol>
+      </ol>}
     </div>
   );
 }

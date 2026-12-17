@@ -17,6 +17,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           // RainbowKit takes plain colour values, not CSS variables; these match --accent.
             theme={darkTheme({ accentColor: '#b4dfff', accentColorForeground: '#000000', borderRadius: 'none', fontStack: 'system' })}
           modalSize="compact"
+          // The app is in English; without this the modal follows the browser language.
+          locale="en-US"
         >
           {children}
         </RainbowKitProvider>

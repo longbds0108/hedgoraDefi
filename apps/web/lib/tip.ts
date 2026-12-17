@@ -68,6 +68,11 @@ export function defaultTipMax(maxPer6: bigint): bigint {
   return maxPer6 > MIN_TIP_6DP ? maxPer6 : MIN_TIP_6DP;
 }
 
+/** The fee terms in words, with the contract's floor: 0.1 % of a 2.34 repayment would be 0.002, but 0.01 is paid. */
+export function tipText(tipBps: number, tipMax: bigint, cap: string): string {
+  return tipBps === 0 || tipMax === 0n ? 'None' : `${tipBps / 100} % of each repayment, at least ${MIN_TIP_DISPLAY} and at most ${cap}`;
+}
+
 /** Form check mirroring the contract (v3): a tip percentage needs a cap of at least the floor. */
 export function tipMaxError(tipBps: number, tipMax6: bigint): string | null {
   if (tipBps > 0 && tipMax6 < MIN_TIP_6DP) return `At least ${MIN_TIP_DISPLAY} when a tip is offered (the contract's minimum tip)`;

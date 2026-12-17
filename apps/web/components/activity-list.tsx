@@ -42,14 +42,16 @@ export function activityAsset(i: ActivityItem, net: ArcNetwork): 'USDC' | 'EURC'
 
 function describe(i: ActivityItem, net: ArcNetwork): View {
   const a = i.args as Record<string, any>;
-  const t = tokenOf(i, net) ?? { s: 'tokens', d: 6 };
+  const known = tokenOf(i, net);
+  const t = known ?? { s: 'tokens', d: 6 };
+  const unit = known ? ` ${known.s}` : '';
   switch (i.kind) {
     case 'Deposited': return { title: 'Reserve deposit', detail: 'Wallet → reserve', icon: <IArrowDown size={18} />, tone: 'is-success', token: t.s, amount: `+${fmtTok(a.amount, t.d, 2)}`, rows: [['Amount', `${fmtTok(a.amount, t.d, 6)} ${t.s}`]] };
     case 'Withdrawn': return { title: 'Reserve withdrawal', detail: 'Reserve → wallet', icon: <IArrowUp size={18} />, tone: 'is-neutral', token: t.s, amount: `−${fmtTok(a.amount, t.d, 2)}`, rows: [['Amount', `${fmtTok(a.amount, t.d, 6)} ${t.s}`]] };
     case 'PolicyCreated': return { title: 'Protection created', detail: `Policy #${a.id}, repays ${t.s} debt`, icon: <IShield size={18} />, tone: '', rows: [['Policy', `#${a.id}`], ['Repays', `${t.s} debt`]] };
     case 'PolicyUpdated': return { title: 'Protection changed', detail: `New settings, policy #${a.id}`, icon: <ISliders size={18} />, tone: '', rows: [['Policy', `#${a.id}`], ['Version', String(a.version)]] };
     case 'PolicyStatusChanged': { const st = STATUS[Number(a.status)] ?? String(a.status); return { title: `Protection ${st === 'Revoked' ? 'stopped' : st.toLowerCase()}`, detail: `Policy #${a.id}`, icon: <IShield size={18} />, tone: 'is-neutral', rows: [['Policy', `#${a.id}`], ['New status', st]] }; }
-    case 'AllocationChanged': return { title: 'Protection funds changed', detail: `${fmtTok(a.allocation, 6, 2)} set aside now, policy #${a.id}`, icon: <IVault size={18} />, tone: '', rows: [['Policy', `#${a.id}`], ['Set aside now', fmtTok(a.allocation, 6, 6)]] };
+    case 'AllocationChanged': return { title: 'Protection funds changed', detail: `${fmtTok(a.allocation, t.d, 2)}${unit} set aside now, policy #${a.id}`, icon: <IVault size={18} />, tone: '', rows: [['Policy', `#${a.id}`], ['Set aside now', `${fmtTok(a.allocation, t.d, 6)}${unit}`]] };
     case 'ProtectionExecuted': return {
       title: 'Automatic repayment', detail: `Health factor ${fmtHf3(a.hfBefore)} → ${fmtHf3(a.hfAfter)}`, icon: <IShield size={18} />, tone: 'is-success', token: t.s, amount: fmtTok(a.amount, t.d, 2),
       rows: [['Policy', `#${a.id}`], ['Repaid', `${fmtTok(a.amount, t.d, 6)} ${t.s}`], ['Debt', `${fmtTok(a.debtBefore, t.d, 6)} → ${fmtTok(a.debtAfter, t.d, 6)} ${t.s}`], ['Health factor', `${fmtHf3(a.hfBefore)} → ${fmtHf3(a.hfAfter)}`],

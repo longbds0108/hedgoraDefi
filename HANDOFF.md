@@ -309,7 +309,7 @@ Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, 
 | `lib/portfolio.tsx` | `PortfolioProvider` (bọc các trang app trong `app/(app)/layout.tsx`): dữ liệu live, poll 20 s, `send(title, steps)` chạy từng bước simulate → ký ví → chờ receipt, dừng ở bước lỗi, rồi đọc lại |
 | `components/hedgora-ui.tsx` | `TxPanel` (tiến trình giao dịch + link explorer), `AmountField`, `NumField`, `LiveData` (loading/lỗi/stale/paused), `BlockStamp`, `fmtTok` (cắt bớt, không làm tròn lên), `parseAmount`, `priceAtHf`, `hfAfter` |
 | `components/get-started.tsx` | Thẻ "Get started" trên Dashboard: 7 bước, tự đánh dấu từ dữ liệu on-chain, có deep link `/positions?manage=<market>&op=<mint|collateral|borrow|…>`; ẩn theo từng ví (localStorage) |
-| `components/price-lab.tsx` | "Testnet price lab" trên Positions (`#price-lab`): chủ feed mock đổi giá (−30…+10%, giá tuỳ ý, làm mới giá cũ) và xem HF/trigger trước khi ký; ví khác chỉ xem |
+| `components/price-lab.tsx` | "Testnet price lab" trên Positions (`#price-lab`): chủ feed mock đổi giá (−30…+10%, giá tuỳ ý, làm mới giá cũ) và xem HF/trigger trước khi ký; chỉ hiện với ví đang làm chủ feed (bình thường relay Pyth Pro làm chủ nên không ai thấy) |
 | `lib/decimal.ts` | Đọc số người dùng gõ: `1,5` là 1.5; `1,500` mơ hồ nên từ chối kèm gợi ý. Mọi ô nhập số phải đi qua đây |
 | `lib/repay-floor.ts` | Mức trả tối thiểu 2.00 của contract v4: `minDebtForPresets`, `minTargetFor`, `policyReach` (policy có trả được tại trigger không, nếu không thì từ giá nào) |
 | `lib/activity-cache.ts` | Lịch sử sự kiện lưu trong localStorage theo ví. Explorer chỉ cho 10 request mỗi ~25 phút, nên lịch sử đọc một lần rồi nối tiếp qua RPC |

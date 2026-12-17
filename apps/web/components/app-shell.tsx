@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { shortAddr, useApp } from '@/lib/app-state';
 import { explorerAddress, networkByChainId } from '@/lib/chain';
+import { chainName } from '@/lib/chain-names';
 import { useNetworkStatus } from '@/lib/network';
 import { fmtTok } from './hedgora-ui';
 import { BrandMark, NetworkSwitch } from './network-switch';
@@ -94,7 +95,7 @@ function WalletMenu({ hideWhenDisconnected = false }: { hideWhenDisconnected?: b
     );
   }
   const wrong = source === 'wrong-network';
-  const walletNet = networkByChainId(chainId)?.label ?? `Chain ${chainId ?? 'unknown'}`;
+  const walletNet = networkByChainId(chainId)?.label ?? chainName(chainId);
   return (
     <div className="relative row gap-2" ref={ref}>
       {wrong && <span className="desktop-only"><button className="btn btn-danger-outline btn-sm" onClick={switchNetwork}>Wrong network · Switch</button></span>}

@@ -20,7 +20,7 @@ test('the form refuses less than 2.00 with the documented message, and accepts 2
   assert.equal(maxPerExecutionError(2_000_000n, 6), null);
   assert.equal(maxPerExecutionError(0n, 6), 'Enter an amount above zero');
   assert.equal(maxPerExecutionError(null, 6), 'Enter an amount above zero');
-  assert.match(MAX_PER_EXECUTION_TOO_LOW, /^At least 2\.00 so the executor tip stays under 0\.5 % of each repayment\.$/);
+  assert.equal(MAX_PER_EXECUTION_TOO_LOW, 'At least 2.00: the contract does not send a smaller repayment.');
 });
 
 test('at the floor the default tip is at most 0.5 % of the repayment; below it the share grows to 100 %', () => {

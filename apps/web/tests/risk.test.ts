@@ -66,7 +66,8 @@ test('amount + tip never exceeds the budget', () => {
   for (const [desired, budget, bps, max] of [[7n, 7n, 50, 1n], [10_000n, 9_999n, 50, 10_000n], [1n, 1n, 50, 5n], [123_456n, 100_000n, 37, 300n]] as const) {
     const r = splitBudget(desired, 10n ** 12n, budget, bps, max);
     assert.ok(r.amount + r.tip <= budget, `${desired}/${budget}`);
-    assert.ok(r.tip <= max && r.tip <= (r.amount * BigInt(bps)) / 10_000n);
+    const share = (r.amount * BigInt(bps)) / 10_000n;
+    assert.ok(r.tip <= max && r.tip <= r.amount && r.tip <= (share > 10_000n ? share : 10_000n), 'the share, or the 0.01 floor');
   }
 });
 test('compute() with a tip matches the Foundry fixture split', () => {

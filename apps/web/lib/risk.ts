@@ -4,6 +4,7 @@
  */
 import { formatUnits, parseUnits } from 'viem';
 import { normalizeDecimal } from './decimal.ts';
+import { splitBudget as splitTip } from './tip.ts';
 
 export const WAD = 10n ** 18n;
 export const mulW = (a: bigint, b: bigint) => (a * b) / WAD;
@@ -25,17 +26,11 @@ export const w = (s: string | number) => toWad(s) ?? 0n;
 export const toNum = (x: bigint) => Number(formatUnits(x, 18)); // display/plotting only
 
 /**
- * ProtectionManager v2 split of one execution's budget between repayment and executor tip.
- * budget = min(allocation, maxPerExecution, remainingDaily); amount = min(desired, debt, budget);
- * tip = min(amount * tipBps / 10_000, tipMax); if amount + tip > budget, amount = budget - tip(budget).
- * All values in the same unit (token base units, or WAD consistently).
+ * ProtectionManager's split of one execution's budget between repayment and executor tip (lib/tip.ts), with the debt as
+ * one more cap. budget = min(allocation, maxPerExecution, remainingDaily). All values in debt-token base units.
  */
 export function splitBudget(desired: bigint, debt: bigint, budget: bigint, tipBps: number, tipMax: bigint): { amount: bigint; tip: bigint } {
-  const tipOf = (x: bigint) => (tipBps === 0 || tipMax === 0n ? 0n : min((x * BigInt(tipBps)) / 10_000n, tipMax));
-  let amount = min(desired, debt, budget);
-  let tip = tipOf(amount);
-  if (amount + tip > budget) { amount = budget - tipOf(budget); tip = tipOf(amount); }
-  return { amount, tip: amount === 0n ? 0n : tip };
+  return splitTip(min(desired, debt), budget, tipBps, tipMax);
 }
 
 export interface RiskInputs {

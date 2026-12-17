@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { erc20Abi, pad, parseEventLogs, zeroHash, type Abi, type Address, type Chain, type Hex, type PublicClient } from 'viem';
 import { getAccount, getChainId, getWalletClient, switchChain } from 'wagmi/actions';
@@ -13,6 +13,7 @@ import { TopUpIntro } from '@/components/page-intro';
 import { NetLogo } from '@/components/network-switch';
 import { reserveVaultAbi } from '@/lib/abi';
 import { useApp, shortAddr } from '@/lib/app-state';
+import { usePortfolio } from '@/lib/portfolio';
 import { explorerAddress, explorerTx } from '@/lib/chain';
 import { explainError, readClient } from '@/lib/hedgora';
 import {
@@ -55,7 +56,13 @@ function TopUp() {
 }
 
 function TopUpFlow({ address }: { address: Address }) {
-  const { net, chainId } = useApp();
+  const { net, chainId, refresh } = useApp();
+  // The rest of the app keeps its own copy of the balances: have it read again once a step changes them, from the block
+  // of that step on. Held in a ref because switching network mid-run replaces these functions.
+  const portfolio = usePortfolio();
+  const app = useRef({ refresh, portfolio });
+  app.current = { refresh, portfolio };
+  const changed = (block: bigint) => { app.current.portfolio.reload(block); app.current.portfolio.loadActivity(true, block); app.current.refresh(); };
   const arc = readClient(net) as PublicClient;
   const vault = net.deployment.reserveVault as Address;
   const usdcArc = net.tokens.USDC.address;
@@ -210,6 +217,7 @@ function TopUpFlow({ address }: { address: Address }) {
     const ev = parseEventLogs({ abi: cctpAbi, logs: rcpt.logs, eventName: 'MintAndWithdraw' })
       .find((l) => (l.args as any).mintRecipient?.toLowerCase() === address.toLowerCase());
     setFlow({ ...flow, mintHash: hash, mintedBy: 'you', minted: ((ev?.args as any)?.amount ?? BigInt(flow.amount)).toString() });
+    changed(rcpt.blockNumber);
   });
 
   const depValue = parseAmount(depAmt, USDC_DP);
@@ -225,8 +233,9 @@ function TopUpFlow({ address }: { address: Address }) {
       await tx(net.chain, arc, { address: usdcArc, abi: erc20Abi as Abi, functionName: 'approve', args: [vault, depValue] });
     }
     setBusy('deposit');
-    const { hash } = await tx(net.chain, arc, { address: vault, abi: reserveVaultAbi as Abi, functionName: 'deposit', args: [usdcArc, depValue] });
+    const { hash, rcpt } = await tx(net.chain, arc, { address: vault, abi: reserveVaultAbi as Abi, functionName: 'deposit', args: [usdcArc, depValue] });
     setFlow({ ...flow, depositHash: hash, deposited: depValue.toString() });
+    changed(rcpt.blockNumber);
   });
 
   if (!loaded) return <div className="topup"><div className="card"><Skeleton label="Loading" /></div></div>;
@@ -273,7 +282,7 @@ function TopUpFlow({ address }: { address: Address }) {
             <div className="between"><span className="label">From</span><ChainIcon name={here.name} /></div>
             <div className="field">
               <label className="sr-only" htmlFor="topup-src">Source chain</label>
-              <select id="topup-src" className="form-field" value={source} onChange={(e) => { setSource(e.target.value as SourceId); setAmt(''); }} disabled={!!busy}>
+              <select id="topup-src" className="form-field" value={source} onChange={(e) => { setSource(e.target.value as SourceId); setFee(null); }} disabled={!!busy}>
                 {Object.values(SOURCES).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useApp } from '@/lib/app-state';
 import { explorerAddress, notDeployedReason } from '@/lib/chain';
+import { chainName } from '@/lib/chain-names';
 import { fmtTok } from './hedgora-ui';
 import { Button, EmptyState, Kv, Notice } from './ui';
 import { IAlert, ILayers, IRefresh } from './icons';
@@ -24,7 +25,7 @@ export function SourceGate({ live, what = 'your positions', intro }: { live?: Re
             <span className="net-pair">
               <span><small>Hedgora</small><b>{net.label}</b></span>
               <span className="net-pair-x" aria-hidden>≠</span>
-              <span><small>Your wallet</small><b>{walletNetwork ? walletNetwork.label : `Chain ${chainId ?? 'unknown'}`}</b></span>
+              <span><small>Your wallet</small><b>{walletNetwork ? walletNetwork.label : chainName(chainId)}</b></span>
             </span>
           </>}
           action={<>

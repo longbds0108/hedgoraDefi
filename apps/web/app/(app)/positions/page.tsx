@@ -11,7 +11,7 @@ import { Drawer, EmptyState, HfValue, Kv, Notice, Pair, PolicyBadge, SkeletonTex
 import { IAlert, ICoins, IDebt, ILayers, IShield } from '@/components/icons';
 import { MetricCard } from '@/components/cards';
 import { HealthGauge } from '@/components/charts';
-import { LoanHealthChart, byRisk, needsAttention, policyOf, useTotals } from '@/components/loan-view';
+import { DailyLimitNotice, LoanHealthChart, byRisk, needsAttention, policyOf, protectionStatus, usedUpToday, useTotals } from '@/components/loan-view';
 import { PriceLab } from '@/components/price-lab';
 import { mockErc20Abi, mockMarketAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
@@ -74,7 +74,6 @@ function PositionsLive() {
     const q = new URLSearchParams(window.location.search);
     const k = q.get('manage'), op = q.get('op') as Op | null;
     if (k && net.markets.some((m) => m.key === k)) { setOpen(k); if (op && OPS.some(([o]) => o === op)) setInitialOp(op); }
-    if (window.location.hash === '#price-lab') setTimeout(() => document.getElementById('price-lab')?.scrollIntoView({ behavior: 'smooth' }), 300);
   }, [net.markets]);
   const rows = useMemo(() => data!.positions.filter((p) => !isEmpty(p))
     .sort((a, b) => Number(needsAttention(b, policyOf(b, data!.policies))) - Number(needsAttention(a, policyOf(a, data!.policies))) || byRisk(a, b)), [data]);
@@ -142,7 +141,7 @@ function PositionCard({ p, onManage, onDetails }: { p: PositionLive; onManage: (
     <article className="card pos-card" aria-label={`${p.market.label} position`}>
       <header className="pos-head">
         <Pair size={40} c={{ symbol: p.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: p.market.debt, color: 'var(--usdc)' }} sub={<>{p.market.label}{p.market.mock ? ' · testnet' : ''}</>} />
-        {policy ? <PolicyBadge status={policy.expired ? 'expired' : policy.status === 'none' ? 'revoked' : policy.status} /> : <PolicyBadge status="none" />}
+        <PolicyBadge status={protectionStatus(p, policy)} />
       </header>
       <div className="pos-body">
         <div className="pos-gauge"><HealthGauge hf={p.hf} trigger={policy?.params.trigger} size={184} /></div>
@@ -160,6 +159,7 @@ function PositionCard({ p, onManage, onDetails }: { p: PositionLive; onManage: (
           The health factor is below 1.00. Anyone may repay up to half of this debt and take collateral worth 5 % more.
         </Notice>
       )}
+      {policy && !policy.expired && policy.status === 'active' && usedUpToday(p, policy) && <DailyLimitNotice pos={p} left={policy.remainingDaily} limit={policy.params.dailyLimit} blockTime={data!.blockTime} action="To be covered before then, raise “Most per day” under Manage protection." />}
       {stale && <Notice tone="warning">The price is older than the {ago(data!.maxOracleAge)} limit, so the keeper cannot act until the feed is updated.</Notice>}
       <footer className="pos-actions">
         {p.debt > 0n && !net.readOnly && (policy
@@ -400,7 +400,7 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
           shortcuts maxLabel={op === 'borrow' || (op === 'withdraw' && p.debt > 0n) ? 'Max, at the limit' : 'Max'}
           error={error} disabled={busy || readOnly}
           hint={op === 'mint' ? 'mcirBTC is a test token with no value. Anyone can mint it on testnet.'
-            : op === 'borrow' ? (policy ? <>At health factor {fmtHf(policy.params.trigger)} or below, your protection repays part of the debt.</> : undefined)
+            : op === 'borrow' ? (!policy ? undefined : policy.expired ? 'Protection for this loan has ended: nothing repays it.' : policy.status === 'paused' ? 'Protection for this loan is paused: nothing repays it until you resume it.' : <>At health factor {fmtHf(policy.params.trigger)} or below, your protection repays part of the debt.</>)
             : op === 'repay' ? (payOff ? 'Clears the loan, with the interest added until it is sent.' : 'Approves this exact amount, then repays it.')
             : op === 'liquidate' ? 'Anyone may liquidate below HF 1.00. Here the connected wallet liquidates its own position: it repays up to half of the debt and receives collateral worth 5 % more. The market re-checks the health factor; the transaction is simulated before the wallet opens.'
             : undefined} />

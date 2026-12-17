@@ -14,7 +14,7 @@ import { ActivityList } from '@/components/activity-list';
 import { ShieldArt } from '@/components/art';
 import { ActionCard, ChartCard, InfoCard, MetricCard } from '@/components/cards';
 import { HealthGauge } from '@/components/charts';
-import { LoanHealthChart, SmallRepayNotice, byRisk, policyOf, useTotals } from '@/components/loan-view';
+import { DailyLimitNotice, LoanHealthChart, SmallRepayNotice, byRisk, policyOf, protectionStatus, usedUpToday, useTotals } from '@/components/loan-view';
 import { EmptyState, HealthBadge, HealthBar, HfValue, Kv, Notice, Pair, PolicyBadge, Skeleton, Stepper, healthLabel } from '@/components/ui';
 import { InfoTip } from '@/components/info-tip';
 import { IArrowRight, IDebt, IFlask, IGauge, ILayers, IPause, IPlay, IPlus, IPulse, IShield, ISliders, IVault, IWallet } from '@/components/icons';
@@ -186,7 +186,7 @@ function RiskRow({ loans, protectedCount }: { loans: PositionLive[]; protectedCo
       <section className="card stack" aria-labelledby="prot-title">
         <div className="card-header mb-0">
           <div><h2 id="prot-title" className="card-title">Protection</h2><div className="card-sub">{protectedCount} of {loans.length} {loans.length === 1 ? 'loan' : 'loans'} protected</div></div>
-          <PolicyBadge status={!pol ? 'none' : pol.expired ? 'expired' : pol.status === 'paused' ? 'paused' : 'active'} />
+          <PolicyBadge status={protectionStatus(pos, pol)} />
         </div>
         <HealthGauge hf={pos.hf} trigger={pol?.params.trigger} size={210} />
         {pol ? (
@@ -298,15 +298,9 @@ function ProtectedCard({ pos, pol, net }: { pos: PositionLive; pol: PolicyLive; 
   const q = pol.quote;
   const canExecute = q?.skip === 'None' && !pol.params.keeperOnly && q.amount > 0n;
 
-  const status: 'expired' | 'paused' | 'active' = pol.expired ? 'expired' : paused ? 'paused' : 'active';
-
   return (
     <article className="card stack" aria-label={`${pos.market.label}, protected`}>
-      <CardHead pos={pos} badge={
-        outOfFunds
-          ? <span className="badge badge-warning"><span className="glyph" aria-hidden>▲</span>Out of funds</span>
-          : <PolicyBadge status={status} />
-      } />
+      <CardHead pos={pos} badge={<PolicyBadge status={protectionStatus(pos, pol)} />} />
       {recent && (
         <Notice tone="info" role="status" title={`Repaid ${cash(BigInt(recent.args.amount as bigint))} on ${fmtDate(recent.time!)}`}>
           Liquidation price moved {money(liquidationPriceForDebt(pos.price, pos, BigInt(recent.args.debtBefore as bigint)) ?? 0n)} → <strong>{money(liquidationPriceForDebt(pos.price, pos, BigInt(recent.args.debtAfter as bigint)) ?? 0n)}</strong>.{' '}
@@ -328,6 +322,7 @@ function ProtectedCard({ pos, pol, net }: { pos: PositionLive; pol: PolicyLive; 
           {cash(pol.allocation)} left{pv.repayAtTrigger > 0n ? <>, less than one repayment ({cash(pv.repayAtTrigger + pv.tipAtTrigger)})</> : null}{tooLittle ? ', too little for a 2.00 repayment once the fee is taken out' : ''}. Top up so the next fall is covered.
         </Notice>
       )}
+      {!paused && !pol.expired && usedUpToday(pos, pol) && <DailyLimitNotice pos={pos} left={pol.remainingDaily} limit={pol.params.dailyLimit} blockTime={data!.blockTime} action="To be covered before then, raise “Most per day” with Change." />}
       <SmallRepayNotice reach={reach} pos={pos} trigger={pol.params.trigger} action="Use Change to raise the level it repays up to." />
       {endsSoon && <Notice tone="warning" role="status" title={`Protection ends on ${fmtDate(pol.params.expiry)}`}>Change the end date to keep it running.</Notice>}
       {pol.expired && <Notice tone="warning" role="status" title="Protection has ended">Change the end date to turn it back on.</Notice>}

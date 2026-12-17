@@ -530,8 +530,26 @@ Run with `contracts/script/cctp-topup.mjs` (the same calls as the app's Top up p
 | `ReserveVault.deposit` 4.999838 USDC | Arc Testnet | `0x48d5bc303027fc13ff80e2963e0e1536568ed456042263ac542366a7790c9ac7` | 75763823 |
 
 Minted on Arc: 4.999838 USDC, fee 0.000162 USDC (`MintAndWithdraw`). The browser flow on `/topup` was built and
-typechecked and its page loads; a transfer signed through the browser wallet was **Not run** (no browser wallet with
-source-chain USDC in this environment). It uses the same contracts, arguments and Iris endpoints as the script run above.
+typechecked and its page loads. It uses the same contracts, arguments and Iris endpoints as the script run above.
+
+### From the app's Top up page: Pass (2026-12-17)
+
+Signed in the browser on `https://www.hedgora.xyz/topup` by the test wallet `0x08041Fd8Add1DB5a21C38322D5F0249197b77b95`,
+fast transfer of 5 USDC:
+
+| Step | Chain | Transaction |
+|---|---|---|
+| Approve USDC to TokenMessengerV2 | Base Sepolia | `0x8420171304a5e7af6709d27060cad38f3f110d2e1268ca40390b814784072914` |
+| `depositForBurn` | Base Sepolia | `0xed803bc19590b2d1061aa92a04a3327d636027ae713b347170c1548c0e3eb771` |
+| `receiveMessage` | Arc Testnet | `0x67cf8beb15ac70988c71289918026c5717dd4cc510f077a6c430c0dad28f9176` |
+| Approve USDC to ReserveVault | Arc Testnet | `0x566a0e18de8e3ab48511bae13c97cee583175f76bc742b525298965e27049e9d` |
+| `ReserveVault.deposit` | Arc Testnet | `0x235d58423d76d59d5d11ccbd42d03288ac4fa18022aba418c283b2479c96cd2b` |
+
+The page promised at least 4.999836 USDC; 4.999838 was minted.
+
+Standard transfer of 2 USDC the same day, also from the page: burn
+`0x7b368eac2ad5f7f439b1edef2b95502486a1e5f86c9f7e6e1b529478100b0e53`, attested about 20 minutes later, mint
+`0x188733096b7d30dc098f87f2e19232ac3f228e8a2a34f17ecf020f9aab20965b`: 2.000000 USDC, no fee.
 
 ## Gas and tip economics: measured (2026-12-06)
 

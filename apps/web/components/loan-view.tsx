@@ -7,8 +7,9 @@ import { useApp } from '@/lib/app-state';
 import type { PolicyLive, PositionLive } from '@/lib/hedgora';
 import { STABLES, type Stable } from '@/lib/chain';
 import { MAX_UINT, assetName, fmtMoney, fundsAlmostEmpty, previewLocal, priceAt, type Terms } from '@/lib/presets';
-import { policyReach, type Reach } from '@/lib/repay-floor';
+import { limitBlocksToday, nextLimitReset, policyReach, type Reach } from '@/lib/repay-floor';
 import { fmtHf, riskTier, toNum } from '@/lib/risk';
+import { fmtDate } from './hedgora-ui';
 import { Notice } from './ui';
 
 /** The policy that protects a loan now, if any. */
@@ -19,6 +20,19 @@ export const byRisk = (a: PositionLive, b: PositionLive) => {
   const x = a.hf ?? MAX_UINT, y = b.hf ?? MAX_UINT;
   return x < y ? -1 : x > y ? 1 : 0;
 };
+/** Nothing more can be repaid today: what is left of the daily limit is too little for a repayment. */
+export const usedUpToday = (p: PositionLive, pol: PolicyLive) =>
+  limitBlocksToday(p.debt, pol.params, pol.allocation, pol.remainingDaily, 6); // both stablecoins have 6 decimals
+
+/** What a loan's badge says. "Active" only when the policy could send a repayment today. */
+export function protectionStatus(p: PositionLive | undefined, pol: PolicyLive | undefined): 'none' | 'expired' | 'paused' | 'empty' | 'limit' | 'active' {
+  if (!pol) return 'none';
+  if (pol.expired) return 'expired';
+  if (pol.status === 'paused') return 'paused';
+  if (pol.allocation === 0n) return 'empty';
+  return p && usedUpToday(p, pol) ? 'limit' : 'active';
+}
+
 /** A loan at or below its trigger, close to liquidation, or whose protection cannot act. */
 export function needsAttention(p: PositionLive, pol: PolicyLive | undefined) {
   if (p.hf === null) return false;
@@ -27,6 +41,7 @@ export function needsAttention(p: PositionLive, pol: PolicyLive | undefined) {
   if (!pol) return false;
   if (pol.expired || pol.status === 'paused' || pol.allocation === 0n) return true;
   if (fundsAlmostEmpty(pol.allocation, 6, pol.params) && pol.allocation < p.debt) return true;
+  if (usedUpToday(p, pol)) return true;
   const reach = policyReach(p, pol.params, pol.allocation, 6); // both stablecoins have 6 decimals
   return reach.tooSmall === 'funds' || (reach.tooSmall === 'levels' && reach.startHf === null);
 }
@@ -45,6 +60,17 @@ export function SmallRepayNotice({ reach, pos, trigger, action }: { reach: Reach
       With {fmtMoney(pos.debt, pos.market.debt, 6, 2)} owed, the repayment at the trigger{below ? ` (${asset} at ${below})` : ''} would be under 2.00, and the contract does not send one that small.{' '}
       {reach.startHf === null ? 'The loan would reach liquidation first.' : <>The first repayment comes when {asset} falls below <strong>{money(reach.startPrice!)}</strong> (health factor {fmtHf(reach.startHf)}).</>}
       {action ? <> {action}</> : null}
+    </Notice>
+  );
+}
+
+/** Says that today's limit is too far used for another repayment, until when, and what helps before then. */
+export function DailyLimitNotice({ pos, left, limit, blockTime, action }: { pos: PositionLive; left: bigint; limit: bigint; blockTime: number; action: ReactNode }) {
+  const cash = (x: bigint) => fmtMoney(x, pos.market.debt, 6, 2);
+  return (
+    <Notice tone="warning" role="status" title="No repayment can be sent today">
+      {left > 0n ? <>Only {cash(left)} of the {cash(limit)} daily limit is left, and a repayment must be at least 2.00 plus its fee.</> : <>The daily limit of {cash(limit)} is used up.</>}{' '}
+      It starts again on {fmtDate(nextLimitReset(blockTime))}. {action}
     </Notice>
   );
 }

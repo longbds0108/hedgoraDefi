@@ -9,6 +9,7 @@ import { type Abi, type Address, type Hex, type WalletClient } from 'viem';
 import { getAccount, getWalletClient, switchChain } from 'wagmi/actions';
 import { useApp } from './app-state';
 import { wagmiConfig } from './wallet-config';
+import { withPolicyTokens } from './policy-token';
 import { explainError, readActivity, readClient, readPortfolio, type ActivityResult, type Portfolio } from './hedgora';
 
 export interface TxCall { address: Address; abi: Abi; functionName: string; args?: readonly unknown[] }
@@ -238,9 +239,10 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
   }, [address, enabled, net, readOnly, reload, refreshWallet, loadActivity, send]);
 
   const clearRun = useCallback(() => setRun(null), []);
+  const named = useMemo(() => (activity ? { ...activity, items: withPolicyTokens(activity.items, data?.policies) } : null), [activity, data?.policies]);
 
   const value = useMemo<PortfolioState>(() => ({
-    enabled, readOnly, data, status, error, reload, activity, activityStatus, activityError, loadActivity, run, busy, send, sendBatch, clearRun,
-  }), [enabled, readOnly, data, status, error, reload, activity, activityStatus, activityError, loadActivity, run, busy, send, sendBatch, clearRun]);
+    enabled, readOnly, data, status, error, reload, activity: named, activityStatus, activityError, loadActivity, run, busy, send, sendBatch, clearRun,
+  }), [enabled, readOnly, data, status, error, reload, named, activityStatus, activityError, loadActivity, run, busy, send, sendBatch, clearRun]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

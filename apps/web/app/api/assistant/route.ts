@@ -8,7 +8,8 @@
 import { formatUnits, isAddress, type Address } from 'viem';
 import { NETWORKS, STABLES, type NetworkId } from '@/lib/chain';
 import { SKIP_TEXT, readPortfolio, type Portfolio } from '@/lib/hedgora';
-import { policyReach } from '@/lib/repay-floor';
+import { limitBlocksToday, nextLimitReset, policyReach } from '@/lib/repay-floor';
+import { tipText } from '@/lib/tip';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -46,6 +47,14 @@ function atTrigger(p: Portfolio, x: Portfolio['policies'][number], d: number, s:
   return r.pv.repayAtTrigger > 0n ? `repays about ${n(r.pv.repayAtTrigger, d, 2)} ${s}` : 'nothing is repaid: no funds are set aside';
 }
 
+/** Whether today's limit leaves room for another repayment, in words the model can repeat. */
+function today(p: Portfolio, x: Portfolio['policies'][number], d: number, s: string): string {
+  const pos = p.positions.find((q) => q.livePolicyId === x.id);
+  if (pos && limitBlocksToday(pos.debt, x.params, x.allocation, x.remainingDaily, d))
+    return `NO REPAYMENT CAN BE SENT TODAY: only ${n(x.remainingDaily, d, 2)} ${s} of the daily limit is left, too little for the 2.00 minimum plus its fee. The limit starts again at ${new Date(nextLimitReset(p.blockTime) * 1000).toISOString()}; raising the daily limit also fixes it`;
+  return `${n(x.remainingDaily, d, 2)} ${s} of the daily limit is left`;
+}
+
 /** Compact, human-unit snapshot. Only what the model needs to explain the position. */
 function snapshot(netId: NetworkId, p: Portfolio) {
   const net = NETWORKS[netId];
@@ -77,9 +86,10 @@ function snapshot(netId: NetworkId, p: Portfolio) {
         dailyLimit: n(x.params.dailyLimit, d, 2), dailyRemaining: n(x.remainingDaily, d, 2),
         cooldownMinutes: Math.round(x.params.cooldown / 60), expires: new Date(x.params.expiry * 1000).toISOString(),
         lastRepayment: x.lastExecutedAt ? new Date(x.lastExecutedAt * 1000).toISOString() : null,
-        executorTip: x.params.tipBps ? `${x.params.tipBps / 100}% capped at ${n(x.params.tipMax, d, 2)} ${s}` : 'none',
+        executorTip: tipText(x.params.tipBps, x.params.tipMax, `${n(x.params.tipMax, d, 2)} ${s}`),
         whoCanExecute: x.params.keeperOnly ? 'allowlisted keepers only' : 'anyone',
         atTrigger: atTrigger(p, x, d, s),
+        today: today(p, x, d, s),
         keeperCheckNow: x.quote ? (x.quote.skip === 'None' ? `executable: would repay ${n(x.quote.amount, d, 6)} ${s}${x.quote.tip ? ` plus a ${n(x.quote.tip, d, 6)} ${s} tip to the caller` : ''}` : SKIP_TEXT[x.quote.skip]) : 'quote unavailable',
       };
     }),
@@ -101,6 +111,8 @@ Facts about Hedgora:
 Rules:
 - You are read-only. You cannot sign, send transactions, move funds or change settings. When the user wants an action, tell them which screen to use (Reserve Vault, My Positions, Protect Loan) and that they will review and sign it in their wallet.
 - For what a policy will do when its trigger is reached, rely on its atTrigger field, and lead with it when it says nothing is repaid.
+- A repayment under 2.00 is never sent unless it clears the whole debt: not partly, not smaller. If the budget (allocation, max per repayment or what is left today) is under 2.00 plus the fee, the repayment is 0, so the health factor after it is unchanged. Never compute a scenario with a smaller repayment. When the today field says no repayment can be sent today, lead with it.
+- Speak plainly: do not print snapshot field names such as atTrigger, dailyRemaining or keeperCheckNow.
 - Use only the numbers in the ON-CHAIN SNAPSHOT. Never invent balances, prices, transactions or audit claims. If data is missing, say so.
 - Show the calculation when you compute something. Label scenarios ("if the price falls 20%") as hypothetical.
 - When drafting a policy, give trigger, target, max per repayment, daily limit, cooldown, expiry and allocation, and explain each briefly.
@@ -123,7 +135,7 @@ export async function POST(req: Request) {
 
   const netId: NetworkId = body.network === 'mainnet' ? 'mainnet' : 'testnet';
   const net = NETWORKS[netId];
-  let context = 'ON-CHAIN SNAPSHOT: not shared. The user has not connected a wallet or chose not to share positions.';
+  let context = 'ON-CHAIN SNAPSHOT: not shared. Do not comment on whether a wallet is connected. If the question needs the user\'s own figures, say no positions were shared with you, and that answers about their loans need a connected wallet with "Share my on-chain positions" turned on next to this chat.';
   // Told to the browser in a header so the page can say which data the answer rests on.
   let snap: 'not-shared' | 'ok' | 'empty' | 'failed' | 'not-deployed' = 'not-shared';
   let snapBlock = '';

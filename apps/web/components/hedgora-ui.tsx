@@ -129,12 +129,16 @@ export function TxPanel({ scoped }: { scoped?: boolean }) {
   if (!run || (scoped && run.id === before.current)) return null;
   return (
     <div ref={ref}><TxStatus title={run.title} done={run.done} ok={run.ok} onDismiss={busy ? undefined : clearRun}
-      steps={run.steps.map((s) => ({
-        label: s.label, error: s.error,
-        state: s.state === 'signing' && /approv|allow/i.test(s.label) ? 'approval' : s.state === 'failed' && /^Rejected/.test(s.error ?? '') ? 'rejected' : STEP[s.state],
-        href: s.hash ? explorerTx(net, s.hash) : s.state === 'failed' && s.to ? explorerAddress(net, s.to) : undefined,
-        hrefLabel: s.hash ? 'View tx ↗' : 'Contract ↗',
-      }))} /></div>
+      steps={run.steps.map((s) => {
+        // The state already says "Rejected in the wallet"; the line under it adds only what that means.
+        const rejected = s.state === 'failed' && /^Rejected/.test(s.error ?? '');
+        return {
+          label: s.label, error: rejected ? s.error!.replace(/^Rejected in the wallet\.\s*/, '') : s.error,
+          state: s.state === 'signing' && /approv|allow/i.test(s.label) ? 'approval' : rejected ? 'rejected' : STEP[s.state],
+          href: s.hash ? explorerTx(net, s.hash) : s.state === 'failed' && !rejected && s.to ? explorerAddress(net, s.to) : undefined,
+          hrefLabel: s.hash ? 'View tx ↗' : 'Contract ↗',
+        };
+      })} /></div>
   );
 }
 

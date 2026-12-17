@@ -3,8 +3,8 @@
  * repayment a trigger asks for can be under that, so protection starts at a lower price than the trigger says. These
  * helpers say from which health factor a repayment is sent, and which target or debt avoids the gap.
  */
-import { PRESETS, WAD, minMaxPerExecution, previewLocal, priceAt, type LoanState, type PreviewFigures, type Terms } from './presets.ts';
-import { defaultTipMax } from './tip.ts';
+import { PRESETS, WAD, minMaxPerExecution, previewLocal, priceAt, sizeSkip, type LoanState, type PreviewFigures, type Terms } from './presets.ts';
+import { defaultTipMax, splitBudget } from './tip.ts';
 
 const STEP = WAD / 100n; // targets are offered to the cent
 const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b;
@@ -30,6 +30,22 @@ export function minTargetFor(debt: bigint, startHf: bigint, decimals: number): b
   const t = ceilDiv(ceilDiv(startHf * debt, debt - floor - 1n), STEP) * STEP;
   return t <= 10n * WAD ? t : null;
 }
+
+/**
+ * True when only today's limit stands in the way: the funds and the limit per repayment allow a repayment the contract
+ * accepts, but what is left of the daily limit does not (nothing, or under 2.00 without clearing the loan).
+ */
+export function limitBlocksToday(debt: bigint, t: Pick<Terms, 'maxPerExecution' | 'dailyLimit' | 'tipBps' | 'tipMax'>, allocation: bigint, remainingDaily: bigint, decimals: number): boolean {
+  if (debt === 0n) return false;
+  const sends = (daily: bigint) => {
+    const budget = [allocation, t.maxPerExecution, daily].reduce((a, b) => (a < b ? a : b));
+    return sizeSkip(splitBudget(debt, budget, t.tipBps, t.tipMax).amount, debt, decimals) === 'None';
+  };
+  return sends(t.dailyLimit) && !sends(remainingDaily);
+}
+
+/** Unix time at which the daily limit starts again: the next 00:00 UTC. */
+export const nextLimitReset = (blockTime: number) => (Math.floor(blockTime / 86_400) + 1) * 86_400;
 
 export interface Reach {
   pv: PreviewFigures;
