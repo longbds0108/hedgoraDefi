@@ -195,6 +195,19 @@ wallets): 4.206717 EURC `0x8b94d06d8a3409b4fa1690be59e62eafdefd52cf4f98e7830acd4
 15.618019 EURC `0xd4078372175b2a73519c8ca645f0d2e58c495fc7788ecbda017fcdad3c21ae52` (block 76545978). The bench wallet
 kept its 4.17 EURC for the B1 liquidation.
 
+## Test market liquidity (2026-12-17)
+
+The four test markets could no longer lend the default test loan (about 9.99). The project owner funded the deployer
+`0xB154F7928c3C38b2e44AaED02b63ee47952228Be` from the Circle faucet, and it supplied the markets. `supply` has no
+withdrawal: the amounts stay in the markets and leave only as loans.
+
+| Market | Before | Supplied | After | `supply` transaction | Block |
+|---|---:|---:|---:|---|---:|
+| cirbtc-usdc | 7.97 | 19.74 USDC | 27.71 | `0xbb89c90b78d4e1f28ee498a560b91c9f5ae62ed5ed38222cbb5ae9e85417b96a` | 77793359 |
+| mock-usdc | 5.56 | 19.74 USDC | 25.30 | `0x7cb5fc7479f3143c5dd0f8649ab08a9ccb61fad342ddd8244d41f517f4454016` | 77793366 |
+| cirbtc-eurc | 7.74 | 20.00 EURC | 27.74 | `0xe45f9afa1798881279afad27e61cbf3f9a75231e23a2e7ddb5707d069ec5186f` | 77793374 |
+| mock-eurc | 0.99 | 20.00 EURC | 20.99 | `0x5a8134d045dd7fcf6da4bb858d2a14bda2c7882b370484f768b7d6ea8f34d604` | 77793382 |
+
 ## B1 proof on v4: protected loan survives, unprotected loan is liquidated (2026-12-10)
 
 `bench/proof-v4.mjs` on the mcirBTC markets (`mock-usdc`, `mock-eurc`), base price = the feed's live price at setup
