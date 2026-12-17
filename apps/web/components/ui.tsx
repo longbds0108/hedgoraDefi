@@ -55,7 +55,11 @@ const TIER: Record<RiskTier, { cls: string; glyph: string; label: string }> = {
   critical: { cls: 'badge-hf-critical', glyph: '■', label: 'Near liquidation' },
   none: { cls: '', glyph: '○', label: 'No debt' },
 };
-export const healthLabel = (hf: bigint | null, trigger?: bigint) => TIER[riskTier(hf, trigger)].label;
+/** With a policy, 'watch' means close above its trigger, so it says so; the same number without a policy has no trigger to be near. */
+export const healthLabel = (hf: bigint | null, trigger?: bigint) => {
+  const tier = riskTier(hf, trigger);
+  return tier === 'watch' && trigger !== undefined ? 'Near the trigger' : TIER[tier].label;
+};
 /** Health factor with its tier in words and a glyph: never colour alone. */
 export function HealthBadge({ hf, trigger, showHf = true }: { hf: bigint | null; trigger?: bigint; showHf?: boolean }) {
   const tier = riskTier(hf, trigger);
@@ -64,9 +68,9 @@ export function HealthBadge({ hf, trigger, showHf = true }: { hf: bigint | null;
     <span className="health-badge">
       <span className={`badge badge-health ${t.cls}`}>
         <span className="glyph" aria-hidden>{t.glyph}</span>
-        {t.label}{showHf && hf !== null ? <span className="num">{fmtHf(hf)}</span> : null}
+        {healthLabel(hf, trigger)}{showHf && hf !== null ? <span className="num">{fmtHf(hf)}</span> : null}
       </span>
-      <InfoTip term={t.label}>{HEALTH_TIER_TEXT[tier](trigger !== undefined ? fmtHf(trigger) : undefined)}</InfoTip>
+      <InfoTip term={healthLabel(hf, trigger)}>{HEALTH_TIER_TEXT[tier](trigger !== undefined ? fmtHf(trigger) : undefined)}</InfoTip>
     </span>
   );
 }

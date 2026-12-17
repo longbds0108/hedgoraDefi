@@ -10,6 +10,7 @@ import { fmtAmt } from '@/lib/risk';
 import { BrandMark, NetworkSwitch } from './network-switch';
 import { ThemeToggle } from './theme-toggle';
 import { Toaster, copyText } from './toast';
+import { TxFloat } from './tx-float';
 import { Drawer, Kv, Notice } from './ui';
 import { useDismiss } from './use-dismiss';
 import {
@@ -169,6 +170,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <SystemStatus />
         {source === 'wrong-network' && <button className="btn btn-secondary" onClick={switchNetwork}>Switch wallet to {net.label}</button>}
       </Drawer>
+      <TxFloat />
       <Toaster />
     </div>
   );

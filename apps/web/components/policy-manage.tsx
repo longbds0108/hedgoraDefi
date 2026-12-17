@@ -13,11 +13,13 @@ import { useApp } from '@/lib/app-state';
 import { READ_ONLY_REASON, STABLE_SIGN, explorerAddress } from '@/lib/chain';
 import { SKIP_TEXT, WAD, readClient, type PolicyLive, type PositionLive } from '@/lib/hedgora';
 import { signPermit, type PermitSig } from '@/lib/permit';
+import { minTargetFor, policyReach } from '@/lib/repay-floor';
+import { SmallRepayNotice } from './loan-view';
 import { usePortfolio } from '@/lib/portfolio';
 import { fmtAmt, fmtHf } from '@/lib/risk';
-import { DEFAULT_TIP_BPS, defaultTipMax, measuredCostShort, tipGasWarning, tipMaxError } from '@/lib/tip';
+import { DEFAULT_TIP_BPS, defaultTipMax, tipGasWarning, tipMaxError } from '@/lib/tip';
 import {
-  FUNDS_ALMOST_EMPTY, MIN_MAX_PER_EXECUTION_DISPLAY, assetName, distanceToLiquidationPct, fmtMoney, fundsAlmostEmpty, liquidationPrice, maxFunds, previewLocal, priceAt, repaymentsCovered, maxPerExecutionError, minMaxPerExecution, minRepayBudget } from '@/lib/presets';
+  FUNDS_ALMOST_EMPTY, MIN_MAX_PER_EXECUTION_DISPLAY, assetName, distanceToLiquidationPct, fmtMoney, fundsAlmostEmpty, liquidationPrice, maxFunds, priceAt, repaymentsCovered, maxPerExecutionError, minMaxPerExecution, minRepayBudget } from '@/lib/presets';
 
 const MAX_TARGET = 10n * WAD;
 const MAX_TIP_BPS = 50; // ProtectionManager.MAX_TIP_BPS
@@ -37,7 +39,8 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
   const pm = net.deployment.protectionManager as `0x${string}`;
   const q = pol.quote;
   const call = (functionName: string, args: readonly unknown[]) => ({ address: pm, abi: protectionManagerAbi, functionName, args });
-  const pv = pos ? previewLocal(pos, pol.params, pol.allocation) : null;
+  const reach = pos ? policyReach(pos, pol.params, pol.allocation, d) : null;
+  const pv = reach?.pv ?? null;
   const money = (x: bigint) => (pos ? fmtMoney(x, stable, pos.feedDecimals) : '—');
   const liq = pos ? liquidationPrice(pos.price, pos) : null;
   const asset = assetName(pos?.market.collateral.symbol ?? 'cirBTC');
@@ -50,7 +53,7 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
         <PolicyBadge status={pol.expired ? 'expired' : pol.status === 'paused' ? 'paused' : 'active'} />
       </div>
       <dl className="figures is-4">
-        <div><dt>Acts if {asset} falls below</dt><dd>{pv && pos ? <>{money(priceAt(pos.price, pv.triggerPriceRatio))} <InfoTip term={`HF ${fmtHf(pol.params.trigger)} → ${fmtHf(pol.params.target)}`}>At this price the loan's health factor reaches the trigger, {fmtHf(pol.params.trigger)}. Hedgora then repays enough debt to bring it back to {fmtHf(pol.params.target)}.</InfoTip></> : '—'}</dd></div>
+        <div><dt>Acts if {asset} falls below</dt><dd>{pv && pos ? <>{money(reach?.startPrice ?? priceAt(pos.price, pv.triggerPriceRatio))} <InfoTip term={`HF ${fmtHf(pol.params.trigger)} → ${fmtHf(pol.params.target)}`}>At this price the loan's health factor reaches the trigger, {fmtHf(pol.params.trigger)}. Hedgora then repays enough debt to bring it back to {fmtHf(pol.params.target)}.</InfoTip></> : '—'}</dd></div>
         <div><dt>Protection funds</dt><dd>{cash(pol.allocation)}</dd></div>
         <div><dt>Repayments covered</dt><dd>{pv && pv.repayAtTrigger > 0n ? String(repaymentsCovered(pol.allocation, pv.repayAtTrigger, pv.tipAtTrigger)) : '—'}</dd></div>
         <div><dt>Liquidation price</dt><dd>{liq && pos ? <>{money(liq)}<small>{distanceToLiquidationPct(pos.price, liq)?.toFixed(1)} % lower</small></> : '—'}</dd></div>
@@ -71,6 +74,7 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
           ? <>A repayment of <strong>{cash(q.amount)}</strong> can be sent now{pos ? <> (health factor → <HfValue hf={hfAfter(pos, -q.amount)} />)</> : null}.</>
           : SKIP_TEXT[q.skip]}</span>
       </div>
+      {pos && reach && <SmallRepayNotice reach={reach} pos={pos} trigger={pol.params.trigger} action="Use Change to raise the level it repays up to." />}
       {fundsAlmostEmpty(pol.allocation, d, pol.params) && (
         <Notice tone="warning" role="status" title={FUNDS_ALMOST_EMPTY}>
           <div className="row-wrap justify-between gap-3">
@@ -129,7 +133,7 @@ export function AllocationModal({ pol, mode, onClose }: { pol: PolicyLive; mode:
       <div className="stack">
         <AmountField label="Amount" value={amt} onChange={setAmt} symbol={stable} decimals={d} max={max} shortcuts error={error} disabled={busy}
           hint={mode === 'add' ? <>Moves free reserve into this loan's protection. Free {stable}: {fmtTok(free, d, 2)}. <Link className="link" href="/reserve">Deposit more</Link></> : 'Moves funds back to your free reserve, where you can withdraw them.'} />
-        <TxPanel />
+        <TxPanel scoped />
       </div>
     </Modal>
   );
@@ -189,6 +193,9 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
   const valid = Object.keys(e).length === 0;
 
   const trigPrice = trigger ? priceAtHf(pos, trigger) : null;
+  // The same sizing as the contract, for the levels typed here: a repayment under 2.00 at the trigger is not sent.
+  const reach = valid && pos.debt > 0n ? policyReach(pos, { trigger: trigger!, target: target!, maxPerExecution: maxPer!, dailyLimit: daily!, tipBps: tipBps!, tipMax: tipMax! }, existing ? existing.allocation : alloc!, d) : null;
+  const better = reach?.tooSmall === 'levels' && trigger ? minTargetFor(pos.debt, pos.hf !== null && pos.hf < trigger ? pos.hf : trigger, d) : null;
 
   const submit = async () => {
     if (!valid) return;
@@ -205,7 +212,7 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
   };
 
   return (
-    <Drawer open onClose={onClose} title={existing ? 'Change protection' : 'Protect this loan'} sub={`cirBTC / ${stable} · ${pos.market.label}`}
+    <Drawer open onClose={onClose} title={existing ? 'Change protection' : 'Protect this loan'} sub={`${pos.market.collateral.symbol} / ${stable} · ${pos.market.label}`}
       footer={<button className="btn btn-primary btn-block" disabled={busy || !valid || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={submit}>{busy ? 'Waiting for the current transaction…' : existing ? 'Save changes' : 'Protect'}</button>}>
       <div className="stack">
         <Kv items={[
@@ -214,15 +221,18 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
           ['Free reserve', `${fmtTok(free, d, 2)} ${stable}`],
         ]} />
         <div className="grid-2 gap-3">
-          <NumField label="Act at health factor" value={f.trigger} onChange={set('trigger')} error={e.trigger} hint={trigPrice ? `Reached at ${sign}${fmtAmt(trigPrice, 0)}` : 'Repay when HF falls to this'} />
-          <NumField label="Repay up to health factor" value={f.target} onChange={set('target')} error={e.target} hint="Repay up to this HF" />
+          <NumField label="Act at health factor" value={f.trigger} onChange={set('trigger')} error={e.trigger} hint={trigPrice ? `Reached at ${sign}${fmtAmt(trigPrice, 0)}` : 'A repayment starts here'} />
+          <NumField label="Repay up to health factor" value={f.target} onChange={set('target')} error={e.target} hint="A repayment aims for this" />
           <NumField label="Most per repayment" value={f.maxPer} onChange={set('maxPer')} suffix={stable} error={e.maxPer} hint={`At least ${fmtTok(minRepayBudget(d, tipBps ?? 0, tipMax ?? 0n), d, 2)}: a ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee`} />
           <NumField label="Most per day (UTC)" value={f.daily} onChange={set('daily')} suffix={stable} error={e.daily} />
           <NumField label="Wait between repayments" value={f.cooldown} onChange={set('cooldown')} suffix="min" error={e.cooldown} hint="Minimum gap between repayments" />
           <NumField label="Expires in" value={f.days} onChange={set('days')} suffix="days" error={e.days} />
-          <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={set('tipBps')} suffix="bps" error={e.tipBps} hint={`0 = no tip · max ${MAX_TIP_BPS} (0.50%)`} />
-          <NumField label="Fee cap per repayment" value={f.tipMax} onChange={set('tipMax')} suffix={stable} error={e.tipMax} hint={tipWarn ? <span className="t-warning">{tipWarn}</span> : `0 = no tip · measured execution cost ${measuredCostShort()}`} />
+          <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={set('tipBps')} suffix="bps" error={e.tipBps} hint="In basis points: 10 is 0.1 %, 0 is no fee, at most 50" />
+          <NumField label="Fee cap per repayment" value={f.tipMax} onChange={set('tipMax')} suffix={stable} error={e.tipMax} hint={tipWarn ? <span className="t-warning">{tipWarn}</span> : 'The fee never goes above this'} />
         </div>
+        {reach && trigger && <SmallRepayNotice reach={reach} pos={pos} trigger={trigger}
+          action={better !== null ? <button type="button" className="link" onClick={() => set('target')(plain(better, 18))}>Repay up to {fmtHf(better)} instead</button> : undefined} />}
+        {reach?.tooSmall === 'funds' && <Notice tone="warning" role="status" title="Funds or limits are too low">They allow a repayment under {MIN_MAX_PER_EXECUTION_DISPLAY}, which the contract does not send. Raise the limits here, or top up the protection funds.</Notice>}
         <label className="check">
           <input type="checkbox" checked={f.keeperOnly} onChange={(ev) => setF((s) => ({ ...s, keeperOnly: ev.target.checked }))} disabled={busy} />
           <span>Only Hedgora's allowlisted bots may repay. Off by default, so anyone can repay for you if Hedgora's bot is down.</span>
@@ -248,7 +258,7 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
             ]} />
           </div>
         )}
-        <TxPanel />
+        <TxPanel scoped />
       </div>
     </Drawer>
   );
@@ -305,7 +315,7 @@ export function TopUpModal({ pol, onClose }: { pol: PolicyLive; onClose: () => v
             <span>Approve with a transaction instead of a signature</span>
           </label>
         )}
-        <TxPanel />
+        <TxPanel scoped />
       </div>
     </Modal>
   );

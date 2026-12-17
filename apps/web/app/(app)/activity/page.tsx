@@ -15,13 +15,13 @@ import { ActivityList, activityAsset, activityGroup, type ActivityGroup } from '
 export default function ActivityPage() {
   return (
     <div className="page-container">
-      <PageHeader title="Activity" sub="Deposits, protection changes and repayments for this wallet, read from contract events." />
+      <PageHeader title="Activity" sub="Loans, protection, reserve and repayments for this wallet, read from contract events." />
       <SourceGate what="your activity" live={<LiveData what="your activity"><ActivityLive /></LiveData>} />
     </div>
   );
 }
 
-const GROUPS: [ActivityGroup | 'all', string][] = [['all', 'All'], ['repayment', 'Repayments'], ['policy', 'Protection'], ['reserve', 'Reserve'], ['liquidation', 'Liquidations']];
+const GROUPS: [ActivityGroup | 'all', string][] = [['all', 'All'], ['repayment', 'Repayments'], ['policy', 'Protection'], ['reserve', 'Reserve'], ['loan', 'Loan'], ['liquidation', 'Liquidations']];
 const ASSETS = [['all', 'All assets'], ['USDC', 'USDC'], ['EURC', 'EURC']] as const;
 const PERIODS = [[0, 'All time'], [1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days']] as const;
 
@@ -67,14 +67,14 @@ function ActivityLive() {
         </select>
         <Button className="ml-auto" variant="secondary" onClick={() => loadActivity(true)} loading={activityStatus === 'loading'} loadingLabel="Reading…"><IRefresh size={16} />Refresh</Button>
       </div>
-      {activity?.source === 'rpc' && items && items.length > 0 && <Notice tone="warning" title="Recent blocks only">The Arc explorer did not answer, so older events may be missing.</Notice>}
+      {activity?.source === 'rpc' && items && items.length > 0 && <Notice tone="warning" title="Some older events may be missing">The Arc explorer limits how often it can be read. Refresh in half an hour to load them; this browser then keeps them.</Notice>}
       {activityStatus === 'error' && items && <Notice tone="warning" role="alert" title="Latest read failed, showing the previous events">{activityError}</Notice>}
       {!items && (activityStatus === 'error'
         ? <div className="card"><ErrorState title="Could not read events" error={activityError} onRetry={() => loadActivity(true)} /></div>
         : <div className="card"><Skeleton lines={6} label="Reading events" /></div>)}
       {items && items.length === 0 && (
         <div className="card"><EmptyState icon={<IPulse />} title={activity!.source === 'rpc' ? 'No events in the blocks read' : 'No activity yet'}
-          body={activity!.source === 'rpc' ? 'The explorer is unavailable, so only the most recent blocks were searched. Older events may exist.' : 'Deposits, policy changes and keeper repayments for this wallet will appear here.'}
+          body={activity!.source === 'rpc' ? 'The Arc explorer limits how often it can be read, so only the most recent blocks were searched. Older events may exist.' : 'Deposits, policy changes and keeper repayments for this wallet will appear here.'}
           action={<Link className="btn btn-primary" href="/protect">Protect a loan</Link>} /></div>
       )}
       {items && items.length > 0 && shown.length === 0 && (

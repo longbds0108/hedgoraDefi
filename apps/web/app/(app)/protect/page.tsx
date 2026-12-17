@@ -23,8 +23,9 @@ import { explainError, readClient, type PositionLive } from '@/lib/hedgora';
 import { fundingPlan, maxProtectionFunds, type FundingStep } from '@/lib/funding';
 import { signPermit, type PermitSig } from '@/lib/permit';
 import { usePortfolio } from '@/lib/portfolio';
+import { minTargetFor } from '@/lib/repay-floor';
 import { fmtHf } from '@/lib/risk';
-import { MAX_TIP_BPS_CONTRACT, MIN_TIP_6DP } from '@/lib/tip';
+import { MAX_TIP_BPS_CONTRACT, MIN_TIP_6DP, tipFor } from '@/lib/tip';
 import {
   DEFAULT_PRESET, MIN_MAX_PER_EXECUTION_DISPLAY, editedFields, presetSwitchAction, PRESETS, PRESET_NOTE, WAD, assetName, coversFallTo, defaultTerms, distanceToLiquidationPct, fmtMoney,
   liquidationPrice, maxFunds, maxPerExecutionError, minRepayBudget, openTerms, priceAt, suggestedFunds, type PresetKey, type Terms,
@@ -83,7 +84,7 @@ function ProtectLive() {
       </div>
     );
   }
-  return <ProtectForm key={pos.market.key} pos={pos} step={step} setStep={setStep} picker={picker} onProtected={() => setJustProtected(pos.market.key)} />;
+  return <ProtectForm key={pos.market.key} pos={pos} step={step} setStep={setStep} picker={picker} onProtected={() => { setJustProtected(pos.market.key); window.scrollTo({ top: 0 }); }} />;
 }
 
 function LoanOption({ p, selected, onPick }: { p: PositionLive; selected: boolean; onPick: () => void }) {
@@ -120,7 +121,7 @@ const SETTING_FIELDS: Field[] = ['trigger', 'target', 'maxPer', 'daily', 'cooldo
 
 function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: PositionLive; step: number; setStep: (n: number) => void; picker: ReactNode; onProtected: () => void }) {
   const { net, address } = useApp();
-  const { data, send, busy, readOnly, run } = usePortfolio();
+  const { data, send, busy, readOnly, run, clearRun } = usePortfolio();
   const stable = pos.market.debt;
   const d = net.tokens[stable].decimals;
   const token = net.tokens[stable].address as Address;
@@ -316,13 +317,22 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
   const below = !!terms && pos.hf !== null && pos.hf <= terms.trigger;
   const pool = Math.max(5, Number(funds ?? 0n) / 10 ** d);
 
+  // The lowest target that makes the first repayment big enough, offered as one press instead of advice to work out.
+  const fromHf = trigger === null ? null : pos.hf !== null && pos.hf < trigger ? pos.hf : trigger;
+  const better = tooSmall && fromHf !== null && target !== null ? minTargetFor(pos.debt, fromHf, d) : null;
+  const useBetter = better !== null && target !== null && better > target
+    ? <div className="row-wrap gap-2 mt-2"><button type="button" className="btn btn-secondary btn-sm" onClick={() => { setOver((o) => ({ ...o, target: plain(better, 18) })); if (step === 3) setStep(1); }}>Repay up to {fmtHf(better)} instead</button></div> : null;
+  /** Moving between steps also clears the result of the last transaction: it belongs to the step it was sent from. */
+  const go = (n: number) => { if (run?.done) clearRun(); setStep(n); };
+
   const tooSmallNotice = tooSmall && (
     <Notice tone="warning" role="alert" title={`First repayment under ${MIN_MAX_PER_EXECUTION_DISPLAY} ${stable}`}>
       {tooSmallAnyFunds
         ? <>At this level the loan would need less than {MIN_MAX_PER_EXECUTION_DISPLAY} {stable} back. The contract refuses repayments that small unless they clear the whole loan, so this protection would not act at that price. {allPresetsTooSmall
-          ? <>This loan is too small for every preset: raise &ldquo;Repay up to health factor&rdquo; under Advanced so each repayment is larger, or borrow more first.</>
-          : <>Choose a level that acts later, or raise &ldquo;Repay up to health factor&rdquo; under Advanced.</>}</>
+          ? <>This loan is too small for every preset, so each repayment has to go further{useBetter ? ':' : ', or borrow more first.'}</>
+          : <>Choose another preset, or let each repayment go further{useBetter ? ':' : '.'}</>}</>
         : <>With these levels, funds and limits the first repayment would be under {MIN_MAX_PER_EXECUTION_DISPLAY} {stable}, which the contract refuses unless it clears the whole loan. Raise &ldquo;Repay up to health factor&rdquo;, the protection funds or &ldquo;Most per repayment&rdquo; under Advanced.</>}
+      {useBetter}
     </Notice>
   );
 
@@ -368,7 +378,7 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
                       <span className="preset-price"><small>{pos.hf !== null && pos.hf <= p.trigger ? <>Acts now, {asset} is below</> : <>Acts if {asset} falls below</>}</small><b className="num">{trig !== null ? money(trig) : <SkeletonText label="Reading the price" />}</b></span>
                       <span className="tiny">{p.line}</span>
                       {o?.skipAtTrigger === SKIP_REPAY_TOO_SMALL
-                        ? <span className="t-warning">Too small for this loan: the first repayment would be under {MIN_MAX_PER_EXECUTION_DISPLAY} {stable}</span>
+                        ? <span className="t-warning">The loan is too small: the first repayment would be under {MIN_MAX_PER_EXECUTION_DISPLAY} {stable}</span>
                         : <span className="tiny muted">Liquidation price moves to <span className="num">{after ? money(priceAt(pos.price, after.liquidationPriceRatioAfter)) : '…'}</span></span>}
                       <span className="tiny muted num">Health factor {fmtHf(p.trigger)} → {fmtHf(p.target)}</span>
                     </button>
@@ -394,7 +404,7 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
                   <NumField label="Most per day (UTC)" value={f.daily} onChange={setO('daily')} suffix={stable} error={e.daily} hint={hint('daily')} range={{ min: 2, max: pool * 2, step: 0.01, dp: 2 }} />
                   <NumField label="Wait between repayments" value={f.cooldown} onChange={setO('cooldown')} suffix="s" error={e.cooldown} hint={hint('cooldown', 'Time for the price and the loan to settle')} range={{ min: 0, max: 3600, step: 30 }} />
                   <NumField label="Ends in" value={f.days} onChange={setO('days')} suffix="days" error={e.days} hint={hint('days')} range={{ min: 1, max: 365, step: 1 }} />
-                  <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={setO('tipBps')} suffix="bps" error={e.tipBps} hint={hint('tipBps', '10 bps = 0.1 %')} />
+                  <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={setO('tipBps')} suffix="bps" error={e.tipBps} hint={hint('tipBps', 'In basis points: 10 is 0.1 %')} />
                   <NumField label="Fee cap per repayment" value={f.tipMax} onChange={setO('tipMax')} suffix={stable} error={e.tipMax} hint={hint('tipMax')} />
                 </div>
                 {edited.length > 0 && <button type="button" className="btn btn-ghost btn-sm mt-3" onClick={() => setOver({})}>Reset to preset</button>}
@@ -455,7 +465,7 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
                     ['Most per repayment', cash(terms.maxPerExecution)],
                     ['Most per day (UTC)', cash(terms.dailyLimit)],
                     ['Wait between repayments', `${cooldown} s`],
-                    ['Fee for whoever repays', `at most ${cash(terms.tipMax)}${sel.tipAtTrigger ? `, about ${cash(sel.tipAtTrigger)} at that price` : ''}`],
+                    ['Fee for whoever repays', terms.tipBps ? `at most ${cash(tipFor(terms.maxPerExecution, terms.tipBps, terms.tipMax))} per repayment, out of the funds set aside` : 'None'],
                     ['Permission', needApproval ? `The Reserve Vault may take exactly ${cash(plan!.fromWallet)}` : 'None needed'],
                     ['Ends', fmtDate(data!.blockTime + days! * 86400)],
                     ['Network fee', 'Shown by your wallet before you sign'],
@@ -478,9 +488,9 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
           <TxPanel />
 
           <div className="wizard-nav">
-            {step > 0 && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setStep(step - 1)}>Back</button>}
+            {step > 0 && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => go(step - 1)}>Back</button>}
             {step < 3 ? (
-              <button type="button" className="btn btn-primary" disabled={!!stepBlock} onClick={() => setStep(step + 1)}>Continue<IArrowRight size={17} /></button>
+              <button type="button" className="btn btn-primary" disabled={!!stepBlock} onClick={() => go(step + 1)}>Continue<IArrowRight size={17} /></button>
             ) : (
               <button className="btn btn-primary" disabled={busy || !terms || !sel || !!blocked} title={waitReason ?? undefined} aria-busy={busy} onClick={submit}>
                 {busy ? <><span className="spinner" aria-hidden />Waiting for your wallet…</> : needApproval ? 'Approve & protect' : 'Protect'}

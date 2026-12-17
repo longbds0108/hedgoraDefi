@@ -154,3 +154,80 @@ For moderated sessions of about 30 minutes, one participant at a time, in person
 ### After all sessions
 
 Add a section to this file: the number of participants, the success rate and median time per task, the SEQ and SUS scores, each problem with how many participants hit it and a severity (as in section 4), and what was changed.
+
+## New wallet on the redesigned UI (2026-12-17)
+
+A fresh wallet (`0x08041Fd8Add1DB5a21C38322D5F0249197b77b95`, 40 USDC, 40 EURC and 0.0002 cirBTC from the Circle faucet)
+used the app at commit `04f02bd` on Arc Testnet, in headless Chrome at 1440 px and 390 px. Prompts were signed by a script
+wallet, not a wallet extension. 28 transactions were confirmed; 3 sends were refused by the public RPC and worked on retry.
+
+### What worked
+
+- Loan, protect, top up, pause, resume, change, move funds back, stop, repay, remove collateral, reserve deposit and withdraw.
+- Protecting from the reserve and the wallet together (1.00 + 3.34 EURC): one signature, two transactions.
+- The hosted keeper: the loan was borrowed down to health factor 1.27 and repaid 2.15 EURC within 12 s, to 1.51
+  (borrow `0x80725c4c974a008050723972c74475601c31b8277f9570933d90dd5c1e4363f7`).
+- A rejected prompt is shown as "Nothing was sent". Amounts above the balance, the debt or the limit are refused.
+- The AI assistant quoted the right figures for both loans.
+
+### Findings (all fixed; see the retest below)
+
+High
+
+1. **A comma is dropped from amounts.** `1,5` became "Borrow 15.00 EURC", `0,001` became 1.0000 mcirBTC. `parseAmount`
+   in `components/hedgora-ui.tsx` and the parser in `lib/risk.ts` deleted commas.
+2. **Faucet cirBTC leads to a dead end.** The faucet gives 0.0002 cirBTC (about 9 USD). The test loan then says it
+   deposits "about $25.00" but borrows 4.56; every preset is too small and Continue is disabled. Minting is not offered.
+3. **Protection can be too small without a warning.** "Change protection" saved trigger 1.35 on an 11.50 debt, where the
+   repayment at that price is under 2.00 and is skipped; it would act only at a lower price. The dashboard still says
+   Active. A repayment shrinks the debt, so this can also happen without any change by the user.
+4. **On a phone a failed "Stop protection" is not visible.** The dialog closes and the error panel is above the screen.
+
+Medium
+
+5. Borrow "Max" goes to health factor 1.00 with no warning, only a red figure.
+6. Repay "Max" leaves 0.000002 of debt (interest accrues before the transaction lands). The loan stays "open" and
+   removing all collateral leaves a remainder. A second repayment clears it.
+7. Health factor 1.51 is "Watch" with a policy and "Safe" without one; "Your loan is safe" appears next to "Watch".
+8. Activity showed "Recent blocks only" on every visit (the explorer answered 429). It never lists borrow, repay or
+   collateral actions.
+9. The result of the previous action stays visible inside the next dialog, marked Confirmed.
+10. "Raise Repay up to health factor" gives no number: 2.40 had to be worked out by hand.
+
+Low
+
+11. "Fee at most €1.00" on a repayment of 2.16; the real fee was 0.01.
+12. Jargon: "mcirBTC (fallback)", "bps", "Policy #15, version 3", a transaction hash as a field hint.
+13. Borrowing with no collateral says the position "is at health factor 1.00".
+14. The last tab of the position drawer is cut off at 1440 px, and the selected Repay tab at 390 px.
+15. After protecting, the page stays scrolled, so the "Protected" message is partly under the header.
+16. 37.5 % and 37.6 % for the same distance; 0.00049999 shown as 0.0004; the simulator says 2.16 where 2.15 is repaid.
+17. The simulator opens on an example loan even when the wallet has loans.
+
+### Fixes and retest (2026-12-17)
+
+The same wallet repeated the affected paths on Arc Testnet with the fixes, mostly at 390 px.
+
+| Finding | Now |
+|---|---|
+| 1 | `1,5` means 1.5 everywhere. `1,500` could mean two amounts, so it is refused with a hint. |
+| 2 | Faucet cirBTC alone is called too little for a test loan and "Mint test BTC" is offered. The test loan borrowed 12.49 and was protected with the Balanced preset. |
+| 3 | Change, Protect and the dashboard say when a repayment would be under 2.00, and from which price protection really acts. |
+| 4 | A failed action whose panel is off the screen is shown in a card above the bottom bar. |
+| 5 | Borrowing or removing collateral to the edge shows a warning and the button says "Borrow anyway". |
+| 6 | Repay "Max" reads the debt right before sending and leaves 0. A retry after a refused send does too. |
+| 7 | With a policy the same band is called "Near the trigger". |
+| 8 | Activity lists borrow, repay and collateral actions. The history takes two explorer requests instead of one per contract and policy, is kept in the browser and then continued over the RPC (45 events, no explorer request on the second visit). |
+| 9 | A dialog shows only transactions started in it. |
+| 10 | A button offers the lowest target that works, for example "Repay up to 2.32 instead". |
+| 11–17 | Real fee limit, plainer labels, "Add collateral first", wrapped tabs, the page returns to the top, one distance formula and exact token amounts, the simulator opens on the wallet's loan. |
+
+The hosted keeper acted again: borrowing to health factor 1.28 was followed by a 2.34 USDC repayment, to 1.50.
+The public RPC again refused some sends (`eth_sendRawTransaction` "does not exist"); a retry worked each time.
+
+The simulator still rounds its own estimate, so its repayment can differ from the one sent by 0.01.
+
+### Not covered
+
+The mint button itself (the wallet already held enough test BTC; the offer was checked read-only with another address),
+CCTP top-up, and a real wallet extension or phone.

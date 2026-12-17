@@ -14,7 +14,7 @@ import { ActivityList } from '@/components/activity-list';
 import { ShieldArt } from '@/components/art';
 import { ActionCard, ChartCard, InfoCard, MetricCard } from '@/components/cards';
 import { HealthGauge } from '@/components/charts';
-import { LoanHealthChart, byRisk, policyOf, useTotals } from '@/components/loan-view';
+import { LoanHealthChart, SmallRepayNotice, byRisk, policyOf, useTotals } from '@/components/loan-view';
 import { EmptyState, HealthBadge, HealthBar, HfValue, Kv, Notice, Pair, PolicyBadge, Skeleton, Stepper, healthLabel } from '@/components/ui';
 import { InfoTip } from '@/components/info-tip';
 import { IArrowRight, IDebt, IFlask, IGauge, ILayers, IPause, IPlay, IPlus, IPulse, IShield, ISliders, IVault, IWallet } from '@/components/icons';
@@ -25,10 +25,12 @@ import { protectionManagerAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
 import { READ_ONLY_REASON, explorerTx, type Stable } from '@/lib/chain';
 import type { ActivityItem, PolicyLive, PositionLive } from '@/lib/hedgora';
+import { exactAmount } from '@/lib/borrow';
 import { usePortfolio } from '@/lib/portfolio';
 import {
-  assetName, distanceToLiquidationPct, fmtMoney, fundsAlmostEmpty, liquidationPrice, liquidationPriceForDebt, previewLocal, priceAt, repaymentsCovered,
+  assetName, distanceToLiquidationPct, fmtMoney, fundsAlmostEmpty, liquidationPrice, liquidationPriceForDebt, priceAt, repaymentsCovered,
 } from '@/lib/presets';
+import { policyReach } from '@/lib/repay-floor';
 import { fmtHf } from '@/lib/risk';
 
 const WEEK = 7 * 86400;
@@ -244,7 +246,7 @@ function LoanFigures({ pos, net, children }: { pos: PositionLive; net: ReturnTyp
   return (
     <dl className="figures is-3">
       <div><dt>Debt</dt><dd>{fmtMoney(pos.debt, stable, dec, 2)}</dd></div>
-      <div><dt>Collateral</dt><dd>{fmtMoney(pos.collateralValue, stable, dec, 2)}<small>{fmtTok(pos.collateral, pos.market.collateral.decimals, 6)} {assetName(pos.market.collateral.symbol)}</small></dd></div>
+      <div><dt>Collateral</dt><dd>{fmtMoney(pos.collateralValue, stable, dec, 2)}<small>{exactAmount(pos.collateral, pos.market.collateral.decimals, 4)} {assetName(pos.market.collateral.symbol)}</small></dd></div>
       {children}
     </dl>
   );
@@ -277,7 +279,8 @@ function ProtectedCard({ pos, pol, net }: { pos: PositionLive; pol: PolicyLive; 
   const dec = net.tokens[stable].decimals;
   const cash = (x: bigint) => fmtMoney(x, stable, dec, 2);
   const money = (x: bigint) => fmtMoney(x, stable, pos.feedDecimals);
-  const pv = previewLocal(pos, pol.params, pol.allocation);
+  const reach = policyReach(pos, pol.params, pol.allocation, dec);
+  const pv = reach.pv;
   const liq = liquidationPrice(pos.price, pos);
   const liqAfter = pv.repayAtTrigger > 0n && pv.liquidationPriceRatioAfter > 0n ? priceAt(pos.price, pv.liquidationPriceRatioAfter) : null;
   const covered = pv.repayAtTrigger > 0n ? repaymentsCovered(pol.allocation, pv.repayAtTrigger, pv.tipAtTrigger) : 0;
@@ -315,16 +318,17 @@ function ProtectedCard({ pos, pol, net }: { pos: PositionLive; pol: PolicyLive; 
         <HealthBar hf={pos.hf} trigger={pol.params.trigger} target={pol.params.target} after={pv.repayAtTrigger > 0n ? pv.hfAfter : null} />
       </div>
       <LoanFigures pos={pos} net={net}>
-        <div><dt>Acts if {assetName(pos.market.collateral.symbol)} falls below</dt><dd>{money(priceAt(pos.price, pv.triggerPriceRatio))}</dd></div>
+        <div><dt>Acts if {assetName(pos.market.collateral.symbol)} falls below</dt><dd>{money(reach.startPrice ?? priceAt(pos.price, pv.triggerPriceRatio))}</dd></div>
         <div><dt>Liquidation price</dt><dd>{liq ? money(liq) : '—'}{liqAfter ? <small>{money(liqAfter)} after a repayment</small> : null}</dd></div>
         <div><dt>Protection funds</dt><dd>{cash(pol.allocation)}</dd></div>
-        <div><dt>Repayments covered</dt><dd>{covered}</dd></div>
+        <div><dt>Repayments covered</dt><dd>{reach.tooSmall ? '—' : covered}</dd></div>
       </LoanFigures>
       {low && (
         <Notice tone="warning" role="status" title={outOfFunds ? 'Protection is out of funds' : 'Protection funds are almost empty'}>
           {cash(pol.allocation)} left{pv.repayAtTrigger > 0n ? <>, less than one repayment ({cash(pv.repayAtTrigger + pv.tipAtTrigger)})</> : null}{tooLittle ? ', too little for a 2.00 repayment once the fee is taken out' : ''}. Top up so the next fall is covered.
         </Notice>
       )}
+      <SmallRepayNotice reach={reach} pos={pos} trigger={pol.params.trigger} action="Use Change to raise the level it repays up to." />
       {endsSoon && <Notice tone="warning" role="status" title={`Protection ends on ${fmtDate(pol.params.expiry)}`}>Change the end date to keep it running.</Notice>}
       {pol.expired && <Notice tone="warning" role="status" title="Protection has ended">Change the end date to turn it back on.</Notice>}
       {paused && <Notice tone="warning" role="status" title="Protection is paused">Nothing repays this loan until you resume it.</Notice>}

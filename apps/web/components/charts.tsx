@@ -95,7 +95,9 @@ export function HealthChart({ from, to, step, series, rules, marker, yMax, yMin 
 const GAUGE_TIER = { safe: ['t-hf-safe', 'Safe'], watch: ['t-hf-watch', 'Watch'], risk: ['t-hf-trigger', 'Trigger reached'], critical: ['t-hf-critical', 'Near liquidation'], none: ['muted', 'No debt'] } as const;
 /** Health factor on a half circle from 0.80 to 2.60, with the number and its tier in words. */
 export function HealthGauge({ hf, trigger, size = 200 }: { hf: bigint | null; trigger?: bigint; size?: number }) {
-  const [cls, word] = GAUGE_TIER[riskTier(hf, trigger)];
+  const tier = riskTier(hf, trigger);
+  const cls = GAUGE_TIER[tier][0];
+  const word = tier === 'watch' && trigger !== undefined ? 'Near the trigger' : GAUGE_TIER[tier][1];
   const share = (v: number) => Math.min(1, Math.max(0.02, (v - 0.8) / 1.8));
   const L = Math.PI * 80;
   const v = hf === null ? 0 : share(toNum(hf));

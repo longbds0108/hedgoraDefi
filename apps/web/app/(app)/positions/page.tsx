@@ -16,9 +16,10 @@ import { mockErc20Abi, mockMarketAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
 import { NETWORKS, NETWORK_IDS, READ_ONLY_REASON, STABLE_SIGN, explorerAddress, marketLink } from '@/lib/chain';
 import { WAD, readClient, type PositionLive } from '@/lib/hedgora';
+import { distanceToLiquidationPct, liquidationPrice } from '@/lib/presets';
 import { borrowBlock, borrowLimit, borrowStepLabel, exactAmount, type BorrowLimit } from '@/lib/borrow';
 import { usePortfolio, type TxStepDef } from '@/lib/portfolio';
-import { fmtAmt, fmtHf } from '@/lib/risk';
+import { fmtAmt, fmtHf, riskTier, toNum } from '@/lib/risk';
 import { aprText, maxLiquidation, seizedFor } from '@/lib/liquidation';
 
 export default function PositionsPage() {
@@ -134,6 +135,7 @@ function PositionCard({ p, onManage, onDetails }: { p: PositionLive; onManage: (
   const age = oracleAge(p, data!.blockTime);
   const stale = age > data!.maxOracleAge;
   const liq = priceAtHf(p, WAD);
+  const lower = distanceToLiquidationPct(p.price, liquidationPrice(p.price, p));
   return (
     <article className="card pos-card" aria-label={`${p.market.label} position`}>
       <header className="pos-head">
@@ -143,10 +145,10 @@ function PositionCard({ p, onManage, onDetails }: { p: PositionLive; onManage: (
       <div className="pos-body">
         <div className="pos-gauge"><HealthGauge hf={p.hf} trigger={policy?.params.trigger} size={184} /></div>
         <dl className="figures is-3">
-          <div><dt>Collateral value</dt><dd>{sign}{fmtTok(p.collateralValue, dDec, 2)}<small>{fmtTok(p.collateral, p.market.collateral.decimals, 4)} {p.market.collateral.symbol}</small></dd></div>
+          <div><dt>Collateral value</dt><dd>{sign}{fmtTok(p.collateralValue, dDec, 2)}<small>{exactAmount(p.collateral, p.market.collateral.decimals, 4)} {p.market.collateral.symbol}</small></dd></div>
           <div><dt>{p.borrowRatePerSecond !== null ? 'Debt, with interest' : 'Debt'}</dt><dd>{fmtTok(p.debt, dDec, 2)} {p.market.debt}</dd></div>
           <div><dt>Borrow rate</dt><dd>{p.borrowRatePerSecond !== null ? <>{aprText(p.borrowRatePerSecond)}<small>simple interest</small></> : '—'}</dd></div>
-          <div><dt>Liquidation price</dt><dd>{liq ? `${sign}${fmtAmt(liq, 0)}` : '—'}{liq && p.price > 0n && <small>{(100 - (Number(liq) / Number(priceWad(p))) * 100).toFixed(1)} % below the price now</small>}</dd></div>
+          <div><dt>Liquidation price</dt><dd>{liq ? `${sign}${fmtAmt(liq, 0)}` : '—'}{liq && lower !== null && <small>{lower.toFixed(1)} % below the price now</small>}</dd></div>
           <div><dt>Price now</dt><dd><span className={stale ? 't-warning' : undefined}>{sign}{fmtAmt(priceWad(p), 0)}</span><small>{ago(age)} ago{stale ? ', out of date' : ''}</small></dd></div>
           <div><dt>Set aside for it</dt><dd>{policy ? `${fmtTok(policy.allocation, dDec, 2)} ${p.market.debt}` : 'Nothing'}</dd></div>
         </dl>
@@ -248,7 +250,8 @@ function useBorrowLimit(p: PositionLive, enabled: boolean) {
 
 function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () => void; initialOp?: Op }) {
   const { net, address } = useApp();
-  const { send, busy, readOnly } = usePortfolio();
+  const { data, send, busy, readOnly, run, clearRun } = usePortfolio();
+  const policy = policyOf(p, data!.policies);
   const col = p.market.collateral;
   const ops = OPS.filter(([o]) => (o !== 'mint' || col.mintable) && (o !== 'liquidate' || liquidatable(p)));
   const [op, setOp] = useState<Op>(() => {
@@ -291,11 +294,23 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
     op === 'borrow' ? hfAfter(p, value) : op === 'repay' ? hfAfter(p, -value) : op === 'liquidate' && seized !== null ? hfAfter(p, -value, -colValue(seized)) : op === 'collateral' ? hfAfter(p, 0n, colValue(value)) : op === 'withdraw' ? hfAfter(p, 0n, -colValue(value)) : undefined
   ) : undefined;
   const error = amt === '' ? null : value === null ? 'Enter a valid amount' : value === 0n ? 'Enter an amount above zero'
+    : op === 'borrow' && p.collateral === 0n ? `Add ${col.symbol} as collateral first`
     : checkBorrow ? (lim.limit ? borrowBlock(value, lim.limit, fmtDebt)?.message ?? null : null)
     : value > max ? ({ mint: 'Up to 1 mcirBTC per mint', collateral: `More than the ${col.symbol} in your wallet`, withdraw: 'Would drop the position below HF 1.00', borrow: maxBorrowAtHf1 < p.liquidity ? 'Would drop the position below HF 1.00' : 'More than the market can lend', repay: p.debt < p.debtWallet ? 'More than the debt' : 'More than your wallet balance', liquidate: maxLiquidation(p.debt) < p.debtWallet ? 'More than half of the debt (the close factor)' : 'More than your wallet balance' }[op]) : null;
 
   // Borrow stays disabled until a limit has been read, and while that read has failed.
+  // Borrowing or removing collateral down to the edge is allowed by the market, so say plainly what it means.
+  const riskier = (op === 'borrow' || op === 'withdraw') && !error && preview ? riskTier(preview, policy?.params.trigger) : null;
+  const edge = riskier === 'critical';
+  const room = preview && preview > (WAD * 1005n) / 1000n ? `${((1 - 1 / toNum(preview)) * 100).toFixed(1)} %` : null;
+
   const limitBlocked = checkBorrow && (!lim.limit || lim.status === 'error');
+
+  // Interest that can be added between the page's read and the repayment (an hour at 10 % a year is 0.001 %).
+  const payOffRoom = (() => { const x = p.debt / 50_000n + 10n; const spare = p.debtWallet > p.debt ? p.debtWallet - p.debt : 0n; return x < spare ? x : spare; })();
+
+  // A Max typed a moment ago still means the whole debt once interest has moved it on.
+  const payOff = op === 'repay' && value !== null && p.debt > 0n && value <= p.debt && p.debt - value <= payOffRoom;
 
   const submit = async () => {
     if (!value || error || !address || limitBlocked) return;
@@ -307,7 +322,7 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
       const blk = borrowBlock(value, fresh, fmtDebt);
       if (blk) { setNote(`${blk.message} The limit changed since it was shown; nothing was sent.`); return; }
     }
-    const a = fmtTok(value, dec, dec === col.decimals ? 4 : 2);
+    const a = dec === col.decimals ? exactAmount(value, dec, 4) : fmtTok(value, dec, 2);
     const m = p.market.market;
     if (op === 'liquidate') {
       // Check on chain before any wallet step (the approve comes first): liquidatable now, and within the close factor.
@@ -329,8 +344,15 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
     if (op === 'withdraw') steps = [{ label: `Withdraw ${a} ${col.symbol}`, call: { address: m, abi: mockMarketAbi, functionName: 'withdrawCollateral', args: [value] } }];
     if (op === 'borrow') steps = [{ label: borrowStepLabel(value, { symbol: debt, decimals: dDec }), call: { address: m, abi: mockMarketAbi, functionName: 'borrow', args: [value] } }];
     if (op === 'repay') steps = [
-      ...(p.debtAllowance < value ? [{ label: `Approve ${a} ${debt}`, call: { address: debtAddr as Address, abi: erc20Abi, functionName: 'approve', args: [m, value] } }] : []),
-      { label: `Repay ${a} ${debt}`, call: { address: m, abi: mockMarketAbi, functionName: 'repay', args: [address, value] } },
+      ...(p.debtAllowance < value + (payOff ? payOffRoom : 0n) ? [{ label: `Approve ${a} ${debt}`, call: { address: debtAddr as Address, abi: erc20Abi, functionName: 'approve', args: [m, value + (payOff ? payOffRoom : 0n)] } }] : []),
+      payOff
+        // The whole debt: interest grew since the page read it and the market refuses more than the debt, so the exact
+        // amount is read right before this step.
+        ? { label: `Repay the whole debt, ${a} ${debt}`, call: async () => {
+            const owed = await readClient(net).readContract({ address: m, abi: mockMarketAbi, functionName: 'debtOf', args: [address] });
+            return { address: m, abi: mockMarketAbi, functionName: 'repay', args: [address, owed > 0n && owed <= value + payOffRoom ? owed : value] };
+          } }
+        : { label: `Repay ${a} ${debt}`, call: { address: m, abi: mockMarketAbi, functionName: 'repay', args: [address, value] } },
     ];
     // Liquidates the connected wallet's own position (anyone may call liquidate; the market re-checks HF < 1.00).
     if (op === 'liquidate') steps = [
@@ -352,10 +374,10 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
   return (
     <Drawer open onClose={onClose} title={`${col.symbol} / ${debt} position`} sub={p.market.label.includes(net.label) ? p.market.label : `${p.market.label} · ${net.label}`}
       footer={<button className="btn btn-primary btn-block" onClick={submit} disabled={busy || readOnly || !value || !!error || limitBlocked}
-        title={readOnly ? READ_ONLY_REASON : undefined}>{busy ? 'Waiting for the current transaction…' : OPS.find((o) => o[0] === op)![1]}</button>}>
+        title={readOnly ? READ_ONLY_REASON : undefined}>{busy ? 'Waiting for the current transaction…' : `${OPS.find((o) => o[0] === op)![1]}${edge ? ' anyway' : ''}`}</button>}>
       <div className="stack">
-        <div className="segmented" role="group" aria-label="Position action">
-          {ops.map(([k, l]) => <button key={k} aria-pressed={op === k} onClick={() => { setOp(k); setAmt(''); setNote(null); }}>{l}</button>)}
+        <div className="segmented is-wrap" role="group" aria-label="Position action">
+          {ops.map(([k, l]) => <button key={k} aria-pressed={op === k} onClick={() => { setOp(k); setAmt(''); setNote(null); if (run?.done) clearRun(); }}>{l}</button>)}
         </div>
         {!net.readOnly && !col.mintable && p.collateralWallet === 0n && p.collateral === 0n && (
           <Notice tone="neutral" title="Get testnet cirBTC from Circle">
@@ -364,11 +386,11 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
           </Notice>
         )}
         <AmountField label="Amount" value={amt} onChange={(v) => { setAmt(v); setNote(null); }} symbol={sym} decimals={dec} max={max}
-          shortcuts maxLabel={checkBorrow ? 'Max' : op === 'borrow' || op === 'withdraw' ? 'Max at HF 1.00' : 'Max'}
+          shortcuts maxLabel={op === 'borrow' || (op === 'withdraw' && p.debt > 0n) ? 'Max, at the limit' : 'Max'}
           error={error} disabled={busy || readOnly}
           hint={op === 'mint' ? 'mcirBTC is a test token with no value. Anyone can mint it on testnet.'
-            : op === 'borrow' ? (checkBorrow ? 'Borrowing below your policy trigger lets the keeper repay from your reserve.' : <>Borrowing below your policy trigger lets the keeper repay from your reserve. Market liquidity: {fmtTok(p.liquidity, dDec, 2)} {debt}.</>)
-            : op === 'repay' ? 'Approves this exact amount, then repays it.'
+            : op === 'borrow' ? (policy ? <>At health factor {fmtHf(policy.params.trigger)} or below, your protection repays part of the debt.</> : undefined)
+            : op === 'repay' ? (payOff ? 'Clears the loan, with the interest added until it is sent.' : 'Approves this exact amount, then repays it.')
             : op === 'liquidate' ? 'Anyone may liquidate below HF 1.00. Here the connected wallet liquidates its own position: it repays up to half of the debt and receives collateral worth 5 % more. The market re-checks the health factor; the transaction is simulated before the wallet opens.'
             : undefined} />
         {seized !== null && (
@@ -395,16 +417,26 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
           </div>
         )}
         {note && <Notice tone="danger" role="alert" title={op === 'liquidate' ? 'Liquidation not sent' : 'Borrow did not go through'}>{note}</Notice>}
+        {edge && (
+          <Notice tone="danger" role="alert" title="This leaves the loan at the edge of liquidation">
+            {room ? <>If {col.symbol} falls about {room}, anyone can liquidate it.</> : 'Any price fall lets anyone liquidate it.'} {op === 'borrow' ? 'Borrow less' : 'Remove less'} to keep room for a price fall.
+          </Notice>
+        )}
+        {(riskier === 'risk') && (
+          <Notice tone="warning" role="status" title={policy ? 'This reaches your protection trigger' : 'Little room for a price fall'}>
+            {policy ? <>A repayment can be sent right after, from this loan&apos;s protection funds.</> : <>If {col.symbol} falls about {room}, the loan can be liquidated.</>}
+          </Notice>
+        )}
         {preview !== undefined && (
-          <Kv items={[['Health factor now', <HfValue key="a" hf={p.hf} />], ['After this action', <HfValue key="b" hf={preview} />]]} />
+          <Kv items={[['Health factor now', <HfValue key="a" hf={p.hf} trigger={policy?.params.trigger} />], ['After this action', <HfValue key="b" hf={preview} trigger={policy?.params.trigger} />]]} />
         )}
         <Kv items={[
-          [`${col.symbol} in wallet`, fmtTok(p.collateralWallet, col.decimals, 4)],
+          [`${col.symbol} in wallet`, exactAmount(p.collateralWallet, col.decimals, 4)],
           [`${debt} in wallet`, fmtTok(p.debtWallet, dDec, 2)],
-          ['Collateral locked', `${fmtTok(p.collateral, col.decimals, 4)} ${col.symbol}`],
+          ['Collateral locked', `${exactAmount(p.collateral, col.decimals, 4)} ${col.symbol}`],
           ['Debt', `${fmtTok(p.debt, dDec, 2)} ${debt}`],
         ]} />
-        <TxPanel />
+        <TxPanel scoped />
       </div>
     </Drawer>
   );

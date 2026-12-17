@@ -7,6 +7,7 @@ import {
   pad, toHex, zeroAddress, type Address, type Hex, type PublicClient,
 } from 'viem';
 import { mockAdapterAbi, mockFeedAbi, mockMarketAbi, protectionManagerAbi, reserveVaultAbi } from './abi';
+import { cacheKey, loadCache, mergeLogs, saveCache, type StoredLog } from './activity-cache';
 import { lendingAdapterAbi, morphoAbi } from './morpho-abi';
 import { morphoHealthFactor, morphoLiquidity } from './morpho-math';
 import { STABLES, type ArcNetwork, type MarketRef, type NetworkId, type Stable } from './chain';
@@ -40,7 +41,7 @@ export const SKIP_TEXT: Record<Skip, string> = {
   WrongToken: 'The loan is now in another currency. Stop protection to get the funds back.',
   NoDebt: 'The loan is fully repaid; nothing to do. Stop protection to get the funds back.',
   StalePrice: 'The BTC price is out of date; repayments wait until it updates. Nothing to do.',
-  AboveTrigger: 'Your loan is safe; nothing to do.',
+  AboveTrigger: 'The loan is above its trigger; nothing to repay.',
   NothingToRepay: 'The protection funds or today\'s limit are used up. Top up, or wait for the next day (UTC).',
   RepayTooSmall: 'The repayment would be under 2.00 and would not clear the loan, so it is not sent. Top up the protection funds, or wait for the next day (UTC) if today\'s limit is nearly used.',
 };
@@ -258,19 +259,20 @@ export async function readTestMarkets(net: ArcNetwork): Promise<TestMarketsSnaps
 }
 
 /* ---------- activity: event history for one owner ---------- */
-export type ActivityKind = 'Deposited' | 'Withdrawn' | 'PolicyCreated' | 'PolicyUpdated' | 'PolicyStatusChanged' | 'AllocationChanged' | 'ProtectionExecuted' | 'Liquidated';
+export type ActivityKind = 'Deposited' | 'Withdrawn' | 'PolicyCreated' | 'PolicyUpdated' | 'PolicyStatusChanged' | 'AllocationChanged' | 'ProtectionExecuted' | 'Liquidated'
+  | 'CollateralDeposited' | 'CollateralWithdrawn' | 'Borrowed' | 'Repaid';
 export interface ActivityItem {
   kind: ActivityKind; block: bigint; time: number | null; tx: Hex; logIndex: number;
-  /** Contract that emitted the event (the mock market for Liquidated). */
+  /** Contract that emitted the event (the mock market for loan events and Liquidated). */
   emitter: Address;
   args: Record<string, unknown>;
 }
 export interface ActivityResult { items: ActivityItem[]; source: 'explorer' | 'rpc'; note?: string }
 
 const EVENTS_ABI = [...protectionManagerAbi, ...reserveVaultAbi, ...mockMarketAbi];
-const KINDS = new Set<ActivityKind>(['Deposited', 'Withdrawn', 'PolicyCreated', 'PolicyUpdated', 'PolicyStatusChanged', 'AllocationChanged', 'ProtectionExecuted', 'Liquidated']);
+const KINDS = new Set<ActivityKind>(['Deposited', 'Withdrawn', 'PolicyCreated', 'PolicyUpdated', 'PolicyStatusChanged', 'AllocationChanged', 'ProtectionExecuted', 'Liquidated', 'CollateralDeposited', 'CollateralWithdrawn', 'Borrowed', 'Repaid']);
 const mockMarkets = (net: ArcNetwork) => net.markets.filter((m) => m.mock).map((m) => m.market);
-type RawLog = { address: string; topics: Hex[]; data: Hex; blockNumber: bigint; time: number | null; tx: Hex; logIndex: number };
+type RawLog = StoredLog;
 
 function decode(logs: RawLog[]): ActivityItem[] {
   const out: ActivityItem[] = [];
@@ -287,9 +289,14 @@ function decode(logs: RawLog[]): ActivityItem[] {
 }
 
 /** Blockscout's Etherscan-compatible logs endpoint: topic filters over the whole history, with timestamps. */
-async function explorerLogs(net: ArcNetwork, address: Address, topic1: Hex, from: bigint): Promise<RawLog[]> {
-  const u = `${net.explorer}/api?module=logs&action=getLogs&fromBlock=${from}&toBlock=latest&address=${address}&topic1=${topic1}`;
+let explorerFreeAt = 0;
+const EXPLORER_PAGE = 1_000; // the explorer returns at most this many logs and does not say when it cut the list
+async function explorerLogs(net: ArcNetwork, address: Address | null, topic1: Hex | null, from: bigint): Promise<RawLog[]> {
+  const u = `${net.explorer}/api?module=logs&action=getLogs&fromBlock=${from}&toBlock=latest${address ? `&address=${address}` : ''}${topic1 ? `&topic1=${topic1}` : ''}`;
+  if (Date.now() < explorerFreeAt) throw new Error('Explorer API 429');
   const r = await fetch(u, { cache: 'no-store' });
+  // The explorer says when it answers again; asking before that only fails.
+  if (r.status === 429) explorerFreeAt = Date.now() + Math.min(Number(r.headers.get('x-ratelimit-reset')) || 2_000, 3_600_000);
   if (!r.ok) throw new Error(`Explorer API ${r.status}`);
   const j = await r.json() as { message?: string; result?: any };
   if (!Array.isArray(j.result)) {
@@ -303,64 +310,92 @@ async function explorerLogs(net: ArcNetwork, address: Address, topic1: Hex, from
 }
 
 const RPC_WINDOW = 5_000n; // the public Arc RPC refuses larger eth_getLogs ranges
+const RPC_WINDOWS = 8n; // at most this many ranges (about five hours of blocks) before the explorer is asked instead
 
-/** Fallback when the explorer is unreachable: the latest RPC window only, said so plainly. */
-async function rpcLogs(net: ArcNetwork, owner: Address, ids: bigint[]): Promise<RawLog[]> {
+/** Logs of one block range from the RPC. */
+async function rpcLogs(net: ArcNetwork, owner: Address, ids: bigint[], from: bigint, to: bigint): Promise<RawLog[]> {
   const c = readClient(net);
-  const latest = await c.getBlockNumber();
-  const from = net.deployBlock && latest - RPC_WINDOW < net.deployBlock ? net.deployBlock : latest - RPC_WINDOW;
   const req = (address: Address | Address[], topics: (Hex | Hex[] | null)[]) => c.request({
     method: 'eth_getLogs',
-    params: [{ address, fromBlock: toHex(from), toBlock: toHex(latest), topics }],
+    params: [{ address, fromBlock: toHex(from), toBlock: toHex(to), topics }],
   } as any) as Promise<any[]>;
   const ownerT = pad(owner);
   const lists = await Promise.all([
     // The vault and the mock markets index the owner first, so one request covers both (eth_getLogs takes a list of
-    // addresses; Arc's public RPC refuses bursts, so no extra request). decode() keeps only Hedgora kinds, Liquidated
-    // included, and drops the markets' other events.
+    // addresses; Arc's public RPC refuses bursts, so no extra request). decode() keeps only Hedgora kinds.
     req([net.deployment.reserveVault as Address, ...mockMarkets(net)], [null, ownerT]),
     ids.length ? req(net.deployment.protectionManager as Address, [null, ids.map((i) => pad(toHex(i)))]) : Promise.resolve([]),
   ]);
   return lists.flat().map((x) => ({ address: x.address, topics: x.topics, data: x.data, blockNumber: BigInt(x.blockNumber), time: null, tx: x.transactionHash, logIndex: parseInt(x.logIndex, 16) || 0 }));
 }
 
+/**
+ * The wallet's events, newest first. What this browser has already read is continued from its last block over the RPC;
+ * the explorer, which allows few requests, is asked only for a history that is missing or too old to continue.
+ */
 export async function readActivity(net: ArcNetwork, owner: Address, policyIds: bigint[]): Promise<ActivityResult> {
-  const from = net.deployBlock ?? 0n;
-  const fromExplorer = async () => {
+  const start = net.deployBlock ?? 0n;
+  const key = cacheKey(net.deployment.protectionManager as string, owner);
+  const cache = loadCache(key);
+  const latest = await readClient(net).getBlockNumber();
+  const ids = policyIds.map(String);
+  const floor = (x: bigint) => (x < start ? start : x);
+
+  // 1. Continue the stored history over the RPC when the gap is short.
+  const windowsFrom = async (from: bigint) => {
     const logs: RawLog[] = [];
-    const get = async (address: Address, topic1: Hex) => {
-      try { return await explorerLogs(net, address, topic1, from); }
-      catch (e: any) {
-        if (!/429/.test(e?.message ?? '')) throw e;
-        await new Promise((r) => setTimeout(r, 1500)); // rate limited: one polite retry
-        return explorerLogs(net, address, topic1, from);
-      }
-    };
-    logs.push(...await get(net.deployment.reserveVault as Address, pad(owner)));
-    // One request per policy (every manager event indexes the policy id first), sequential for the rate limit.
-    for (const id of policyIds) logs.push(...await get(net.deployment.protectionManager as Address, pad(toHex(id))));
-    // Liquidations of this owner on the mock markets (the market's other events are dropped by decode()). A failure
-    // here must not discard the reserve and policy history above: the RPC window below still covers recent blocks.
-    for (const m of mockMarkets(net)) { try { logs.push(...await get(m, pad(owner))); } catch { /* RPC window covers it */ } }
+    for (let a = from; a <= latest; a += RPC_WINDOW) logs.push(...await rpcLogs(net, owner, policyIds, a, a + RPC_WINDOW - 1n < latest ? a + RPC_WINDOW - 1n : latest));
     return logs;
   };
-  // The explorer has the whole history but indexes a few seconds late; the RPC window is always current.
-  const [exp, rpc] = await Promise.allSettled([fromExplorer(), rpcLogs(net, owner, policyIds)]);
-  if (exp.status === 'rejected' && rpc.status === 'rejected') throw exp.reason;
-  const logs = exp.status === 'fulfilled' ? [...exp.value] : [];
-  const known = new Set(logs.map((l) => `${l.tx.toLowerCase()}:${l.logIndex}`));
-  const fresh = rpc.status === 'fulfilled' ? rpc.value.filter((l) => !known.has(`${l.tx.toLowerCase()}:${l.logIndex}`)) : [];
-  if (fresh.length) {
-    const c = readClient(net);
-    const blocks = [...new Set(fresh.map((l) => l.blockNumber))].slice(0, 40);
-    const times = new Map<bigint, number>();
-    await Promise.all(blocks.map(async (bn) => { try { times.set(bn, Number((await c.getBlock({ blockNumber: bn })).timestamp)); } catch { /* time unknown */ } }));
-    fresh.forEach((l) => { l.time = times.get(l.blockNumber) ?? null; });
-    logs.push(...fresh);
+  const known = !!cache && ids.every((i) => cache.ids.includes(i));
+  // A new policy may be read a block or two after it was made: start a little before the stored end.
+  const resume = cache ? floor(cache.to - 300n) : start;
+  const canResume = cache && latest - resume < RPC_WINDOW * RPC_WINDOWS && (known || latest - cache.to < RPC_WINDOW * RPC_WINDOWS);
+  let logs: RawLog[] = cache?.logs ?? [];
+  let complete = false;
+  let failure: unknown;
+  if (canResume) {
+    try { logs = mergeLogs(logs, await windowsFrom(resume)); complete = true; } catch (e) { failure = e; }
   }
-  return exp.status === 'fulfilled'
-    ? { items: decode(logs), source: 'explorer' }
-    : { items: decode(logs), source: 'rpc', note: `Explorer API unavailable (${(exp.reason as any)?.message ?? 'error'}). Showing only the last ${RPC_WINDOW.toLocaleString('en-US')} blocks read from RPC.` };
+
+  // 2. Otherwise the explorer, from the last stored block; the newest blocks still come from the RPC (it indexes late).
+  if (!complete) {
+    const from = known ? floor(cache!.to - 300n) : start;
+    const fromExplorer = async () => {
+      const manager = net.deployment.protectionManager as Address;
+      const sources = [net.deployment.reserveVault as Address, ...mockMarkets(net)];
+      const own = new Set(sources.map((a) => a.toLowerCase()));
+      // Two requests when the answers are not cut short: everything that indexes the wallet first (vault and markets),
+      // and the manager's events, which index the policy id first. Otherwise one request per contract and per policy.
+      let wallet = (await explorerLogs(net, null, pad(owner), from));
+      if (wallet.length >= EXPLORER_PAGE) { wallet = []; for (const a of sources) wallet.push(...await explorerLogs(net, a, pad(owner), from)); }
+      const mine = new Set(policyIds.map((i) => pad(toHex(i))));
+      let policies: RawLog[] = policyIds.length > 1 ? await explorerLogs(net, manager, null, from) : [];
+      if (policyIds.length === 1 || policies.length >= EXPLORER_PAGE) { policies = []; for (const i of mine) policies.push(...await explorerLogs(net, manager, i, from)); }
+      return [...wallet.filter((l) => own.has(l.address.toLowerCase())), ...policies.filter((l) => mine.has(l.topics[1]))];
+    };
+    const [exp, recent] = await Promise.allSettled([fromExplorer(), rpcLogs(net, owner, policyIds, floor(latest - RPC_WINDOW + 1n), latest)]);
+    // Without the explorer, at least the last hours are read from the RPC.
+    const rpc = exp.status === 'fulfilled' || recent.status === 'rejected' ? recent
+      : (await Promise.allSettled([windowsFrom(floor(latest - RPC_WINDOW * RPC_WINDOWS + 1n))])).map((r) => (r.status === 'fulfilled' ? r : recent))[0];
+    if (exp.status === 'rejected' && rpc.status === 'rejected' && !logs.length) throw failure ?? exp.reason;
+    logs = mergeLogs(logs, exp.status === 'fulfilled' ? exp.value : [], rpc.status === 'fulfilled' ? rpc.value : []);
+    complete = exp.status === 'fulfilled' && rpc.status === 'fulfilled';
+    if (exp.status === 'rejected') failure = exp.reason;
+  }
+
+  const untimed = [...new Set(logs.filter((l) => l.time === null).map((l) => l.blockNumber))].slice(-40);
+  if (untimed.length) {
+    const c = readClient(net);
+    const times = new Map<bigint, number>();
+    await Promise.all(untimed.map(async (bn) => { try { times.set(bn, Number((await c.getBlock({ blockNumber: bn })).timestamp)); } catch { /* time unknown */ } }));
+    logs = logs.map((l) => (l.time === null ? { ...l, time: times.get(l.blockNumber) ?? null } : l));
+  }
+  if (complete) saveCache(key, { to: latest, ids: [...new Set([...(cache?.ids ?? []), ...ids])], logs });
+  const items = decode(logs).filter((i) => i.kind !== 'Repaid' || String(i.args.payer).toLowerCase() === owner.toLowerCase());
+  return complete
+    ? { items, source: 'explorer' }
+    : { items, source: 'rpc', note: `Explorer API unavailable (${(failure as any)?.message ?? 'error'}).` };
 }
 
 /* ---------- errors: decode reverts into plain sentences ---------- */
@@ -419,7 +454,7 @@ export function explainError(e: unknown): string {
     if (e.walk((x) => x instanceof ChainMismatchError)) return 'The wallet is on another network. Switch it to Arc Testnet and try again. Nothing was sent.';
     // The public Arc RPC sometimes refuses eth_sendRawTransaction for a moment; the wallet relays that refusal.
     if (e.walk((x) => x instanceof MethodNotFoundRpcError || x instanceof MethodNotSupportedRpcError || x instanceof InternalRpcError))
-      return 'The Arc RPC used by your wallet refused the transaction for a moment. Try again in a few seconds; check Activity or the explorer first if the wallet showed a hash. Nothing is sent twice by retrying a refused request.';
+      return 'The Arc network did not accept the transaction. Try again in a few seconds. If your wallet showed a transaction hash, check it in the explorer first.';
     const rev = e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null;
     const name = rev?.data?.errorName;
     if (name && ERROR_TEXT[name]) return ERROR_TEXT[name](rev?.data?.args ?? []);

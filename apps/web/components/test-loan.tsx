@@ -16,6 +16,7 @@ import { READ_ONLY_REASON } from '@/lib/chain';
 import { WAD, type PositionLive } from '@/lib/hedgora';
 import { usePortfolio, type TxStepDef } from '@/lib/portfolio';
 import { assetName, fmtMoney } from '@/lib/presets';
+import { minDebtForPresets } from '@/lib/repay-floor';
 
 /** Where the 60-second proof (protected vs unprotected loan, with explorer links) is published. */
 export const PROOF_URL = 'https://github.com/longbds0108/hedgoraDefi/blob/main/JUDGE.md#60-second-proof';
@@ -28,7 +29,8 @@ const LOAN_HF = 16n * WAD / 10n;
 /** mcirBTC minted per click: 0.001, enough for one test loan while BTC is above 25,000. */
 const MINT_UNITS = 100_000n;
 
-export interface LoanPlan { collateral: bigint; borrow: bigint; approve: boolean; error: string | null }
+/** `small`: the wallet holds too little of this collateral for a loan the presets can protect. */
+export interface LoanPlan { collateral: bigint; borrow: bigint; approve: boolean; error: string | null; small?: boolean }
 
 /** Collateral to deposit and the amount to borrow for a test loan at HF 1.60 (rounded down to the cent). */
 export function planTestLoan(p: PositionLive, debtDecimals: number, colDecimals: number): LoanPlan {
@@ -41,7 +43,7 @@ export function planTestLoan(p: PositionLive, debtDecimals: number, colDecimals:
   const cap = ((p.collateralValue + cvAdd) * p.lt) / LOAN_HF;
   let borrow = cap > p.debt ? cap - p.debt : 0n;
   borrow = (borrow / cent) * cent;
-  if (borrow === 0n) return { collateral, borrow, approve: false, error: 'Too little collateral for a loan.' };
+  if (borrow < minDebtForPresets(debtDecimals)) return { collateral, borrow, approve: false, small: true, error: `The ${p.market.collateral.symbol} in this wallet is too little for a test loan.` };
   if (borrow > p.liquidity) return { collateral, borrow, approve: false, error: `The test market has only ${fmtMoney(p.liquidity, p.market.debt, debtDecimals, 2)} to lend right now.` };
   return { collateral, borrow, approve: p.collateralAllowance < collateral, error: null };
 }
@@ -58,10 +60,13 @@ export function TestLoan({ onReady }: { onReady?: (marketKey: string) => void })
   const ranked = [...mocks].sort((a, b) => Number(b.collateralWallet > 0n) - Number(a.collateralWallet > 0n) || Number(b.market.debt === 'USDC') - Number(a.market.debt === 'USDC'));
   // The first market where a loan can be opened now (collateral in the wallet, enough to lend), else the first ranked.
   const ready = ranked.find((p) => !planTestLoan(p, net.tokens[p.market.debt].decimals, p.market.collateral.decimals).error);
-  const pos = ready ?? ranked[0];
-  // Mint for a market that can lend, so the minted test BTC leads straight to a loan.
-  const mintable = mocks.find((p) => p.market.collateral.mintable && p.liquidity > 0n) ?? mocks.find((p) => p.market.collateral.mintable);
-  const nothingToLend = mocks.every((p) => p.liquidity === 0n);
+  // Mint for a market that can lend a full test loan, so the minted test BTC leads straight to it. The Circle faucet gives
+  // only 0.0002 cirBTC, too little for a loan, so a wallet with faucet cirBTC is offered the mint too.
+  const canLend = (p: PositionLive) => p.liquidity >= minDebtForPresets(net.tokens[p.market.debt].decimals) + 10n ** BigInt(net.tokens[p.market.debt].decimals);
+  const mintable = mocks.find((p) => p.market.collateral.mintable && canLend(p)) ?? mocks.find((p) => p.market.collateral.mintable);
+  const pos = ready ?? mintable ?? ranked[0];
+  const nothingToLend = !mocks.some(canLend);
+  const tooLittle = !ready && mocks.some((p) => p.collateralWallet > 0n && planTestLoan(p, net.tokens[p.market.debt].decimals, p.market.collateral.decimals).small);
   const dDec = net.tokens[pos.market.debt].decimals;
   const col = pos.market.collateral;
   const hasGas = data.reserves.USDC.wallet > 0n;
@@ -88,7 +93,7 @@ export function TestLoan({ onReady }: { onReady?: (marketKey: string) => void })
 
   const items = [
     { title: 'Get test tokens', done: step1,
-      body: <>USDC pays network fees on Arc: get USDC and EURC from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">{net.funding.label} ↗</a>.{!hasCollateral && mintable ? ' Test BTC is free to mint here.' : ''}{nothingToLend ? ' No test market has anything to lend right now; try again later.' : ''}</>,
+      body: <>USDC pays network fees on Arc: get USDC and EURC from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">{net.funding.label} ↗</a>.{!hasCollateral && mintable ? (tooLittle ? ' The BTC in this wallet is too little for a test loan; mint more here, it is free.' : ' Test BTC is free to mint here.') : ''}{nothingToLend ? ' No test market has enough to lend right now; try again later.' : ''}</>,
       action: !hasCollateral && mintable
         ? <button className="btn btn-primary btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={mint}>Mint test BTC</button>
         : !hasGas ? <a className="btn btn-primary btn-sm" href={net.funding.url} target="_blank" rel="noreferrer">Open faucet ↗</a> : null },
@@ -117,7 +122,7 @@ export function TestLoan({ onReady }: { onReady?: (marketKey: string) => void })
           </li>
         ))}
       </ol>
-      {pos.collateralWallet > 0n && plan.error && <Notice tone="warning" title="A test loan cannot be opened right now">{plan.error} Try again later.</Notice>}
+      {pos.collateralWallet > 0n && plan.error && !plan.small && <Notice tone="warning" title="A test loan cannot be opened right now">{plan.error} Try again later.</Notice>}
       <TxPanel />
     </section>
   );

@@ -3,6 +3,7 @@
  * Single-collateral illustrative model; real adapters must follow the protocol's own risk math.
  */
 import { formatUnits, parseUnits } from 'viem';
+import { normalizeDecimal } from './decimal.ts';
 
 export const WAD = 10n ** 18n;
 export const mulW = (a: bigint, b: bigint) => (a * b) / WAD;
@@ -10,10 +11,10 @@ export const divW = (a: bigint, b: bigint) => (a * WAD) / b;
 const min = (...xs: bigint[]) => xs.reduce((m, x) => (x < m ? x : m));
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
 
-/** Parse a user-typed decimal string to WAD. Returns null for empty/invalid/negative. */
+/** Parse a user-typed decimal string to WAD (commas: lib/decimal.ts). Returns null for empty/invalid/negative. */
 export function toWad(input: string | number): bigint | null {
-  const s = String(input).trim().replace(/,/g, '');
-  if (!/^\d*\.?\d+$|^\d+\.$/.test(s)) return null;
+  const s = normalizeDecimal(String(input));
+  if (s === null || !/^\d*\.?\d+$|^\d+\.$/.test(s)) return null;
   try {
     return parseUnits(s.endsWith('.') ? s.slice(0, -1) : s, 18);
   } catch {

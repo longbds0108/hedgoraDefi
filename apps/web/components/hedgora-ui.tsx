@@ -1,9 +1,10 @@
 'use client';
 
-import { useId, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { formatUnits, parseUnits } from 'viem';
 import { useApp } from '@/lib/app-state';
 import { explorerAddress, explorerTx } from '@/lib/chain';
+import { commaHint, isAmbiguousComma, normalizeDecimal } from '@/lib/decimal';
 import { usePortfolio, type TxStepState } from '@/lib/portfolio';
 import type { PositionLive } from '@/lib/hedgora';
 import { Button, ErrorState, Notice, Skeleton, TokenIcon, TxStatus, type TxState } from './ui';
@@ -18,10 +19,10 @@ export function fmtTok(x: bigint, decimals: number, dp = 2): string {
   const frac = f.slice(0, dp).padEnd(dp, '0');
   return `${neg ? '−' : ''}${BigInt(i).toLocaleString('en-US')}${dp ? '.' + frac : ''}`;
 }
-/** Parses a user amount; null when empty or malformed or more precise than the token allows. */
+/** Parses a user amount (commas: lib/decimal.ts); null when empty or malformed or more precise than the token allows. */
 export function parseAmount(s: string, decimals: number): bigint | null {
-  const t = s.trim().replace(/,/g, '');
-  if (!/^\d*\.?\d*$/.test(t) || t === '' || t === '.') return null;
+  const t = normalizeDecimal(s);
+  if (t === null || !/^\d*\.?\d*$/.test(t) || t === '' || t === '.') return null;
   const [, f = ''] = t.split('.');
   if (f.length > decimals) return null;
   try { return parseUnits(t, decimals); } catch { return null; }
@@ -68,6 +69,7 @@ export function AmountField({ label, value, onChange, symbol, max, maxLabel, dec
   max?: bigint; maxLabel?: string; hint?: ReactNode; error?: string | null; disabled?: boolean; shortcuts?: boolean; balance?: ReactNode;
 }) {
   const id = useId();
+  if (isAmbiguousComma(value)) error = commaHint(value);
   const off = disabled || max === undefined || max <= 0n;
   const pick = (x: bigint) => onChange(plain(x, decimals));
   return (
@@ -98,6 +100,7 @@ export function NumField({ label, value, onChange, suffix, hint, error, range, t
   range?: { min: number; max: number; step: number; dp?: number }; tip?: ReactNode;
 }) {
   const id = useId();
+  if (isAmbiguousComma(value)) error = commaHint(value);
   return (
     <div className="field">
       <div className="field-label"><label htmlFor={id}>{label}</label>{tip}</div>
@@ -105,7 +108,7 @@ export function NumField({ label, value, onChange, suffix, hint, error, range, t
         <input id={id} inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} autoComplete="off" aria-describedby={error || hint ? `${id}-d` : undefined} />
         {suffix && <span className="suffix">{suffix}</span>}
       </div>
-      {range && <RangeInput label={`${label}, slider`} min={range.min} max={range.max} step={range.step} value={Number(value.replace(/,/g, '')) || 0} onChange={(n) => onChange(n.toFixed(range.dp ?? 0))} />}
+      {range && <RangeInput label={`${label}, slider`} min={range.min} max={range.max} step={range.step} value={Number(normalizeDecimal(value)) || 0} onChange={(n) => onChange(n.toFixed(range.dp ?? 0))} />}
       {error ? <span className="field-error" id={`${id}-d`}>{error}</span> : hint ? <span className="field-hint" id={`${id}-d`}>{hint}</span> : null}
     </div>
   );
@@ -113,18 +116,25 @@ export function NumField({ label, value, onChange, suffix, hint, error, range, t
 
 /* ---------- transaction progress ---------- */
 const STEP: Record<TxStepState, TxState> = { waiting: 'pending', simulating: 'preparing', signing: 'wallet', mining: 'confirming', done: 'confirmed', failed: 'failed' };
-export function TxPanel() {
+/**
+ * Progress of the last transaction. In a dialog pass `scoped`: it then shows only what was sent from that dialog, not
+ * the result of an earlier action, and scrolls itself into view inside the dialog.
+ */
+export function TxPanel({ scoped }: { scoped?: boolean }) {
   const { run, clearRun, busy } = usePortfolio();
   const { net } = useApp();
-  if (!run) return null;
+  const before = useRef(run?.id);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (scoped && run && run.id !== before.current) ref.current?.scrollIntoView({ block: 'nearest' }); }, [scoped, run?.id, run?.done]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!run || (scoped && run.id === before.current)) return null;
   return (
-    <TxStatus title={run.title} done={run.done} ok={run.ok} onDismiss={busy ? undefined : clearRun}
+    <div ref={ref}><TxStatus title={run.title} done={run.done} ok={run.ok} onDismiss={busy ? undefined : clearRun}
       steps={run.steps.map((s) => ({
         label: s.label, error: s.error,
         state: s.state === 'signing' && /approv|allow/i.test(s.label) ? 'approval' : s.state === 'failed' && /^Rejected/.test(s.error ?? '') ? 'rejected' : STEP[s.state],
         href: s.hash ? explorerTx(net, s.hash) : s.state === 'failed' && s.to ? explorerAddress(net, s.to) : undefined,
         hrefLabel: s.hash ? 'View tx ↗' : 'Contract ↗',
-      }))} />
+      }))} /></div>
   );
 }
 

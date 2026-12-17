@@ -116,7 +116,7 @@ export const TESTNET_MOCKS = {
 } as const;
 const TESTNET_MARKETS: MarketRef[] = TESTNET_MOCKS.markets.map(({ circle, ...m }) => ({
   ...m, mock: true,
-  label: circle ? 'Hedgora test market · Circle cirBTC' : 'Hedgora test market · mcirBTC (fallback)',
+  label: circle ? 'Hedgora test market · Circle cirBTC' : 'Hedgora test market · mcirBTC test token',
   collateral: circle ? { ...CIRCLE_CIRBTC } : { ...TESTNET_MOCKS.cirBTC },
 }));
 const testnetDeployment = deployment(process.env.NEXT_PUBLIC_PROTECTION_MANAGER || TESTNET_CORE.protectionManager, process.env.NEXT_PUBLIC_RESERVE_VAULT || TESTNET_CORE.reserveVault);

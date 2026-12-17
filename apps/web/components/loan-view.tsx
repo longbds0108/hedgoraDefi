@@ -6,8 +6,10 @@ import { HealthChart, type Rule, type Series } from './charts';
 import { useApp } from '@/lib/app-state';
 import type { PolicyLive, PositionLive } from '@/lib/hedgora';
 import { STABLES, type Stable } from '@/lib/chain';
-import { MAX_UINT, assetName, fmtMoney, previewLocal, type Terms } from '@/lib/presets';
-import { riskTier, toNum } from '@/lib/risk';
+import { MAX_UINT, assetName, fmtMoney, previewLocal, priceAt, type Terms } from '@/lib/presets';
+import { policyReach, type Reach } from '@/lib/repay-floor';
+import { fmtHf, riskTier, toNum } from '@/lib/risk';
+import { Notice } from './ui';
 
 /** The policy that protects a loan now, if any. */
 export const policyOf = (p: PositionLive, policies: PolicyLive[]) => (p.livePolicyId > 0n ? policies.find((x) => x.id === p.livePolicyId) : undefined);
@@ -21,7 +23,29 @@ export const byRisk = (a: PositionLive, b: PositionLive) => {
 export function needsAttention(p: PositionLive, pol: PolicyLive | undefined) {
   if (p.hf === null) return false;
   const tier = riskTier(p.hf, pol?.params.trigger);
-  return tier === 'risk' || tier === 'critical' || (!!pol && (pol.expired || pol.status === 'paused' || pol.allocation === 0n));
+  if (tier === 'risk' || tier === 'critical') return true;
+  if (!pol) return false;
+  if (pol.expired || pol.status === 'paused' || pol.allocation === 0n) return true;
+  const reach = policyReach(p, pol.params, pol.allocation, 6); // both stablecoins have 6 decimals
+  return reach.tooSmall === 'funds' || (reach.tooSmall === 'levels' && reach.startHf === null);
+}
+
+/**
+ * Says when a small loan makes protection start lower than its trigger: the repayment there would be under 2.00, which
+ * the contract does not send. `action` is what the reader can do about it on this screen.
+ */
+export function SmallRepayNotice({ reach, pos, trigger, action }: { reach: Reach; pos: PositionLive; trigger: bigint; action?: ReactNode }) {
+  if (reach.tooSmall !== 'levels') return null;
+  const asset = assetName(pos.market.collateral.symbol);
+  const money = (x: bigint) => fmtMoney(x, pos.market.debt, pos.feedDecimals);
+  const below = reach.pv.hf !== 0n ? money(priceAt(pos.price, (trigger * 10n ** 18n) / reach.pv.hf)) : null;
+  return (
+    <Notice tone="warning" role="status" title={reach.startHf === null ? 'This protection cannot act in time' : 'Repayments start lower than the trigger'}>
+      With {fmtMoney(pos.debt, pos.market.debt, 6, 2)} owed, the repayment at the trigger{below ? ` (${asset} at ${below})` : ''} would be under 2.00, and the contract does not send one that small.{' '}
+      {reach.startHf === null ? 'The loan would reach liquidation first.' : <>The first repayment comes when {asset} falls below <strong>{money(reach.startPrice!)}</strong> (health factor {fmtHf(reach.startHf)}).</>}
+      {action ? <> {action}</> : null}
+    </Notice>
+  );
 }
 
 /** USDC and EURC amounts side by side: there is no exchange rate here, so they are never added together. */

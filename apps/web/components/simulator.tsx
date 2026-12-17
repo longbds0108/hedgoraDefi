@@ -1,7 +1,7 @@
 'use client';
 
 import { formatUnits } from 'viem';
-import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { assetName } from '@/lib/presets';
 import { compute, fmtAmt, fmtHf, fmtMoney, fmtPct, riskTier, toNum, toWad, w, type LimitReason, type RiskInputs, type RiskResult } from '@/lib/risk';
 import { ChartCard } from './cards';
@@ -77,6 +77,16 @@ export function RiskSimulator({ positions = [], policies = [], onchain = {} }: {
   const colSym = source?.collateral.symbol ?? 'cirBTC';
   const fiat = sym === 'EURC' ? 'EUR' : 'USD';
   const money = (x: bigint) => fmtMoney(x, sym);
+  const choose = (id: string) => {
+    const p = positions.find((x) => x.id === id);
+    setSourceId(p ? id : 'hypothetical');
+    setForm(p ? fromPosition(p, policies.find((q) => q.positionId === id && q.status === 'active')) : DEFAULTS);
+    setDrop(0);
+  };
+  // Open on the wallet's own loan once it is read, unless something was already changed here.
+  const touched = useRef(false);
+  const own = positions.find((p) => p.supported && p.debt.amount > 0n)?.id;
+  useEffect(() => { if (own && !touched.current) { touched.current = true; choose(own); } }, [own]); // eslint-disable-line react-hooks/exhaustive-deps
   const deferred = useDeferredValue({ form, drop });
 
   const parsed = useMemo(() => {
@@ -113,7 +123,7 @@ export function RiskSimulator({ positions = [], policies = [], onchain = {} }: {
   const pctText = (d: number) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)}%`;
 
   const field = (k: keyof Form, label: string, suffix?: string, hint?: ReactNode) => (
-    <NumField key={k} label={label} value={form[k]} suffix={suffix} hint={hint} error={parsed.errs[k]} onChange={(v) => setForm((f) => ({ ...f, [k]: v }))} />
+    <NumField key={k} label={label} value={form[k]} suffix={suffix} hint={hint} error={parsed.errs[k]} onChange={(v) => { touched.current = true; setForm((f) => ({ ...f, [k]: v })); }} />
   );
 
   const chart = useMemo(() => {
@@ -136,21 +146,16 @@ export function RiskSimulator({ positions = [], policies = [], onchain = {} }: {
         </div>
         <div className="field">
           <label className="field-label" htmlFor="sim-source">Start from</label>
-          <select id="sim-source" className="form-field" value={sourceId} onChange={(e) => {
-            const id = e.target.value; setSourceId(id);
-            const p = positions.find((x) => x.id === id);
-            setForm(p ? fromPosition(p, policies.find((q) => q.positionId === id && q.status === 'active')) : DEFAULTS);
-            setDrop(0);
-          }}>
+          <select id="sim-source" className="form-field" value={sourceId} onChange={(e) => { touched.current = true; choose(e.target.value); }}>
             <option value="hypothetical">Example loan</option>
             {positions.filter((p) => p.supported).map((p) => <option key={p.id} value={p.id}>{p.collateral.symbol} / {p.debt.symbol} · {p.protocol}</option>)}
           </select>
         </div>
         <div className="sim-shock">
           <div className="between"><span className="label">{assetName(colSym)} price change</span><output className="value-sm">{pctText(drop)}</output></div>
-          <RangeInput label="Price change, percent" min={MIN_SHOCK} max={MAX_SHOCK} step={1} value={drop} valueText={`${drop} percent`} onChange={setDrop} />
+          <RangeInput label="Price change, percent" min={MIN_SHOCK} max={MAX_SHOCK} step={1} value={drop} valueText={`${drop} percent`} onChange={(v) => { touched.current = true; setDrop(v); }} />
           <div className="pct-row" role="group" aria-label="Price change presets">
-            {SHOCKS.map((p) => <button key={p} type="button" aria-pressed={drop === p} onClick={() => setDrop(p)}>{p === 0 ? 'Now' : pctText(p)}</button>)}
+            {SHOCKS.map((p) => <button key={p} type="button" aria-pressed={drop === p} onClick={() => { touched.current = true; setDrop(p); }}>{p === 0 ? 'Now' : pctText(p)}</button>)}
           </div>
         </div>
         <div className="grid-2 is-tight gap-4">
