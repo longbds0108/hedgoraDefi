@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/app-shell';
+import { MarketsArt } from '@/components/art';
+import { PageHero } from '@/components/page-intro';
 import { Drawer, Kv, Notice, TokenIcon, TokenLogo } from '@/components/ui';
 import { MetricCard } from '@/components/cards';
 import { IArrowDown, IArrowUp, IClock, IClose, ICoins, IDebt, IExternal, IFilter, IMarkets, IRefresh, ISearch, IShield, IVault } from '@/components/icons';
@@ -726,6 +728,8 @@ export default function MarketsPage() {
     <div className="page-container">
       <PageHeader title="Markets" sub="Lending markets Hedgora can protect, and the Arc Mainnet markets it reads." />
 
+      <PageHero id="markets-hero" title="Compare markets, then pick one to protect" art={<MarketsArt />}
+        body="Borrow on Hedgora's own test markets, or look up rates and liquidity on Morpho and Aave V4." />
       <div className="mk-tabs" role="tablist" aria-label="Protocol">
         {SOURCE_TABS.map((t) => (
           <button key={t.key} role="tab" aria-selected={source === t.key} onClick={() => pickSource(t.key)}>

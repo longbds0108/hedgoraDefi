@@ -297,9 +297,9 @@ Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, 
 
 | File | Vai trò |
 |---|---|
-| `app/page.tsx` + `app/landing.css` | Landing: hero có mô phỏng (`HeroSim`), dải tích hợp, so sánh hai khoản vay thật trên testnet, 3 bước, simulator, tính năng, bảo mật, FAQ, CTA. Không nạp wagmi |
-| `components/hero-sim.tsx`, `components/landing-sim.tsx`, `components/landing-example.ts` | Mô phỏng trên landing. Mọi số lấy từ `examplePath()` dùng chính `compute()` của app, gắn nhãn Simulation |
-| `components/site.tsx` + `app/site.css` | `SiteNav`, `SiteFooter` dùng chung cho landing và docs; `components/faq.tsx` là FAQ dùng chung; `components/reveal.tsx` hiện dần khi cuộn |
+| `app/page.tsx` + `app/landing.css` | Landing: bản trước redesign, khôi phục nguyên trạng ngày 2026-12-17 theo yêu cầu chủ dự án. Toàn bộ CSS nằm trong phạm vi `.landing-home` (quy tắc đầu file xoá mọi style của `globals.css` bên trong landing), keyframe có tiền tố `lp-`, nên không lẫn sang dapp và docs. Không nạp wagmi |
+| `components/landing/*`, `lib/core-scene.ts` | Các phần của landing; `core-scene` là quả cầu 3D (`three`, chỉ nạp trong trình duyệt). `components/landing-example.ts` là khoản vay mẫu của Simulator |
+| `components/site.tsx` + `app/site.css` | `SiteNav`, `SiteFooter` của docs (landing có bản riêng trong `components/landing/parts.tsx`); `components/faq.tsx` là FAQ của docs |
 | `app/docs/page.tsx` + `app/docs/docs.css` | Docs 3 cột: User guide và Developer documentation, tìm kiếm trên chính nội dung trang (`components/docs-nav.tsx`), `components/code-block.tsx`, sơ đồ `components/architecture.tsx` |
 | `app/(app)/*` + `app/(app)/app.css` | home, markets, positions, protect (wizard 4 bước), reserve, topup, simulator, assistant, activity, settings |
 | `components/cards.tsx`, `components/charts.tsx`, `components/loan-view.tsx`, `components/art.tsx` | Thẻ dùng chung (Metric, Action, Info, Chart), `HealthChart`, `HealthGauge`, `Donut`, biểu đồ theo khoản vay, hình minh hoạ SVG |
@@ -315,7 +315,8 @@ Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, 
 | `lib/activity-cache.ts` | Lịch sử sự kiện lưu trong localStorage theo ví. Explorer chỉ cho 10 request mỗi ~25 phút, nên lịch sử đọc một lần rồi nối tiếp qua RPC |
 | `components/tx-float.tsx` | Thẻ nổi báo giao dịch hỏng khi `TxPanel` không nằm trong màn hình |
 | `components/activity-list.tsx` | Danh sách sự kiện gom theo ngày và ngăn kéo chi tiết giao dịch (Activity, Dashboard) |
-| `components/source-gate.tsx` | `SourceGate` quyết định hiển thị gì theo nguồn dữ liệu (disconnected / wrong-network / live). Còn có `LiveWalletCard`, `NotDeployed`, `DeploymentCard` |
+| `components/source-gate.tsx` | `SourceGate` quyết định hiển thị gì theo nguồn dữ liệu (disconnected / wrong-network / live). Còn có `LiveWalletCard`, `NotDeployed` |
+| `components/page-intro.tsx` | Thẻ mở đầu của từng trang: bản đầy đủ khi chưa nối ví (Protect, Positions, Reserve, Activity, Top up) và `PageHero` ngắn cho Markets, Simulator, Assistant, Settings. Hình ở `components/art.tsx` |
 | `components/ui.tsx` | Các component UI cơ bản, `TokenIcon` (ảnh trong `public/tokens`) |
 | `lib/chain.ts` | `NETWORKS.testnet` / `NETWORKS.mainnet` (chain có `contracts.multicall3`, RPC, explorer, tokens USDC/EURC/cirBTC, infra, deployment, `deployBlock`, `markets` (`MarketRef`: market, adapter, feed, collateral; mock chỉ gắn với `TESTNET_CORE`), `realFunds`), `TESTNET_CORE`, `TESTNET_MOCKS`, `networkByChainId`, `explorerAddress(net, a)`, `notDeployedReason(net)`, `CCTP_DOMAIN_ARC`, `ECOSYSTEM` |
 | `lib/risk.ts` | Risk engine BigInt WAD (1e18): `compute`, `validatePolicy`, `hfAtPrice`, `fmtMoney`, … |

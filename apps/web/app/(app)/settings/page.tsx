@@ -2,8 +2,10 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/app-shell';
+import { SettingsArt } from '@/components/art';
+import { PageHero } from '@/components/page-intro';
 import { TZ_KEY, fmtTok, savedTz, type Tz } from '@/components/hedgora-ui';
-import { IBell, ICheck, ICode, ICopy, IExternal, ICog, IShield, ISun, IWallet } from '@/components/icons';
+import { IBell, IBook, ICheck, IClock, ICode, ICopy, IExternal, ICog, IShield, ISun, IWallet } from '@/components/icons';
 import { NetLogo } from '@/components/network-switch';
 import { copyText, toast } from '@/components/toast';
 import { EmptyState, IntegrationBadge, Kv, Notice } from '@/components/ui';
@@ -33,6 +35,7 @@ export default function SettingsPage() {
   return (
     <div className="page-container">
       <PageHeader title="Settings" sub="Preferences are kept in this browser." />
+      <PageHero id="settings-hero" title="Set Hedgora up your way" body="Time zone, theme and the network Hedgora reads. Nothing here sends a transaction." art={<SettingsArt />} />
       <div className="settings">
         <div className="settings-nav" role="tablist" aria-label="Settings sections" onKeyDown={move}>
           {TABS.map(([k, label, icon]) => <button key={k} id={`tab-${k}`} role="tab" aria-selected={tab === k} aria-controls="settings-panel" tabIndex={tab === k ? 0 : -1} onClick={() => pick(k)}>{icon}{label}</button>)}
@@ -58,10 +61,10 @@ function General() {
   return (
     <section className="card">
       <h2 className="card-title">General</h2>
-      <Row title="Language" desc="English is the only language for now.">
+      <Row icon={<IBook size={20} />} title="Language" desc="English is the only language for now.">
         <select aria-label="Language" className="form-field field-w-sm" value="en" disabled><option value="en">English</option></select>
       </Row>
-      <Row title="Time zone" desc="For dates in the app. Daily limits always use the UTC day.">
+      <Row icon={<IClock size={20} />} title="Time zone" desc="For dates in the app. Daily limits always use the UTC day.">
         <select aria-label="Time zone" className="form-field field-w-sm" value={tz} onChange={(e) => { const v = e.target.value as Tz; setTz(v); localStorage.setItem(TZ_KEY, v); toast('Time zone saved'); }}>
           <option value="local">This device</option><option value="utc">UTC</option>
         </select>
@@ -196,6 +199,6 @@ function Addr({ net, label, a }: { net: NetworkId; label: string; a: string }) {
   );
 }
 
-function Row({ title, desc, children }: { title: string; desc: string; children: ReactNode }) {
-  return <div className="settings-row"><div><div className="fw-500">{title}</div><div className="small muted">{desc}</div></div>{children}</div>;
+function Row({ icon, title, desc, children }: { icon: ReactNode; title: string; desc: string; children: ReactNode }) {
+  return <div className="settings-row"><span className="icon-tile" aria-hidden>{icon}</span><div><div className="fw-500">{title}</div><div className="small muted">{desc}</div></div>{children}</div>;
 }

@@ -2,8 +2,11 @@
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/app-shell';
+import { ChatArt } from '@/components/art';
+import { InfoCard } from '@/components/cards';
+import { PageHero } from '@/components/page-intro';
 import { HfValue, Kv, Notice, Switch } from '@/components/ui';
-import { IClock, ICopy, IGauge, IPlus, ISend, IShield, ISliders, ISpark, ITrendDown, IVault } from '@/components/icons';
+import { IBook, IClock, ICopy, IGauge, ILock, IPlus, ISend, IShield, ISliders, ISpark, ITrendDown, IVault } from '@/components/icons';
 import { byRisk } from '@/components/loan-view';
 import { copyText } from '@/components/toast';
 import { useApp, shortAddr } from '@/lib/app-state';
@@ -42,7 +45,7 @@ export default function AssistantPage() {
     fetch('/api/assistant').then((r) => r.json()).then(setStatus).catch(() => setStatus({ configured: false, provider: 'DeepSeek', model: '' }));
     return () => abortRef.current?.abort();
   }, []);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }); }, [msgs]);
+  useEffect(() => { if (msgs.length) endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }); }, [msgs]);
 
   const canShare = source === 'live' && net.deployed && !!address;
   const ready = !!status?.configured;
@@ -90,14 +93,16 @@ export default function AssistantPage() {
     <div className="page-container">
       <PageHeader title="AI Assistant" sub="Ask about your loans in plain words. It explains and drafts; it cannot sign or send anything."
         actions={msgs.length > 0 && <button className="btn btn-secondary" onClick={() => { abortRef.current?.abort(); setMsgs([]); setBusy(false); }}><IPlus size={17} />New conversation</button>} />
+      {msgs.length === 0 && (
+        <PageHero id="chat-hero" title="How can I help with your loan?" art={<ChatArt />}
+          body={canShare && share ? 'Answers use your positions read from the chain when you ask.' : 'Ask a general question, or connect a wallet for answers about your own loans.'} />
+      )}
       <div className="chat-layout">
-        <section className="card chat-main" aria-label="Chat">
+        <section className={`card chat-main${msgs.length === 0 ? ' is-empty' : ''}`} aria-label="Chat">
           <div className="chat-thread" aria-live="polite">
             {msgs.length === 0 ? (
               <div className="chat-empty">
-                <span className="chat-avatar is-lg" aria-hidden><ISpark size={28} /></span>
-                <h2>How can I help with your loan?</h2>
-                <p className="muted">{canShare && share ? 'Answers use your positions read from the chain when you ask.' : 'Ask a general question, or connect a wallet for answers about your own loans.'}</p>
+                <h2>Start with a question</h2>
                 {status && !ready && <Notice tone="warning" role="status" title="The assistant is not available">No AI provider is configured on this server. Every other page works without it.</Notice>}
                 <div className="prompt-grid">
                   {PROMPTS.map((p) => <button key={p.text} type="button" className="prompt-card" disabled={!ready || busy} onClick={() => ask(p.text)}><span className="icon-tile is-sm" aria-hidden>{p.icon}</span>{p.text}</button>)}
@@ -153,6 +158,13 @@ export default function AssistantPage() {
           <p className="tiny muted">The conversation stays in this tab and is gone when you leave the page.{ready && status ? ` Model: ${status.provider} ${status.model}.` : ''}</p>
         </aside>
       </div>
+      {msgs.length === 0 && (
+        <div className="grid-3">
+          <InfoCard icon={<IBook size={20} />} title="Explains">Health factor, liquidation price and what each limit does, in plain words.</InfoCard>
+          <InfoCard icon={<ISliders size={20} />} title="Drafts" tone="success">Suggests protection settings for you to review on the Protect page.</InfoCard>
+          <InfoCard icon={<ILock size={20} />} title="Never signs" tone="warning">It has no wallet access. Every transaction is yours to sign.</InfoCard>
+        </div>
+      )}
     </div>
   );
 }

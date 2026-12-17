@@ -1,7 +1,8 @@
 'use client';
 
 /**
- * What each page shows before a wallet is connected: what the page is for, its own artwork, and what will be on it.
+ * The opening card of each page: what the page is for and its own artwork. Wallet pages show it, with what will be
+ * on them, until a wallet is connected.
  * Nothing here is wallet data. Figures are the app's own presets; markets and chains come from the configuration.
  */
 import Link from 'next/link';
@@ -13,6 +14,20 @@ import { fmtHf } from '@/lib/risk';
 import { ActivityArt, BridgeArt, GaugeArt, RescueArt, VaultArt } from './art';
 import { IArrowRight, IBook, IBridge, IDebt, IExternal, IFlask, IMarkets, IShield, ISliders, IVault, IWallet } from './icons';
 import { Pair, Stepper, TokenIcon } from './ui';
+
+/** Opens a tool page (Markets, Simulator, Assistant, Settings) in the same style; it stays after a wallet is connected, so it is shorter. */
+export function PageHero({ title, body, art, id, children }: { id: string; title: ReactNode; body: ReactNode; art: ReactNode; children?: ReactNode }) {
+  return (
+    <section className="card is-featured intro is-compact" aria-labelledby={id}>
+      <div className="stack-sm intro-text">
+        <h2 id={id} className="intro-title">{title}</h2>
+        <p className="secondary measure">{body}</p>
+        {children}
+      </div>
+      <div className="intro-art">{art}</div>
+    </section>
+  );
+}
 
 function Intro({ title, body, art, aside, id, needsProvider = false }: { needsProvider?: boolean; id: string; title: ReactNode; body: ReactNode; art: ReactNode; aside?: ReactNode }) {
   const { connect, connecting, hasProvider } = useApp();

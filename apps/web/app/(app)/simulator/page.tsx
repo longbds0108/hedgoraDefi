@@ -2,6 +2,9 @@
 
 import type { ReactNode } from 'react';
 import { PageHeader } from '@/components/app-shell';
+import { SimArt } from '@/components/art';
+import { IArrowRight, IGauge, ITrendDown, IVault } from '@/components/icons';
+import { PageHero } from '@/components/page-intro';
 import { RiskSimulator } from '@/components/simulator';
 import { fmtTok, priceWad, toWadUnits } from '@/components/hedgora-ui';
 import { SKIP_TEXT } from '@/lib/hedgora';
@@ -53,7 +56,19 @@ export default function SimulatorPage() {
   return (
     <div className="page-container">
       <PageHeader title="Risk Simulator" sub="See what a price move does to a loan and what your protection would repay. Nothing here sends a transaction." />
+      <PageHero id="sim-hero" title="Try a price fall before it happens" art={<SimArt />}
+        body="Move the price and compare the same loan with and without a repayment." />
       <RiskSimulator positions={positions} policies={policies} onchain={onchain} />
+      <section className="card" aria-labelledby="sim-flow">
+        <h2 id="sim-flow" className="card-title mb-4">What the simulator follows</h2>
+        <ol className="list-plain flow-row">
+          <li><span className="icon-tile is-danger" aria-hidden><ITrendDown size={20} /></span><b>The price falls</b><span>Your collateral is worth less.</span></li>
+          <li className="flow-arrow" aria-hidden><IArrowRight size={20} /></li>
+          <li><span className="icon-tile is-warning" aria-hidden><IGauge size={20} /></span><b>The trigger is reached</b><span>The health factor hits the level you set.</span></li>
+          <li className="flow-arrow" aria-hidden><IArrowRight size={20} /></li>
+          <li><span className="icon-tile is-success" aria-hidden><IVault size={20} /></span><b>The reserve repays</b><span>Within your limits, so the debt is smaller.</span></li>
+        </ol>
+      </section>
       <details className="card fold">
         <summary>How the estimate is computed</summary>
         <p className="small secondary measure mt-2">Health factor = collateral × price × liquidation threshold ÷ debt, for one collateral, with the same integer arithmetic and rounding as the ProtectionManager contract.

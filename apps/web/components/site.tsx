@@ -1,13 +1,13 @@
 'use client';
 
-/** Header and footer of the public pages (landing and docs). No wallet code here: these pages must not load wagmi. */
+/** Header and footer of the docs. No wallet code here: the public pages must not load wagmi. The landing has its own (components/landing/parts.tsx). */
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { NETWORKS } from '@/lib/chain';
 import { IClose, IMenu, IMoon, ISun } from './icons';
 import { BrandMark, NetworkSwitch } from './network-switch';
 
-const NAV = [['How it works', '/#how'], ['Simulator', '/#simulator'], ['Features', '/#features'], ['Security', '/#security'], ['Docs', '/docs']] as const;
+const NAV = [['Product', '/#product'], ['How it works', '/#system'], ['The app', '/#app'], ['Security', '/#security'], ['Docs', '/docs']] as const;
 
 /** Same stored choice as the app's theme switch. */
 function SiteTheme() {
