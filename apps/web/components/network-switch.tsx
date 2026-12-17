@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { NETWORKS, NETWORK_IDS, type NetworkId } from '@/lib/chain';
-import { fmtBlock, setSelectedNetwork, useNetworkStatus, useSelectedNetwork } from '@/lib/network';
+import { setSelectedNetwork, useNetworkStatus, useSelectedNetwork } from '@/lib/network';
 import { ICheck, IChevronDown } from './icons';
 import { useDismiss } from './use-dismiss';
 
@@ -31,8 +31,8 @@ function NetworkOption({ id, active, onPick }: { id: NetworkId; active: boolean;
   return (
     <button role="menuitemradio" aria-checked={active} className="net-option" onClick={onPick}>
       <NetLogo id={id} />
-      <span className="net-option-name">{NETWORKS[id].label}<small>Chain {NETWORKS[id].chainId} · {st.state === 'online' ? `block ${fmtBlock(st.block)}` : st.state === 'offline' ? 'RPC not answering' : 'checking'}{NETWORKS[id].readOnly ? ' · read-only' : ''}</small></span>
-      {active && <ICheck size={17} />}
+      <span>{NETWORKS[id].label}{st.state === 'offline' && <span className="sr-only">, offline</span>}</span>
+      {active && <ICheck size={15} />}
     </button>
   );
 }

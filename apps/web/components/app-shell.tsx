@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { shortAddr, useApp } from '@/lib/app-state';
 import { explorerAddress, networkByChainId } from '@/lib/chain';
-import { fmtBlock, useNetworkStatus } from '@/lib/network';
+import { useNetworkStatus } from '@/lib/network';
 import { fmtTok } from './hedgora-ui';
 import { BrandMark, NetworkSwitch } from './network-switch';
 import { ThemeToggle } from './theme-toggle';
@@ -66,14 +66,13 @@ function BottomBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean
   );
 }
 
-/** What the selected network's public RPC answered last. Nothing here is a claim about the keeper or the contracts. */
+/** Whether the selected network's public RPC answers. Nothing here is a claim about the keeper or the contracts. */
 function SystemStatus() {
   const { net } = useApp();
   const st = useNetworkStatus(net.id);
   return (
     <div className="sys-status">
       <div><span>{net.label} RPC</span><b><span className={`status-dot ${st.state === 'online' ? '' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />{st.state === 'online' ? 'Online' : st.state === 'offline' ? 'Offline' : 'Checking'}</b></div>
-      <div><span>Latest block</span><b className="num">{fmtBlock(st.block)}</b></div>
     </div>
   );
 }
