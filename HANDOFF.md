@@ -295,25 +295,22 @@ Stack: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript 7, viem 2.58, 
 
 | File | Vai trò |
 |---|---|
-| `app/page.tsx` | Landing. Hero gồm `HeroArt` (WebGL core + annotation) và `HeroStrip` (5 hệ sinh thái), CTA chính "Launch app". Sau đó là 9 mục: 01 Risk, 02 How it works (`ProtectionFlow` + Arc facts), 03 Policy, 04 Reserve, 05 The app (`AppTour`), 06 Evidence, 07 Security (`SecurityActors`), 08 Status (`BuildStatus`), 09 Access (đã bỏ khối Risk disclosure theo yêu cầu; dòng "not audited" vẫn ở footer và FAQ) |
-| `components/landing-app.tsx` | `AppTour` (6 ô xem trước màn hình app, không có số liệu mẫu: khung trống, chú giải mức rủi ro, loại sự kiện; simulator dùng kịch bản giả định của chính simulator; ô mạng đọc block thật; nhãn Needs deployment / Works now / Live), `SecurityActors` (4 vai trò: được làm / không được làm), `BuildStatus` (Built / Next / Planned) |
-| `app/docs/page.tsx` | Docs có 10 mục; sơ đồ 13 node `ArchitectureDiagram` nằm ở mục 09. FAQ nằm ở đây |
-| `app/(app)/*` | dashboard, markets, positions, protection, reserve, simulator, assistant, activity, settings |
-| `components/landing-parts.tsx` | `SiteNav`, `BrandMark`, `NetworkStatus`, `HeroArt` + `ANNOTATIONS`, `HeroStrip`, `SiteFooter` |
-| `components/landing-sections.tsx` | `RiskStudy`, `PolicyLab`, `ReserveFlow` (SVG) |
-| `components/protection-flow.tsx` | Luồng 3 bước Monitor → Trigger → Repay, có icon và tự chuyển bước active |
-| `components/luminous-core.tsx`, `lib/core-scene.ts` | Artwork WebGL (three.js) có fallback SVG. Không tự chạy khi người dùng bật reduced-motion, màn hình nhỏ hoặc máy yếu |
-| `components/app-shell.tsx` | Sidebar, topbar, `PageHeader` |
+| `app/page.tsx` + `app/landing.css` | Landing: hero có mô phỏng (`HeroSim`), dải tích hợp, so sánh hai khoản vay thật trên testnet, 3 bước, simulator, tính năng, bảo mật, FAQ, CTA. Không nạp wagmi |
+| `components/hero-sim.tsx`, `components/landing-sim.tsx`, `components/landing-example.ts` | Mô phỏng trên landing. Mọi số lấy từ `examplePath()` dùng chính `compute()` của app, gắn nhãn Simulation |
+| `components/site.tsx` + `app/site.css` | `SiteNav`, `SiteFooter` dùng chung cho landing và docs; `components/faq.tsx` là FAQ dùng chung; `components/reveal.tsx` hiện dần khi cuộn |
+| `app/docs/page.tsx` + `app/docs/docs.css` | Docs 3 cột: User guide và Developer documentation, tìm kiếm trên chính nội dung trang (`components/docs-nav.tsx`), `components/code-block.tsx`, sơ đồ `components/architecture.tsx` |
+| `app/(app)/*` + `app/(app)/app.css` | home, markets, positions, protect (wizard 4 bước), reserve, topup, simulator, assistant, activity, settings |
+| `components/cards.tsx`, `components/charts.tsx`, `components/loan-view.tsx`, `components/art.tsx` | Thẻ dùng chung (Metric, Action, Info, Chart), `HealthChart`, `HealthGauge`, `Donut`, biểu đồ theo khoản vay, hình minh hoạ SVG |
+| `components/app-shell.tsx` | Sidebar thu gọn được (nhớ lựa chọn), topbar, breadcrumb, thanh dưới trên điện thoại, `PageHeader` |
 | `lib/abi.ts` | ABI sinh từ đúng bản build đã deploy và verify (solc 0.8.28). Không sửa tay; build lại contract thì sinh lại |
 | `lib/hedgora.ts` | Lớp đọc: `readPortfolio(net, owner)` đọc reserve, vị thế, policy, `quote` tại **một block** (multicall batch qua Multicall3); `readActivity` gộp log từ API explorer (Blockscout, đủ lịch sử, bị rate limit 429, index trễ vài giây) với log 5.000 block gần nhất từ RPC (RPC public từ chối range lớn hơn); `explainError` giải mã revert thành câu dễ hiểu |
 | `lib/portfolio.tsx` | `PortfolioProvider` (bọc các trang app trong `app/(app)/layout.tsx`): dữ liệu live, poll 20 s, `send(title, steps)` chạy từng bước simulate → ký ví → chờ receipt, dừng ở bước lỗi, rồi đọc lại |
 | `components/hedgora-ui.tsx` | `TxPanel` (tiến trình giao dịch + link explorer), `AmountField`, `NumField`, `LiveData` (loading/lỗi/stale/paused), `BlockStamp`, `fmtTok` (cắt bớt, không làm tròn lên), `parseAmount`, `priceAtHf`, `hfAfter` |
 | `components/get-started.tsx` | Thẻ "Get started" trên Dashboard: 7 bước, tự đánh dấu từ dữ liệu on-chain, có deep link `/positions?manage=<market>&op=<mint|collateral|borrow|…>`; ẩn theo từng ví (localStorage) |
 | `components/price-lab.tsx` | "Testnet price lab" trên Positions (`#price-lab`): chủ feed mock đổi giá (−30…+10%, giá tuỳ ý, làm mới giá cũ) và xem HF/trigger trước khi ký; ví khác chỉ xem |
-| `components/activity-table.tsx` | Bảng sự kiện (trang Activity) và danh sách gọn (Dashboard) |
+| `components/activity-list.tsx` | Danh sách sự kiện gom theo ngày và ngăn kéo chi tiết giao dịch (Activity, Dashboard) |
 | `components/source-gate.tsx` | `SourceGate` quyết định hiển thị gì theo nguồn dữ liệu (disconnected / wrong-network / live). Còn có `LiveWalletCard`, `NotDeployed`, `DeploymentCard` |
 | `components/ui.tsx` | Các component UI cơ bản, `TokenIcon` (ảnh trong `public/tokens`) |
-| `components/charts.tsx` | Chart SVG tự viết (`RiskCurve` có prop `sign` để hiển thị $ hoặc €), `AllocationBar` có prop `unit` |
 | `lib/chain.ts` | `NETWORKS.testnet` / `NETWORKS.mainnet` (chain có `contracts.multicall3`, RPC, explorer, tokens USDC/EURC/cirBTC, infra, deployment, `deployBlock`, `markets` (`MarketRef`: market, adapter, feed, collateral; mock chỉ gắn với `TESTNET_CORE`), `realFunds`), `TESTNET_CORE`, `TESTNET_MOCKS`, `networkByChainId`, `explorerAddress(net, a)`, `notDeployedReason(net)`, `CCTP_DOMAIN_ARC`, `ECOSYSTEM` |
 | `lib/risk.ts` | Risk engine BigInt WAD (1e18): `compute`, `validatePolicy`, `hfAtPrice`, `fmtMoney`, … |
 | `lib/types.ts` | Kiểu dữ liệu `Position`, `Policy`, `PolicyStatus`, `ReserveLedger` (không có dữ liệu) |
@@ -372,25 +369,18 @@ Không dùng được hoặc chưa xác minh:
 
 ---
 
-## 7. Design system "Luminous"
+## 7. Design system (từ 2026-12-17, nhánh `ui-redesign`)
 
-- **Màu và chữ:**
-  - Nền đen `#000`, màu nhấn ice-blue `#B4DFFF` (`--accent`).
-  - Font Geist (`--font-ui`) và Geist Mono (`--font-data`), nạp qua `next/font`.
-  - Token màu nằm trong `:root, [data-theme='dark']` ở đầu `globals.css`.
-  - Landing và docs luôn ở dark theme (wrapper `.landing-root[data-theme=dark]`).
-- **Hình khối:** góc vuông (radius 2–6px), lưới kỹ thuật (`.technical-canvas`), nút `.luminous-button`, tiêu đề `.editorial-heading`.
-- **Nhãn:**
-  - Mặc định dùng nhãn sans, viết hoa đầu câu, bằng `.label`.
-  - Hạn chế nhãn dạng `[ BRACKET ]` và chữ mono. Mono chỉ còn ở:
-    - số thứ tự mục ("01 / The risk");
-    - annotation quanh core trên hero (`POLICY_LAYER`…);
-    - hai nhãn trong SVG reserve (`STABLE_RESERVE`, `REPAY_EXECUTOR`);
-    - con số và địa chỉ.
-- **Running light:** chỉ dùng ở trạng thái active (xem mục 2.6).
-- **Trang chủ phải gọn:** chủ dự án từng phàn nàn "nhiều chữ, rối". Mỗi mục chỉ có một tiêu đề, một hình minh họa và ít chữ. Thêm điểm nhấn bằng icon token hoặc hình minh họa, không thêm đoạn văn.
-- **Hệ sinh thái** (Arc, Aave V4, Chainlink, Circle USDC, Morpho) nằm trong `HeroStrip` ngay dưới hero. Chủ dự án muốn nó **gắn vào trang chủ hiện có**, không tách thành một section mới.
-- **Chuyển động:** luôn tôn trọng `prefers-reduced-motion`.
+Thay cho bộ "Luminous" cũ (nền đen, góc vuông, WebGL).
+
+- **Token** nằm ở đầu `apps/web/app/globals.css`, có đủ bộ dark (mặc định) và light. Nền navy, primary xanh dương, teal cho trạng thái an toàn. Không viết màu cứng trong component.
+- **Nút đặc dùng `--primary-fill`, không dùng `--primary`:** chữ trắng trên `#4F8CFF` chỉ đạt 3.2:1. Chữ xanh trên nền `--primary-soft` dùng `--primary-on-soft`.
+- **CSS layer:** `@layer app, utilities`. `globals.css` giữ token, component chung, khung app; mỗi vùng có file riêng (`app/(app)/app.css`, `site.css`, `landing.css`, `docs/docs.css`). Không cần `!important`.
+- **Chữ:** Geist; Geist Mono chỉ cho địa chỉ, hash và mã.
+- **Landing và docs theo theme người dùng chọn**, không còn ép dark.
+- **Trang chủ phải gọn:** chủ dự án từng phàn nàn "nhiều chữ, rối".
+- **Chuyển động:** chỉ transform/opacity, luôn tôn trọng `prefers-reduced-motion`. `page-in` không bắt đầu từ `opacity: 0` vì sẽ làm LCP chậm (đo được 0.9 s → 6.8 s).
+- **Vùng cuộn ngang phải có `position: relative`**, nếu không các nhãn `.sr-only` bên trong làm cả trang tràn ngang.
 
 ---
 
@@ -418,7 +408,8 @@ Sau mỗi thay đổi:
 4. Kiểm tra mỗi route:
    - `document.documentElement.scrollWidth - innerWidth === 0` (không tràn ngang);
    - không có `console.error` hay `pageerror`.
-5. Với landing, chụp **từng section** theo id (`product`, `system`, `policy`, `reserve`, `app`, `evidence`, `security`, `status`, `access`). Ảnh chụp full-page bị vỡ ô khi có WebGL. Chờ khoảng 5 giây để core chuyển sang `data-mode="animated"`.
+5. Với landing, cuộn hết trang trước khi chụp full-page: các mục `[data-reveal]` chỉ hiện khi vào khung nhìn.
+6. Thao tác tiền chạy trên fork, không gửi gì lên testnet: `anvil --fork-url https://rpc.testnet.arc.io --port 8547 --chain-id 5042002`, rồi `node e2e/protect-fork.cjs` (khoản vay mới → bảo vệ) và `node e2e/actions-fork.cjs` (nạp thêm, tạm dừng, vay, trả, thế chấp, dừng, nạp và rút reserve, ví từ chối). anvil không mô phỏng được chuyển USDC native trong contract, nên dùng thị trường EURC và đặt số dư EURC bằng `anvil_setStorageAt` (slot 9).
 
 Ví dụ smoke test (Playwright cài riêng ngoài repo, dùng `channel: 'chrome'`):
 
