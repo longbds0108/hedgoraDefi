@@ -51,10 +51,13 @@ export default function SimulatorPage() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Risk simulator" sub="Stress-test a position and policy with the same integer arithmetic and rounding as ProtectionManager. Estimates only, never a transaction." />
-      <RiskSimulator variant="full" positions={positions} policies={policies} onchain={onchain} />
-      <p className="tiny muted">Single-collateral model, as in the testnet mock market: HF = collateral × price × LT / debt, with the collateral value truncated to the debt token&apos;s 6 decimals.
-        &quot;Start from&quot; lists the connected wallet&apos;s live positions; for a protected position the on-chain quote() is shown next to the estimate. Real adapters must follow each protocol&apos;s own risk model.</p>
+      <PageHeader title="Risk Simulator" sub="See what a price move does to a loan and what your protection would repay. Nothing here sends a transaction." />
+      <RiskSimulator positions={positions} policies={policies} onchain={onchain} />
+      <details className="card fold">
+        <summary>How the estimate is computed</summary>
+        <p className="small secondary measure mt-2">Health factor = collateral × price × liquidation threshold ÷ debt, for one collateral, with the same integer arithmetic and rounding as the ProtectionManager contract.
+          &quot;Start from&quot; lists the connected wallet&apos;s loans; for a protected loan the contract&apos;s own quote is shown next to the estimate. Other lending protocols follow their own risk model.</p>
+      </details>
     </div>
   );
 }

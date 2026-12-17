@@ -2,12 +2,21 @@
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/app-shell';
-import { Kv, Switch } from '@/components/ui';
-import { ISend, ISpark } from '@/components/icons';
+import { HfValue, Kv, Notice, Switch } from '@/components/ui';
+import { IClock, ICopy, IGauge, IPlus, ISend, IShield, ISliders, ISpark, ITrendDown, IVault } from '@/components/icons';
+import { byRisk } from '@/components/loan-view';
+import { copyText } from '@/components/toast';
 import { useApp, shortAddr } from '@/lib/app-state';
 import { usePortfolio } from '@/lib/portfolio';
 
-const PROMPTS = ['Explain my health factor', 'What happens if BTC falls 20%?', 'How much reserve do I need?', 'Draft a protection policy for me', 'Why did the keeper skip my policy?'];
+const PROMPTS: { text: string; icon: ReactNode }[] = [
+  { text: 'Is my loan safe?', icon: <IShield size={18} /> },
+  { text: 'What happens if BTC drops 20%?', icon: <ITrendDown size={18} /> },
+  { text: 'How much reserve do I need?', icon: <IVault size={18} /> },
+  { text: 'Explain my Health Factor.', icon: <IGauge size={18} /> },
+  { text: 'Help me create a protection policy.', icon: <ISliders size={18} /> },
+  { text: 'Why did the keeper skip my policy?', icon: <IClock size={18} /> },
+];
 type Msg = { role: 'user' | 'assistant'; content: string; error?: boolean; basis?: string };
 const BASIS: Record<string, string> = {
   ok: 'Based on the on-chain snapshot',
@@ -74,69 +83,81 @@ export default function AssistantPage() {
   const active = data?.policies.filter((p) => p.status === 'active' || p.status === 'paused').length ?? 0;
   const withDebt = data?.positions.filter((p) => p.debt > 0n).length ?? 0;
 
+  const riskiest = [...(data?.positions ?? [])].filter((p) => p.hf !== null).sort(byRisk)[0];
+  const policyFor = data?.policies.find((p) => p.id === riskiest?.livePolicyId);
+
   return (
     <div className="page-container">
-      <PageHeader title="AI assistant" sub="Read-only. It can explain and draft, never sign." />
+      <PageHeader title="AI Assistant" sub="Ask about your loans in plain words. It explains and drafts; it cannot sign or send anything."
+        actions={msgs.length > 0 && <button className="btn btn-secondary" onClick={() => { abortRef.current?.abort(); setMsgs([]); setBusy(false); }}><IPlus size={17} />New conversation</button>} />
       <div className="chat-layout">
-        <aside className="card chat-history stack-sm" aria-label="Conversation">
-          <div className="card-title">Conversation</div>
-          <p className="tiny muted">Kept in this tab only. Nothing is stored after you leave the page.</p>
-          {msgs.length > 0 && <button className="btn btn-secondary btn-sm" onClick={() => { abortRef.current?.abort(); setMsgs([]); setBusy(false); }}>New conversation</button>}
-        </aside>
-
         <section className="card chat-main" aria-label="Chat">
-          <div className="between">
-            <div className="row"><ISpark className="t-primary" /><span className="card-title">Assistant</span></div>
-            <span className="badge">{status === null ? <>Checking…</> : ready ? <><span className="status-dot" />{status.provider} · {status.model}</> : <><span className="status-dot is-idle" />Not configured</>}</span>
-          </div>
           <div className="chat-thread" aria-live="polite">
             {msgs.length === 0 ? (
-              <div className="stack chat-empty">
-                <span className="eyebrow c-muted">Ask about your loans and protection</span>
-                <span className="tiny muted">Answers use the on-chain snapshot read by the server at the moment you ask. The model explains; it never signs or sends anything.</span>
+              <div className="chat-empty">
+                <span className="chat-avatar is-lg" aria-hidden><ISpark size={28} /></span>
+                <h2>How can I help with your loan?</h2>
+                <p className="muted">{canShare && share ? 'Answers use your positions read from the chain when you ask.' : 'Ask a general question, or connect a wallet for answers about your own loans.'}</p>
+                {status && !ready && <Notice tone="warning" role="status" title="The assistant is not available">No AI provider is configured on this server. Every other page works without it.</Notice>}
+                <div className="prompt-grid">
+                  {PROMPTS.map((p) => <button key={p.text} type="button" className="prompt-card" disabled={!ready || busy} onClick={() => ask(p.text)}><span className="icon-tile is-sm" aria-hidden>{p.icon}</span>{p.text}</button>)}
+                </div>
               </div>
-            ) : msgs.map((m, i) => (
-              <div key={i} className={`chat-msg is-${m.role}${m.error ? ' is-error' : ''}`}>
-                {m.role === 'assistant' && !m.content && busy ? <span className="muted tiny">Reading on-chain data and thinking…</span> : m.role === 'assistant' && !m.error ? <Markdown text={m.content} /> : m.content}
-                {m.role === 'assistant' && m.basis && m.content && <div className={`tiny ${m.basis.startsWith('The on-chain snapshot could not') ? 't-warning' : 'muted'} mt-2`}>{m.basis}</div>}
-              </div>
-            ))}
+            ) : msgs.map((m, i) => {
+              const thinking = m.role === 'assistant' && !m.content && busy;
+              return (
+                <div key={i} className={`chat-row is-${m.role}`}>
+                  {m.role === 'assistant' && <span className="chat-avatar" aria-hidden><ISpark size={17} /></span>}
+                  <div className={`chat-msg is-${m.role}${m.error ? ' is-error' : ''}`}>
+                    {thinking ? <span className="typing" role="status"><span className="sr-only">Reading on-chain data and thinking</span><i /><i /><i /></span> : m.role === 'assistant' && !m.error ? <Markdown text={m.content} /> : m.content}
+                    {m.role === 'assistant' && m.content && !m.error && (
+                      <div className="chat-meta">
+                        {m.basis && <span className={m.basis.startsWith('The on-chain snapshot could not') ? 't-warning' : 'muted'}>{m.basis}</span>}
+                        {!(busy && i === msgs.length - 1) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => copyText(m.content, 'Answer copied')}><ICopy size={15} />Copy</button>}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
             <div ref={endRef} />
           </div>
-          <div className="chip-row" aria-label="Suggested prompts">
-            {PROMPTS.map((p) => <button key={p} className="chip" disabled={!ready || busy} onClick={() => ask(p)}>{p}</button>)}
+          <div className="chat-compose">
+            <form className="input-group" onSubmit={(e) => { e.preventDefault(); ask(input); }}>
+              <input aria-label="Message" placeholder={status === null ? 'Checking the assistant…' : ready ? 'Ask about your loans or reserve' : 'Assistant unavailable'} value={input} maxLength={4000}
+                onChange={(e) => setInput(e.target.value)} disabled={!ready} />
+              <button className="btn btn-primary btn-sm" type="submit" disabled={!ready || busy || !input.trim()} aria-label="Send"><ISend size={17} /></button>
+            </form>
+            <p className="tiny muted m-0">AI answers can be wrong. Check the figures on My Positions before you sign anything. Not financial advice.</p>
           </div>
-          <form className="input-group" onSubmit={(e) => { e.preventDefault(); ask(input); }}>
-            <input className="text-ui" aria-label="Message" placeholder={ready ? 'Ask about your health factor, reserve or policy…' : 'Assistant unavailable'} value={input} maxLength={4000}
-              onChange={(e) => setInput(e.target.value)} disabled={!ready} />
-            <button className="icon-btn" type="submit" disabled={!ready || busy || !input.trim()} aria-label="Send"><ISend size={16} /></button>
-          </form>
-          <p className="tiny muted m-0">AI answers can be wrong. Check numbers on the Positions and Protection screens before you sign anything. Not financial advice.</p>
         </section>
 
-        <aside className="card stack chat-context" aria-label="Context">
-          <div className="card-title">Context</div>
+        <aside className="card stack chat-context" aria-label="Portfolio context">
+          <h2 className="card-title">Portfolio context</h2>
           {canShare ? (
             <>
               <div className="between"><span className="small">Share my on-chain positions</span><Switch checked={share} onChange={setShare} label="Share on-chain positions" /></div>
               <Kv items={[
-                ['Wallet', shortAddr(address!)],
+                ['Wallet', <span key="w" className="mono">{shortAddr(address!)}</span>],
                 ['Network', net.label],
-                ['Positions with debt', data ? String(withDebt) : '…'],
-                ['Live policies', data ? String(active) : '…'],
+                ['Loans', data ? String(withDebt) : '…'],
+                ['Protected', data ? String(active) : '…'],
+                ...(riskiest ? [['Lowest health factor', <HfValue key="h" hf={riskiest.hf} trigger={policyFor?.params.trigger} />] as [string, ReactNode]] : []),
               ]} />
               <p className="tiny muted">When on, the server reads your reserves, positions and policies from the contracts and sends those figures to {status?.provider ?? 'the model provider'}. Your address, keys and signing rights are never sent.</p>
             </>
           ) : (
             <p className="small muted">{source === 'live' ? `Hedgora is not deployed on ${net.label}, so there is nothing on-chain to share.` : 'Connect a wallet on Arc Testnet to let the assistant read your positions. General questions work without it.'}</p>
           )}
+          <hr className="divider" />
+          <p className="tiny muted">The conversation stays in this tab and is gone when you leave the page.{ready && status ? ` Model: ${status.provider} ${status.model}.` : ''}</p>
         </aside>
       </div>
     </div>
   );
 }
 
-/** Small, safe Markdown subset: headings, lists, bold, inline code. No HTML is ever injected. */
+/** Small, safe Markdown subset: headings, lists, tables, bold, inline code. No HTML is ever injected. */
 function Markdown({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
   let list: string[] = [];
@@ -147,8 +168,21 @@ function Markdown({ text }: { text: string }) {
     blocks.push(ordered ? <ol key={blocks.length}>{items}</ol> : <ul key={blocks.length}>{items}</ul>);
     list = [];
   };
+  let rows: string[][] = [];
+  const flushTable = () => {
+    if (!rows.length) return;
+    const [head, ...body] = rows.filter((r) => !r.every((c) => /^:?-+:?$/.test(c)));
+    if (head) blocks.push(
+      <div key={blocks.length} className="data-table-wrapper"><table className="data-table">
+        <thead><tr>{head.map((c, i) => <th key={i}>{inline(c)}</th>)}</tr></thead>
+        <tbody>{body.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{inline(c)}</td>)}</tr>)}</tbody>
+      </table></div>);
+    rows = [];
+  };
   for (const raw of text.split('\n')) {
     const line = raw.trimEnd();
+    if (/^\s*\|.*\|\s*$/.test(line)) { flush(); rows.push(line.trim().slice(1, -1).split('|').map((c) => c.trim())); continue; }
+    flushTable();
     const ul = line.match(/^\s*[-*•]\s+(.*)$/), ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
     if (ul || ol) {
       if (list.length && ordered !== !!ol) flush();
@@ -159,7 +193,7 @@ function Markdown({ text }: { text: string }) {
     const h = line.match(/^#{1,6}\s+(.*)$/);
     blocks.push(h ? <p key={blocks.length} className="chat-h">{inline(h[1])}</p> : <p key={blocks.length}>{inline(line)}</p>);
   }
-  flush();
+  flush(); flushTable();
   return <>{blocks}</>;
 }
 function inline(s: string): ReactNode {

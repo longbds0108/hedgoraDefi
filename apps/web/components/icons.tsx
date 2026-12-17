@@ -51,3 +51,14 @@ export const IRefresh = mk(<><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8" /><path d="
 export const IFlask = mk(<><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3" /><path d="M7 15h10" /></>);
 export const IGauge = mk(<><path d="M4 16a8 8 0 1 1 16 0" /><path d="m12 16 4-5" /></>);
 export const ISend = mk(<path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7Z" />);
+export const IBook = mk(<><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z" /><path d="M4 20.5A2.5 2.5 0 0 0 6.5 21H20v-3M8.5 7.5h7" /></>);
+export const ISwitch = mk(<><path d="M4 8h13M13.5 4.5 17 8l-3.5 3.5" /><path d="M20 16H7M10.5 12.5 7 16l3.5 3.5" /></>);
+export const IBridge = mk(<><path d="M12 3v11M7.5 9.5 12 14l4.5-4.5" /><path d="M4 15v3.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V15" /></>);
+export const ICoins = mk(<><ellipse cx="9" cy="7" rx="5.5" ry="2.8" /><path d="M3.5 7v5c0 1.5 2.5 2.8 5.5 2.8" /><ellipse cx="15" cy="13" rx="5.5" ry="2.8" /><path d="M9.5 13v5c0 1.5 2.5 2.8 5.5 2.8s5.5-1.3 5.5-2.8v-5" /></>);
+export const ITrendDown = mk(<><path d="m3 7 6 6 4-4 8 8" /><path d="M21 11v6h-6" /></>);
+export const IClock = mk(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>);
+export const ISliders = mk(<><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>);
+export const IBell = mk(<><path d="M6 10a6 6 0 1 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7Z" /><path d="M10 20.5a2.2 2.2 0 0 0 4 0" /></>);
+export const ICode = mk(<path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5" />);
+export const IReceipt = mk(<><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" /><path d="M9 8h6M9 12h6" /></>);
+export const IDebt = mk(<><rect x="3" y="6" width="18" height="12" rx="2.5" /><circle cx="12" cy="12" r="2.6" /><path d="M6.5 12h.01M17.5 12h.01" /></>);

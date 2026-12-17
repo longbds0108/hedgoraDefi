@@ -6,8 +6,9 @@ import { useApp } from '@/lib/app-state';
 import { explorerAddress, explorerTx } from '@/lib/chain';
 import { usePortfolio, type TxStepState } from '@/lib/portfolio';
 import type { PositionLive } from '@/lib/hedgora';
-import { Button, ErrorState, Notice, Skeleton, TxStatus, type TxState } from './ui';
-import { IRefresh } from './icons';
+import { Button, ErrorState, Notice, Skeleton, TokenIcon, TxStatus, type TxState } from './ui';
+import { RangeInput } from './range-input';
+import { IClose, IRefresh } from './icons';
 
 /* ---------- numbers ---------- */
 /** Token amount, truncated (never rounded up), grouped. */
@@ -31,7 +32,14 @@ export const plain = (x: bigint, decimals: number) => {
 };
 export const toWadUnits = (x: bigint, decimals: number) => x * 10n ** BigInt(18 - decimals);
 export const ago = (secs: number) => secs < 60 ? `${Math.max(0, Math.round(secs))} s` : secs < 3600 ? `${Math.round(secs / 60)} min` : secs < 86400 ? `${(secs / 3600).toFixed(1)} h` : `${Math.round(secs / 86400)} d`;
-export const fmtDate = (t: number) => new Date(t * 1000).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** Time zone for dates on screen, chosen in Settings. Daily limits always use the UTC day. */
+export type Tz = 'local' | 'utc';
+export const TZ_KEY = 'hedgora:tz';
+export const savedTz = (): Tz => { try { return localStorage.getItem(TZ_KEY) === 'utc' ? 'utc' : 'local'; } catch { return 'local'; } };
+export const fmtDate = (t: number) => {
+  const utc = savedTz() === 'utc';
+  return `${new Date(t * 1000).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', ...(utc ? { timeZone: 'UTC' } : {}) })}${utc ? ' UTC' : ''}`;
+};
 
 /** Oracle price as WAD, quoted in the debt asset. */
 export const priceWad = (p: PositionLive) => toWadUnits(p.price, p.feedDecimals);
@@ -50,45 +58,61 @@ export function hfAfter(p: PositionLive, dDebt: bigint, dValue = 0n): bigint | n
 export const oracleAge = (p: PositionLive, blockTime: number) => blockTime - p.priceUpdatedAt;
 
 /* ---------- inputs ---------- */
-export function AmountField({ label, value, onChange, symbol, max, maxLabel, decimals, hint, error, disabled }: {
+const SHARES = [25, 50, 75] as const;
+/**
+ * Token amount. The text typed here is what the caller parses: shortcuts and Max write an exact decimal string of the
+ * base-unit amount, never a rounded one. `balance` is the line above the shortcuts ("Wallet 12.00 USDC").
+ */
+export function AmountField({ label, value, onChange, symbol, max, maxLabel, decimals, hint, error, disabled, shortcuts, balance }: {
   label: string; value: string; onChange: (v: string) => void; symbol: string; decimals: number;
-  max?: bigint; maxLabel?: string; hint?: ReactNode; error?: string | null; disabled?: boolean;
+  max?: bigint; maxLabel?: string; hint?: ReactNode; error?: string | null; disabled?: boolean; shortcuts?: boolean; balance?: ReactNode;
 }) {
   const id = useId();
+  const off = disabled || max === undefined || max <= 0n;
+  const pick = (x: bigint) => onChange(plain(x, decimals));
   return (
     <div className="field">
-      <label className="field-label" htmlFor={id}>{label}</label>
-      <div className="input-group" data-invalid={!!error}>
-        <input id={id} inputMode="decimal" placeholder="0.00" value={value} disabled={disabled} autoComplete="off"
-          onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} aria-describedby={error ? `${id}-e` : `${id}-h`} />
-        {max !== undefined && <button type="button" className="btn btn-ghost btn-sm mr-1" disabled={disabled || max <= 0n}
-          onClick={() => onChange(plain(max, decimals))}>{maxLabel ?? 'Max'}</button>}
-        <span className="suffix">{symbol}</span>
+      <div className="field-label"><label htmlFor={id}>{label}</label>{balance && <span className="tiny muted">{balance}</span>}</div>
+      <div className="amount" data-invalid={!!error}>
+        <div className="amount-row">
+          <input id={id} inputMode="decimal" placeholder="0.00" value={value} disabled={disabled} autoComplete="off"
+            onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} aria-describedby={error ? `${id}-e` : hint ? `${id}-h` : undefined} />
+          {value !== '' && !disabled && <button type="button" className="amount-clear" onClick={() => onChange('')} aria-label={`Clear ${label.toLowerCase()}`}><IClose size={15} /></button>}
+          <span className="amount-token"><TokenIcon symbol={symbol} size={24} />{symbol}</span>
+        </div>
+        {max !== undefined && (
+          <div className="pct-row">
+            {shortcuts && SHARES.map((p) => <button key={p} type="button" disabled={off} aria-pressed={!off && value !== '' && value === plain((max * BigInt(p)) / 100n, decimals)} onClick={() => pick((max * BigInt(p)) / 100n)}>{p}%</button>)}
+            <button type="button" disabled={off} aria-pressed={!off && value === plain(max, decimals)} onClick={() => pick(max)}>{maxLabel ?? 'Max'}</button>
+          </div>
+        )}
       </div>
       {error ? <span className="field-error" id={`${id}-e`}>{error}</span> : hint ? <span className="field-hint" id={`${id}-h`}>{hint}</span> : null}
     </div>
   );
 }
 
-export function NumField({ label, value, onChange, suffix, hint, error }: { label: string; value: string; onChange: (v: string) => void; suffix?: string; hint?: ReactNode; error?: string | null }) {
+/** A number typed or dragged: with `range`, a slider under the field moves the same string value. */
+export function NumField({ label, value, onChange, suffix, hint, error, range, tip }: {
+  label: string; value: string; onChange: (v: string) => void; suffix?: string; hint?: ReactNode; error?: string | null;
+  range?: { min: number; max: number; step: number; dp?: number }; tip?: ReactNode;
+}) {
   const id = useId();
   return (
     <div className="field">
-      <label className="field-label" htmlFor={id}>{label}</label>
+      <div className="field-label"><label htmlFor={id}>{label}</label>{tip}</div>
       <div className="input-group" data-invalid={!!error}>
-        <input id={id} inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} autoComplete="off" />
+        <input id={id} inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} autoComplete="off" aria-describedby={error || hint ? `${id}-d` : undefined} />
         {suffix && <span className="suffix">{suffix}</span>}
       </div>
-      {error ? <span className="field-error">{error}</span> : hint ? <span className="field-hint">{hint}</span> : null}
+      {range && <RangeInput label={`${label}, slider`} min={range.min} max={range.max} step={range.step} value={Number(value.replace(/,/g, '')) || 0} onChange={(n) => onChange(n.toFixed(range.dp ?? 0))} />}
+      {error ? <span className="field-error" id={`${id}-d`}>{error}</span> : hint ? <span className="field-hint" id={`${id}-d`}>{hint}</span> : null}
     </div>
   );
 }
 
 /* ---------- transaction progress ---------- */
-const STEP: Record<TxStepState, { state: TxState; note?: string }> = {
-  waiting: { state: 'pending' }, simulating: { state: 'pending', note: 'Checking on-chain' }, signing: { state: 'wallet' },
-  mining: { state: 'confirming', note: 'Confirming on Arc' }, done: { state: 'confirmed' }, failed: { state: 'failed' },
-};
+const STEP: Record<TxStepState, TxState> = { waiting: 'pending', simulating: 'preparing', signing: 'wallet', mining: 'confirming', done: 'confirmed', failed: 'failed' };
 export function TxPanel() {
   const { run, clearRun, busy } = usePortfolio();
   const { net } = useApp();
@@ -96,7 +120,8 @@ export function TxPanel() {
   return (
     <TxStatus title={run.title} done={run.done} ok={run.ok} onDismiss={busy ? undefined : clearRun}
       steps={run.steps.map((s) => ({
-        label: s.label, ...STEP[s.state], error: s.error,
+        label: s.label, error: s.error,
+        state: s.state === 'signing' && /approv|allow/i.test(s.label) ? 'approval' : s.state === 'failed' && /^Rejected/.test(s.error ?? '') ? 'rejected' : STEP[s.state],
         href: s.hash ? explorerTx(net, s.hash) : s.state === 'failed' && s.to ? explorerAddress(net, s.to) : undefined,
         hrefLabel: s.hash ? 'View tx ↗' : 'Contract ↗',
       }))} />
@@ -123,8 +148,8 @@ export function BlockStamp() {
   if (!data) return null;
   return (
     <span className="row gap-2 tiny muted">
-      Block {data.block.toLocaleString('en-US')} · {new Date(data.at).toLocaleTimeString()}
-      <Button variant="ghost" size="sm" onClick={() => reload()} loading={status === 'loading'} loadingLabel="Reading…" aria-label="Refresh on-chain data"><IRefresh size={14} />Refresh</Button>
+      <span title={`Read at ${new Date(data.at).toLocaleTimeString()}`}>Block {data.block.toLocaleString('en-US')}</span>
+      <Button variant="secondary" size="sm" onClick={() => reload()} loading={status === 'loading'} loadingLabel="Reading…" aria-label="Refresh on-chain data"><IRefresh size={15} />Refresh</Button>
     </span>
   );
 }

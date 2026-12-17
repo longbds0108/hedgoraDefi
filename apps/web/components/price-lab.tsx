@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { mockFeedAbi } from '@/lib/abi';
 import { useApp, shortAddr } from '@/lib/app-state';
 import { STABLE_SIGN, explorerAddress } from '@/lib/chain';
@@ -18,22 +18,27 @@ const PRESETS = [-30, -20, -10, 10];
  * It exists so protection can be watched end to end without waiting for a real market move.
  */
 export function PriceLab() {
-  const { net } = useApp();
+  const { net, address } = useApp();
   const { data } = usePortfolio();
+  // Open for the feed owner, who is the only one who can use it, and for links to #price-lab.
+  const [open, setOpen] = useState(false);
+  const owner = !!address && !!data?.positions.some((p) => p.market.mock && p.feedOwner.toLowerCase() === address.toLowerCase());
+  useEffect(() => { if (owner || window.location.hash === '#price-lab') setOpen(true); }, [owner]);
   if (!data) return null;
   const feeds = data.positions.filter((p) => p.market.mock);
   if (!feeds.length) return null;
   return (
-    <section id="price-lab" className="card stack" aria-label="Testnet price lab">
-      <div className="card-header mb-0">
-        <div><div className="card-title">Testnet price lab</div><div className="card-sub">Move the mock cirBTC price and watch the keeper respond. One shared feed per market: a change moves every position on it. Mock feeds only, never a real oracle. {FEED_NOTE}</div></div>
-      </div>
+    <details id="price-lab" className="card fold" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary><h2 className="card-title">Testnet price lab</h2></summary>
+      <div className="stack mt-2">
+      <p className="small secondary measure">Move the mock cirBTC price and watch the keeper respond. One shared feed per market: a change moves every position on it. Mock feeds only, never a real oracle. {FEED_NOTE}</p>
       <div className="grid-2">{feeds.map((p) => <FeedControl key={p.market.feed} p={p} />)}</div>
       <p className="tiny muted m-0">
         The keeper acts on its next round when a policy&apos;s health factor is at or below its trigger and the price is fresh (younger than {ago(data.maxOracleAge)}).
         Prices older than that block execution on purpose. {net.label} only.
       </p>
-    </section>
+      </div>
+    </details>
   );
 }
 

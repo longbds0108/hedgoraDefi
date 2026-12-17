@@ -100,20 +100,21 @@ export function TestLoan({ onReady }: { onReady?: (marketKey: string) => void })
     <section className="card stack" aria-label="Try it with a test loan">
       <div className="card-header mb-0">
         <div>
-          <div className="card-title">You have no loan yet</div>
+          <h2 className="card-title">You have no loan yet</h2>
           <div className="card-sub">Try protection with a test loan: three steps, about a minute.</div>
         </div>
-        <a className="link tiny" href={PROOF_URL} target="_blank" rel="noreferrer">See it work ↗</a>
+        <a className="link small" href={PROOF_URL} target="_blank" rel="noreferrer">See it work ↗</a>
       </div>
       <ol className="onb-steps">
         {items.map((s, i) => (
           <li key={s.title} data-done={s.done} data-next={i === next}>
-            <span className="onb-dot" aria-hidden>{s.done ? <ICheck size={12} /> : i + 1}</span>
+            <span className="onb-dot" aria-hidden>{s.done ? <ICheck size={16} /> : i + 1}</span>
             <div className="onb-text"><strong>{s.title}</strong><span className="tiny muted">{s.body}</span></div>
             {i === next && s.action}
           </li>
         ))}
       </ol>
+      {pos.collateralWallet > 0n && plan.error && <Notice tone="warning" title="A test loan cannot be opened right now">{plan.error} Try again later.</Notice>}
       <TxPanel />
     </section>
   );

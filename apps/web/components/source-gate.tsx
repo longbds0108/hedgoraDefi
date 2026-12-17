@@ -16,12 +16,12 @@ export function SourceGate({ live, what = 'your positions' }: { live?: ReactNode
   const { source, connect, connecting, hasProvider, switchNetwork, net, walletNetwork, setNetwork } = useApp();
   if (source === 'disconnected') {
     return (
-      <div className="grid-2-1">
+      <div className="grid-main">
         <div className="card">
           <EmptyState icon={<IWallet />} title="Connect a wallet"
             body={<>Connect a wallet on {net.label} to load {what}. Nothing is shown until real on-chain data is read.{!hasProvider && <><br />No browser wallet was detected.</>}</>}
             action={<>
-              <button className="btn btn-primary" onClick={connect} disabled={connecting}>{connecting ? 'Connecting…' : 'Connect wallet'}</button>
+              <button className="btn btn-primary" onClick={connect} disabled={connecting} aria-busy={connecting}><IWallet size={17} />{connecting ? 'Connecting…' : 'Connect wallet'}</button>
               <Link className="btn btn-secondary" href="/simulator">Open simulator</Link>
             </>} />
         </div>
@@ -32,7 +32,7 @@ export function SourceGate({ live, what = 'your positions' }: { live?: ReactNode
   if (source === 'wrong-network') {
     return (
       <div className="card">
-        <EmptyState icon={<IAlert />} title="Wrong network"
+        <EmptyState icon={<IAlert />} tone="warning" title="Wrong network"
           body={walletNetwork
             ? <>Hedgora is set to {net.label}, but your wallet is on {walletNetwork.label}. Switch either side; balances are only read when both match.</>
             : <>Hedgora is set to {net.label} (chain {net.chainId}). Switch networks in your wallet to continue. Nothing is read from other chains.</>}
@@ -51,13 +51,13 @@ function DeploymentCard() {
   const { net } = useApp();
   return (
     <div className="card stack-sm self-start">
-      <div className="card-title">Hedgora on {net.label}</div>
+      <h2 className="card-title mb-2">Hedgora on {net.label}</h2>
       <Kv items={[
         ['Protection Manager', net.deployment.protectionManager ? 'Configured' : 'Not deployed'],
         ['Reserve Vault', net.deployment.reserveVault ? 'Configured' : 'Not deployed'],
         ['Keeper', net.deployed ? 'Operator-run script · uptime not monitored' : 'None'],
       ]} />
-      <p className="tiny muted">{net.deployed ? 'Addresses are configured; reads appear once your wallet is connected.' : notDeployedReason(net)}</p>
+      <p className="tiny muted mt-2">{net.deployed ? 'Addresses are configured; reads appear once your wallet is connected.' : notDeployedReason(net)}</p>
     </div>
   );
 }
@@ -68,8 +68,8 @@ export function LiveWalletCard() {
   return (
     <div className="card">
       <div className="card-header">
-        <div><div className="card-title">Wallet on {net.label}</div><div className="card-sub">Read directly from RPC at a fixed block</div></div>
-        <Button variant="secondary" size="sm" onClick={refresh} loading={live.status === 'loading'} loadingLabel="Reading…"><IRefresh size={14} />Refresh</Button>
+        <div><h2 className="card-title">Wallet on {net.label}</h2><div className="card-sub">Read directly from RPC at a fixed block</div></div>
+        <Button variant="secondary" size="sm" onClick={refresh} loading={live.status === 'loading'} loadingLabel="Reading…"><IRefresh size={16} />Refresh</Button>
       </div>
       {live.status === 'loading' && live.usdc === null ? (
         <div className="stack-sm"><div className="skeleton-loader" /><div className="skeleton-loader" /><div className="skeleton-loader" /></div>
@@ -96,7 +96,7 @@ export function LiveWalletCard() {
 export function NotDeployed({ what }: { what: string }) {
   const { net } = useApp();
   return (
-    <div className="grid-2-1">
+    <div className="grid-main">
       <div className="card">
         {net.deployed ? (
           <EmptyState icon={<ILayers />} title={`Reading ${what} is not built yet`}

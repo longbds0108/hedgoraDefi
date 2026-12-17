@@ -2,6 +2,7 @@ import { AppShell } from '@/components/app-shell';
 import { WalletProvider } from '@/components/wallet-provider';
 import { AppProvider } from '@/lib/app-state';
 import { PortfolioProvider } from '@/lib/portfolio';
+import './app.css';
 
 /**
  * The wallet stack (wagmi, RainbowKit) and app state live here, not in the root layout, so the landing and /docs

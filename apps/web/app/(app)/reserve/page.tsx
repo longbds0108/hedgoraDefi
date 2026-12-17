@@ -7,8 +7,11 @@ import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, TxPanel, fmtTok, parseAmount } from '@/components/hedgora-ui';
 import { InfoTip } from '@/components/info-tip';
-import { EmptyState, Kv, Notice, TokenIcon } from '@/components/ui';
-import { IVault } from '@/components/icons';
+import { MetricCard } from '@/components/cards';
+import { Donut } from '@/components/charts';
+import { useTotals } from '@/components/loan-view';
+import { Kv, Modal, Notice, Pair, TokenIcon } from '@/components/ui';
+import { IArrowDown, IArrowUp, IShield, IVault, IWallet } from '@/components/icons';
 import { reserveVaultAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
 import { READ_ONLY_REASON, STABLES, explorerAddress, type Stable } from '@/lib/chain';
@@ -20,33 +23,92 @@ const GAS_BUFFER = 100_000n; // 0.10 USDC (6 dp)
 export default function ReservePage() {
   return (
     <div className="page-container">
-      <PageHeader title="Reserve vault" sub="USDC and EURC set aside for automatic repayments. One owner-scoped ledger per stablecoin: free plus allocated."
+      <PageHeader title="Reserve vault" sub="USDC and EURC kept ready for automatic repayments. Only you can withdraw what is free."
         actions={<BlockStamp />} />
       <SourceGate what="your reserve balance" live={<LiveData what="your reserve"><ReserveLive /></LiveData>} />
     </div>
   );
 }
 
+type Mode = 'deposit' | 'withdraw';
 function ReserveLive() {
   const { net } = useApp();
+  const { data, readOnly } = usePortfolio();
+  const totals = useTotals();
+  const [form, setForm] = useState<{ mode: Mode; token: Stable } | null>(null);
+  const r = data!.reserves;
+  const total = totals((s) => r[s].free + r[s].allocated), free = totals((s) => r[s].free), held = totals((s) => r[s].allocated);
+  const policies = data!.policies.filter((p) => p.allocation > 0n);
   return (
     <div className="stack">
-      <TxPanel />
-      <div className="grid-2">{STABLES.map((s) => <ReserveCard key={s} token={s} />)}</div>
-      <Notice tone="neutral" title={`${net.label} · unaudited contracts`}>
-        Deposits go to the <a className="link" href={explorerAddress(net, net.deployment.reserveVault)} target="_blank" rel="noreferrer">Reserve Vault ↗</a>.
-        Only you can withdraw your free balance. Holding USDC on Ethereum, Base, Arbitrum, OP Sepolia or Avalanche Fuji? <Link className="link" href="/topup">Top up through CCTP</Link>. Allocated funds can only be released back to you or spent by the Protection Manager to repay the debt of your own protected position.
+      {!form && <TxPanel />}
+      <div className="grid-3">
+        <MetricCard icon={<IVault size={20} />} label="Total in the vault" value={total.main} foot={total.rest} />
+        <MetricCard icon={<IWallet size={20} />} tone="success" label="Free to withdraw" value={free.main} foot={free.rest}
+          tip={<InfoTip term="Free">Withdrawable any time. Not used by any policy until you set it aside.</InfoTip>} />
+        <MetricCard icon={<IShield size={20} />} label="Set aside for loans" value={held.main} foot={held.rest}
+          tip={<InfoTip term="Set aside">Held for one protected loan. It can repay that loan, or go back to Free when you lower it or stop the protection.</InfoTip>} />
+      </div>
+      <div className="grid-2">{STABLES.map((s) => <AssetCard key={s} token={s} onAct={(mode) => setForm({ mode, token: s })} readOnly={readOnly} />)}</div>
+      {policies.length > 0 && (
+        <section className="card" aria-labelledby="alloc-title">
+          <div className="card-header"><h2 id="alloc-title" className="card-title">What the reserve protects</h2></div>
+          <ul className="idle-list">
+            {policies.map((p) => {
+              const t = p.stable ?? 'USDC';
+              return (
+                <li key={p.id.toString()}>
+                  <Pair c={{ symbol: p.market?.collateral.symbol ?? 'cirBTC', color: 'var(--btc)' }} d={{ symbol: t, color: 'var(--usdc)' }} sub={p.market?.label ?? `Policy #${p.id}`} />
+                  <span className="row gap-4"><b className="num">{fmtTok(p.allocation, r[t].decimals, 2)} {t}</b>
+                    {p.market && <Link className="btn btn-secondary btn-sm" href={`/protect?loan=${p.market.key}`}>Manage</Link>}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      <Notice tone="neutral" title="Who can move these funds">
+        Only you can withdraw the free balance. Set-aside funds can only go back to you or repay the debt of your own protected loan. Contract: <a className="link" href={explorerAddress(net, net.deployment.reserveVault)} target="_blank" rel="noreferrer">Reserve Vault ↗</a>, unaudited.
+        {!net.realFunds && <> USDC on another chain? <Link className="link" href="/topup">Top up through CCTP</Link>.</>}
       </Notice>
+      {form && <MoveModal mode={form.mode} initial={form.token} onClose={() => setForm(null)} />}
     </div>
   );
 }
 
-function ReserveCard({ token }: { token: Stable }) {
+function AssetCard({ token, onAct, readOnly }: { token: Stable; onAct: (m: Mode) => void; readOnly: boolean }) {
+  const { data } = usePortfolio();
+  const r = data!.reserves[token];
+  const d = r.decimals;
+  const total = r.free + r.allocated;
+  const amt = (x: bigint) => `${fmtTok(x, d, 2)} ${token}`;
+  const share = total > 0n ? Math.round(Number((r.allocated * 1000n) / total) / 10) : 0;
+  return (
+    <section className="card stack" aria-label={`${token} reserve`}>
+      <div className="between">
+        <div className="row gap-3"><TokenIcon symbol={token} size={40} /><div><h2 className="card-title">{token}</h2><div className="card-sub">Repays {token} debt only</div></div></div>
+        <span className="tiny muted text-right">In your wallet<b className="block num c-text">{amt(r.wallet)}</b></span>
+      </div>
+      {total > 0n ? (
+        <Donut label={`${token} in the vault: ${amt(r.free)} free, ${amt(r.allocated)} set aside`} center={<><b>{share}%</b>set aside</>}
+          parts={[{ label: 'Set aside for loans', value: Number(r.allocated), text: amt(r.allocated), color: 'var(--series-1)' }, { label: 'Free to withdraw', value: Number(r.free), text: amt(r.free), color: 'var(--series-2)' }]} />
+      ) : (
+        <div className="reserve-empty"><IVault size={22} /><p>No {token} in the vault yet. Deposit some to set it aside for automatic repayments.</p></div>
+      )}
+      <div className="row-wrap gap-3 mt-auto">
+        <button className="btn btn-primary flex-1" disabled={readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => onAct('deposit')}><IArrowDown size={17} />Deposit</button>
+        <button className="btn btn-secondary flex-1" disabled={readOnly || r.free === 0n} title={readOnly ? READ_ONLY_REASON : r.free === 0n ? `No free ${token} to withdraw` : undefined} onClick={() => onAct('withdraw')}><IArrowUp size={17} />Withdraw</button>
+      </div>
+    </section>
+  );
+}
+
+function MoveModal({ mode, initial, onClose }: { mode: Mode; initial: Stable; onClose: () => void }) {
   const { net } = useApp();
-  const { data, send, busy, readOnly } = usePortfolio();
-  const [mode, setMode] = useState<'deposit' | 'withdraw'>('deposit');
-  const policies = data!.policies.filter((p) => p.stable === token && p.allocation > 0n);
+  const { data, send, busy, readOnly, run } = usePortfolio();
+  const [token, setToken] = useState<Stable>(initial);
   const [amt, setAmt] = useState('');
+  const [sent, setSent] = useState(false);
   const r = data!.reserves[token];
   const d = r.decimals;
   const vault = net.deployment.reserveVault as `0x${string}`;
@@ -56,6 +118,7 @@ function ReserveCard({ token }: { token: Stable }) {
   const value = parseAmount(amt, d);
   const error = amt === '' ? null : value === null ? 'Enter a valid amount' : value === 0n ? 'Enter an amount above zero'
     : value > max ? (mode === 'deposit' ? (token === 'USDC' && value <= r.wallet ? 'Keep about 0.10 USDC in the wallet for gas' : 'More than your wallet balance') : 'More than your free reserve') : null;
+  const needApproval = mode === 'deposit' && !!value && r.allowance < value;
 
   const submit = async () => {
     if (!value || error) return;
@@ -66,53 +129,40 @@ function ReserveCard({ token }: { token: Stable }) {
     } else {
       steps.push({ label: `Withdraw ${fmtTok(value, d, 2)} ${token}`, call: { address: vault, abi: reserveVaultAbi, functionName: 'withdraw', args: [r.address, value] } });
     }
+    setSent(true);
     if (await send(`${mode === 'deposit' ? 'Deposit' : 'Withdraw'} ${token}`, steps)) setAmt('');
   };
 
-  const inVault = r.free + r.allocated;
-  const freeShare = inVault > 0n ? Number((r.free * 10000n) / inVault) / 100 : 0;
-  const tabId = `reserve-${token}`;
+  const ok = value !== null && value > 0n && !error;
+  const after = (x: bigint, dir: 1n | -1n) => (ok ? `${fmtTok(x + dir * value!, d, 2)} ${token}` : '—');
+  const finished = sent && !!run?.done && run.ok;
   return (
-    <div className="card stack">
-      <div className="card-header mb-0">
-        <div className="row gap-3"><TokenIcon symbol={token} /><div><div className="card-title">{token} reserve</div><div className="card-sub">Repays {token} debt only</div></div></div>
+    <Modal open onClose={onClose} title={mode === 'deposit' ? 'Deposit into the reserve' : 'Withdraw from the reserve'}
+      footer={finished
+        ? <button className="btn btn-primary btn-block" onClick={onClose}>Done</button>
+        : <><button className="btn btn-secondary" onClick={onClose}>{busy ? 'Close' : 'Cancel'}</button>
+          <button className="btn btn-primary" onClick={submit} disabled={busy || readOnly || !ok} aria-busy={busy} title={readOnly ? READ_ONLY_REASON : undefined}>
+            {busy ? <><span className="spinner" aria-hidden />Waiting…</> : mode === 'deposit' ? (needApproval ? 'Approve and deposit' : 'Deposit') : 'Withdraw'}</button></>}>
+      <div className="stack">
+        <div className="segmented is-block" role="radiogroup" aria-label="Token">
+          {STABLES.map((s) => <button key={s} type="button" role="radio" aria-checked={token === s} aria-pressed={token === s} disabled={busy} onClick={() => { setToken(s); setAmt(''); }}><span className="row gap-2 justify-center"><TokenIcon symbol={s} size={18} />{s}</span></button>)}
+        </div>
+        <AmountField label={mode === 'deposit' ? 'Amount to deposit' : 'Amount to withdraw'} value={amt} onChange={setAmt} symbol={token} decimals={d} shortcuts
+          balance={mode === 'deposit' ? `Wallet ${fmtTok(r.wallet, d, 2)}` : `Free ${fmtTok(r.free, d, 2)}`}
+          max={max} error={error} disabled={busy || readOnly}
+          hint={mode === 'deposit'
+            ? (token === 'USDC' ? 'USDC also pays gas on Arc, so Max keeps 0.10 in the wallet.' : undefined)
+            : 'Only the free balance can be withdrawn. Lower a loan’s set-aside funds to free more.'} />
+        <Kv items={[
+          ['Free reserve after', after(r.free, mode === 'deposit' ? 1n : -1n)],
+          ['Wallet after, before gas', after(r.wallet, mode === 'deposit' ? -1n : 1n)],
+          ...(mode === 'deposit' ? [['Permission', !ok ? '—' : needApproval ? `Approve exactly ${fmtTok(value!, d, 2)} ${token} first` : 'Already approved'] as [string, string]] : []),
+        ]} />
+        {mode === 'deposit' && r.wallet === 0n && !net.realFunds && (
+          <Notice tone="warning" title={`No ${token} in this wallet`}>The <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> sends USDC and EURC on Arc Testnet.{token === 'USDC' && <> USDC on another testnet can be moved here with <Link className="link" href="/topup">CCTP top-up</Link>.</>}</Notice>
+        )}
+        {sent && <TxPanel />}
       </div>
-      <div className="stack-sm" role="img" aria-label={`Free ${fmtTok(r.free, d, 2)} and allocated ${fmtTok(r.allocated, d, 2)} ${token} in the vault`}>
-        <div className="split-bar" aria-hidden><span className="split-free" style={{ width: `${freeShare}%` }} /><span className="split-alloc" /></div>
-        <div className="split-legend tiny muted" aria-hidden><span>Free</span><span>Allocated</span></div>
-      </div>
-      <Kv items={[
-        ['In your wallet', `${fmtTok(r.wallet, d, 2)} ${token}`],
-        [<>Free in vault <InfoTip term="Free">Withdrawable any time. Not used by any policy until a repayment needs it.</InfoTip></>, `${fmtTok(r.free, d, 2)} ${token}`],
-        [<>Allocated to policies <InfoTip term="Allocated">Set aside for a protection policy. It can repay that loan or go back to Free when you lower the allocation.</InfoTip></>, `${fmtTok(r.allocated, d, 2)} ${token}`],
-        ['Total in vault', <strong key="t">{fmtTok(inVault, d, 2)} {token}</strong>],
-      ]} />
-      {policies.length > 0 && (
-        <ul className="small stack-sm" aria-label={`${token} allocated by policy`}>
-          {policies.map((p) => <li key={p.id.toString()}>Policy #{p.id.toString()} · {p.market?.label ?? 'Protected loan'}: <span className="num">{fmtTok(p.allocation, d, 2)} {token}</span></li>)}
-        </ul>
-      )}
-      {inVault === 0n && r.wallet === 0n && (
-        <EmptyState icon={<IVault />} title={`No ${token} in the vault yet`} body={`Deposit ${token} to set it aside for automatic repayments. Nothing moves until you confirm.`} />
-      )}
-      <div className="segmented" role="tablist" aria-label={`${token} action`}>
-        <button type="button" role="tab" id={`${tabId}-deposit`} aria-selected={mode === 'deposit'} aria-controls={`${tabId}-panel`} onClick={() => { setMode('deposit'); setAmt(''); }}>Deposit</button>
-        <button type="button" role="tab" id={`${tabId}-withdraw`} aria-selected={mode === 'withdraw'} aria-controls={`${tabId}-panel`} onClick={() => { setMode('withdraw'); setAmt(''); }}>Withdraw</button>
-      </div>
-      <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${mode}`} className="stack">
-      <AmountField label={mode === 'deposit' ? 'Amount to deposit' : 'Amount to withdraw'} value={amt} onChange={setAmt} symbol={token} decimals={d}
-        max={max} error={error} disabled={busy || readOnly}
-        hint={mode === 'deposit'
-          ? <>Approves this exact amount, then deposits. {token === 'USDC' ? 'USDC also pays gas on Arc, so Max keeps 0.10 in the wallet.' : ''}</>
-          : <>Only the free balance can be withdrawn. Lower a policy allocation to free more.</>} />
-      <button className="btn btn-primary" onClick={submit} disabled={busy || readOnly || !value || !!error}
-        title={readOnly ? READ_ONLY_REASON : undefined}>
-        {busy ? 'Waiting for the current transaction…' : mode === 'deposit' ? (value && r.allowance < value ? 'Approve and deposit' : 'Deposit') : 'Withdraw'}
-      </button>
-      {mode === 'deposit' && r.wallet === 0n && !net.realFunds && (
-        <p className="tiny muted">No testnet {token} in this wallet. The <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">Circle faucet ↗</a> sends USDC and EURC on Arc Testnet.{token === 'USDC' && <> USDC on another testnet can be moved here with <Link className="link" href="/topup">CCTP top-up</Link>.</>}</p>
-      )}
-    </div>
-      </div>
+    </Modal>
   );
 }

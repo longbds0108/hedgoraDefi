@@ -2,16 +2,16 @@ import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 
-const geist = Geist({ subsets: ['latin'], variable: '--font-geist', display: 'swap', weight: ['300', '400', '500', '600'] });
+const geist = Geist({ subsets: ['latin'], variable: '--font-geist', display: 'swap', weight: ['400', '500', '600'] });
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono', display: 'swap', weight: ['400', '500'] });
 
 export const metadata: Metadata = {
-  title: 'Hedgora — Intelligent Protection. Resilient Capital.',
+  title: 'Hedgora: protect your loans from liquidation',
   description: 'Loan protection on Arc: programmable risk policies and USDC or EURC reserves. Arc Testnet build, not audited.',
 };
 export const viewport: Viewport = {
   // Browser UI colour (meta tag): must be a literal value.
-  themeColor: [{ media: '(prefers-color-scheme: dark)', color: '#000000' }, { media: '(prefers-color-scheme: light)', color: '#f3f6f9' }],
+  themeColor: [{ media: '(prefers-color-scheme: dark)', color: '#080c14' }, { media: '(prefers-color-scheme: light)', color: '#f5f7fb' }],
 };
 
 const themeScript = `try{var t=localStorage.getItem('hedgora:theme');if(t)document.documentElement.dataset.theme=t}catch(e){}`;

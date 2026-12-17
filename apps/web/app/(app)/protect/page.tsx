@@ -1,16 +1,18 @@
 'use client';
 
 /**
- * "Protect this loan": pick a loan, a preset and an amount; one button signs and protects.
+ * "Protect Loan": a four-step guide. Pick a loan, set when protection acts, set money aside, review and sign.
  * Every price on this page comes from ProtectionManager.previewPolicy (BigInt ratios times the feed price).
  */
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { erc20Abi, type Address } from 'viem';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, NumField, TxPanel, fmtDate, fmtTok, parseAmount, plain } from '@/components/hedgora-ui';
-import { HfValue, Notice, Pair, PolicyBadge, Stepper } from '@/components/ui';
+import { EmptyState, HealthBadge, HfValue, Kv, Notice, Pair, PolicyBadge, Skeleton, SkeletonText, Stepper } from '@/components/ui';
+import { IArrowRight, IShield } from '@/components/icons';
+import { LoanHealthChart, byRisk, policyOf } from '@/components/loan-view';
 import { InfoTip } from '@/components/info-tip';
 import { PolicyCard, PolicyDrawer } from '@/components/policy-manage';
 import { TestLoan } from '@/components/test-loan';
@@ -34,7 +36,7 @@ const KEYS: PresetKey[] = ['safe', 'balanced', 'minimal'];
 export default function ProtectPage() {
   return (
     <div className="page-container">
-      <PageHeader title="Protect this loan" sub="Set aside a little of the borrowed stablecoin. If BTC falls, it repays part of the loan before the loan can be liquidated."
+      <PageHeader title="Protect a loan" sub="Set aside a little stablecoin. If BTC falls, it repays part of the loan before the loan can be liquidated."
         actions={<BlockStamp />} />
       <SourceGate what="your loans" live={<LiveData what="your loans"><ProtectLive /></LiveData>} />
     </div>
@@ -43,51 +45,63 @@ export default function ProtectPage() {
 
 function ProtectLive() {
   const { data } = usePortfolio();
-  const loans = data!.positions.filter((p) => p.debt > 0n);
+  const loans = data!.positions.filter((p) => p.debt > 0n).sort(byRisk);
   const [key, setKey] = useState<string | null>(null);
+  const [step, setStep] = useState(0);
   const [justProtected, setJustProtected] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  // A link that names a loan (from a loan card or a guide) goes straight to the settings.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const k = q.get('loan') ?? q.get('create');
-    if (k) setKey(k);
+    if (k) { setKey(k); setStep(1); }
   }, []);
   const pos = loans.find((p) => p.market.key === key) ?? loans.find((p) => p.livePolicyId === 0n) ?? loans[0];
 
-  if (!pos) return <TestLoan onReady={(k) => setKey(k)} />;
-  const policy = pos.livePolicyId > 0n ? data!.policies.find((p) => p.id === pos.livePolicyId) : undefined;
-
-  return (
-    <div className="stack">
-      {loans.length > 1 && (
-        <div role="radiogroup" aria-label="Loan to protect" className="grid-3 gap-3">
-          {loans.map((p) => (
-            <button key={p.market.key} type="button" role="radio" aria-checked={p === pos} aria-pressed={p === pos} className="option-card" onClick={() => setKey(p.market.key)}>
-              <span className="between gap-2">
-                <strong>{assetName(p.market.collateral.symbol)} / {p.market.debt}</strong>
-                <PolicyBadge status={p.livePolicyId > 0n ? 'active' : 'none'} />
-              </span>
-              <span className="tiny muted">{p.market.label} · owes {fmtMoney(p.debt, p.market.debt, 6, 2)}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {policy ? (
-        <div className="stack">
-          {justProtected === pos.market.key ? (
-            <Notice tone="info" role="status" title="Protected">
-              Your loan is protected. <Link className="link" href="/home">See it on Home</Link>.
-            </Notice>
-          ) : (
-            <Notice tone="neutral" title="This loan is already protected">Change the protection, add funds, or stop it below.</Notice>
-          )}
-          <PolicyCard pol={policy} onEdit={() => setEditing(true)} />
-          {editing && <PolicyDrawer key={`e-${policy.id}`} pos={pos} existing={policy} onClose={() => setEditing(false)} />}
-        </div>
-      ) : (
-        <ProtectForm key={pos.market.key} pos={pos} onProtected={() => setJustProtected(pos.market.key)} />
-      )}
+  if (!pos) return <TestLoan onReady={(k) => { setKey(k); setStep(1); }} />;
+  const policy = policyOf(pos, data!.policies);
+  const picker = (
+    <div role="radiogroup" aria-label="Loan to protect" className="grid-2 gap-4">
+      {loans.map((p) => <LoanOption key={p.market.key} p={p} selected={p === pos} onPick={() => setKey(p.market.key)} />)}
     </div>
+  );
+
+  if (policy) {
+    return (
+      <div className="stack">
+        {loans.length > 1 && <section className="card stack" aria-labelledby="pick-title"><h2 id="pick-title" className="card-title">Choose a loan</h2>{picker}</section>}
+        {justProtected === pos.market.key ? (
+          <Notice tone="info" role="status" title="Protected">
+            Your loan is protected. <Link className="link" href="/home">See it on the dashboard</Link>.
+          </Notice>
+        ) : (
+          <Notice tone="neutral" title="This loan is already protected">Change the protection, add funds, or stop it below.</Notice>
+        )}
+        <TxPanel />
+        <PolicyCard pol={policy} onEdit={() => setEditing(true)} />
+        {editing && <PolicyDrawer key={`e-${policy.id}`} pos={pos} existing={policy} onClose={() => setEditing(false)} />}
+      </div>
+    );
+  }
+  return <ProtectForm key={pos.market.key} pos={pos} step={step} setStep={setStep} picker={picker} onProtected={() => setJustProtected(pos.market.key)} />;
+}
+
+function LoanOption({ p, selected, onPick }: { p: PositionLive; selected: boolean; onPick: () => void }) {
+  const { net } = useApp();
+  const { data } = usePortfolio();
+  const pol = policyOf(p, data!.policies);
+  const d = net.tokens[p.market.debt].decimals;
+  const liq = liquidationPrice(p.price, p);
+  return (
+    <button type="button" role="radio" aria-checked={selected} className="option-card loan-option" onClick={onPick}>
+      <span className="between"><Pair c={{ symbol: p.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: p.market.debt, color: 'var(--usdc)' }} sub={p.market.label} /><PolicyBadge status={pol ? (pol.expired ? 'expired' : pol.status === 'paused' ? 'paused' : 'active') : 'none'} /></span>
+      <span className="loan-option-figures">
+        <span><small>Collateral</small><b>{fmtMoney(p.collateralValue, p.market.debt, d, 2)}</b></span>
+        <span><small>Debt</small><b>{fmtMoney(p.debt, p.market.debt, d, 2)}</b></span>
+        <span><small>Health factor</small><b><HfValue hf={p.hf} trigger={pol?.params.trigger} /></b></span>
+        <span><small>Liquidation price</small><b>{liq ? fmtMoney(liq, p.market.debt, p.feedDecimals) : '—'}</b></span>
+      </span>
+    </button>
   );
 }
 
@@ -101,7 +115,10 @@ const FIELD_LABEL: Record<Field, string> = {
   cooldown: 'Wait between repayments', days: 'Ends in', tipBps: 'Fee rate', tipMax: 'Fee cap',
 };
 
-function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () => void }) {
+const STEPS = ['Choose a loan', 'Set the protection', 'Set money aside', 'Review and sign'];
+const SETTING_FIELDS: Field[] = ['trigger', 'target', 'maxPer', 'daily', 'cooldown', 'days', 'tipBps', 'tipMax'];
+
+function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: PositionLive; step: number; setStep: (n: number) => void; picker: ReactNode; onProtected: () => void }) {
   const { net, address } = useApp();
   const { data, send, busy, readOnly, run } = usePortfolio();
   const stable = pos.market.debt;
@@ -281,156 +298,221 @@ function ProtectForm({ pos, onProtected }: { pos: PositionLive; onProtected: () 
 
   const waitReason = blocked ?? (!open ? 'Reading the loan…' : !terms ? 'Fix the highlighted fields to protect this loan.' : !sel ? 'Waiting for the preview of these terms…' : null);
 
+  // Moving between steps puts the reader at the top of the new step.
+  const head = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(step);
+  useEffect(() => {
+    if (shown.current === step) return;
+    shown.current = step;
+    head.current?.focus({ preventScroll: true });
+    head.current?.scrollIntoView({ block: 'nearest' });
+  }, [step]);
+
+  const settingsBad = SETTING_FIELDS.some((k) => e[k]);
+  const stepBlock = step === 1 ? (!open ? 'Reading the loan…' : tooSmallAnyFunds ? `The first repayment would be under ${MIN_MAX_PER_EXECUTION_DISPLAY} ${stable}.` : settingsBad ? 'Fix the highlighted fields under Advanced.' : null)
+    : step === 2 ? (e.funds ? e.funds : tooSmall ? `The first repayment would be under ${MIN_MAX_PER_EXECUTION_DISPLAY} ${stable}.` : null) : null;
+  const liveRatios = funded?.[preset] ?? open?.[preset] ?? null;
+  const triggerPrice = liveRatios ? money(priceAt(pos.price, liveRatios.triggerPriceRatio)) : null;
+  const below = !!terms && pos.hf !== null && pos.hf <= terms.trigger;
+  const pool = Math.max(5, Number(funds ?? 0n) / 10 ** d);
+
+  const tooSmallNotice = tooSmall && (
+    <Notice tone="warning" role="alert" title={`First repayment under ${MIN_MAX_PER_EXECUTION_DISPLAY} ${stable}`}>
+      {tooSmallAnyFunds
+        ? <>At this level the loan would need less than {MIN_MAX_PER_EXECUTION_DISPLAY} {stable} back. The contract refuses repayments that small unless they clear the whole loan, so this protection would not act at that price. {allPresetsTooSmall
+          ? <>This loan is too small for every preset: raise &ldquo;Repay up to health factor&rdquo; under Advanced so each repayment is larger, or borrow more first.</>
+          : <>Choose a level that acts later, or raise &ldquo;Repay up to health factor&rdquo; under Advanced.</>}</>
+        : <>With these levels, funds and limits the first repayment would be under {MIN_MAX_PER_EXECUTION_DISPLAY} {stable}, which the contract refuses unless it clears the whole loan. Raise &ldquo;Repay up to health factor&rdquo;, the protection funds or &ldquo;Most per repayment&rdquo; under Advanced.</>}
+    </Notice>
+  );
+
   return (
     <div className="stack">
-      <Stepper label="Protect this loan" current={1 + (terms && sel ? 1 : 0)} steps={[
-        { label: 'Choose the loan', sub: pos.market.label },
-        { label: 'Set the protection', sub: `${PRESETS[preset].name} preset${edited.length ? ', changed under Advanced' : ''}` },
-        { label: 'Fund and sign', sub: 'A signature or an approval, then one transaction' },
-      ]} />
-    <div className="grid-2-1 items-start">
-      <div className="stack">
-        <div className="card stack-sm">
-          <div className="between">
-            <Pair c={{ symbol: pos.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: stable, color: 'var(--usdc)' }} sub={pos.market.label} />
-            <PolicyBadge status="none" />
-          </div>
-          <p className="m-0">
-            You owe <strong>{cash(pos.debt)}</strong>. {asset} is at <strong>{money(pos.price)}</strong>; the loan can be liquidated if it falls to <strong>{liqNow ? money(liqNow) : '—'}</strong>
-            {liqNow ? <> ({distanceToLiquidationPct(pos.price, liqNow)?.toFixed(1)} % lower)</> : null}.
-          </p>
-          <span className="tiny muted">Health factor <HfValue hf={pos.hf} /> <InfoTip term="Health factor">Collateral value × liquidation threshold ÷ debt. Below 1.00 the loan can be liquidated; higher is safer.</InfoTip></span>
+      <div className="card wizard-steps">
+        <Stepper label="Protect this loan" current={step} steps={STEPS.map((label, i) => ({
+          label, sub: i === 0 ? pos.market.label : i === 1 ? `${PRESETS[preset].name}${edited.length ? ', changed' : ''}` : i === 2 ? (funds && step > 1 ? cash(funds) : undefined) : undefined,
+        }))} />
+      </div>
+      <div className="wizard">
+        <section className="card stack" aria-labelledby="step-title">
+          <h2 id="step-title" ref={head} tabIndex={-1} className="step-title">{step === 1 ? <>How early should it act?</> : STEPS[step]}
+            {step === 1 && <InfoTip term="Trigger and target">Each preset names two health factors: the level that starts a repayment, and the level the repayment brings the loan back up to.</InfoTip>}</h2>
+          {readErr && <Notice tone="danger" role="alert" title="Could not preview this loan">{readErr}</Notice>}
+
+          {step === 0 && picker}
+
+          {step > 0 && (
+            <div className="inset loan-line">
+              <p>You owe <strong>{cash(pos.debt)}</strong>. {asset} is at <strong>{money(pos.price)}</strong>; the loan can be liquidated at <strong>{liqNow ? money(liqNow) : '—'}</strong>
+                {liqNow ? <> ({distanceToLiquidationPct(pos.price, liqNow)?.toFixed(1)}&nbsp;% lower)</> : null}.</p>
+              <span className="row small muted gap-1">Health factor <HfValue hf={pos.hf} /> <InfoTip term="Health factor">Collateral value × liquidation threshold ÷ debt. Below 1.00 the loan can be liquidated; higher is safer.</InfoTip></span>
+            </div>
+          )}
           {priceStale && (
             <Notice tone="warning" title="The price is out of date">
               The {asset} price was last updated {fmtDate(pos.priceUpdatedAt)}, longer ago than the {Math.round(data!.maxOracleAge / 60)}-minute limit. You can set up protection now, but no repayment can be sent until the price is updated.
             </Notice>
           )}
-        </div>
 
-        <div className="card stack-sm">
-          <div className="card-title">How early should it act? <InfoTip term="HF 1.30 → 1.60">Each preset names two health factors: the level that starts a repayment, and the level the repayment brings the loan back up to.</InfoTip></div>
-          {readErr && <Notice tone="danger" role="alert" title="Could not preview this loan">{readErr}</Notice>}
-          <div role="radiogroup" aria-label="Preset" className="grid-3 gap-3">
-            {KEYS.map((k) => {
-              const p = PRESETS[k];
-              const o = open?.[k];
-              const fp = funded?.[k];
-              const trig = o ? priceAt(pos.price, o.triggerPriceRatio) : null;
-              const after = fp ?? o;
-              return (
-                <button key={k} type="button" role="radio" aria-checked={preset === k} aria-pressed={preset === k} className="option-card"
-                  onClick={() => choosePreset(k)}>
-                  <span className="between"><strong>{p.name}</strong>{k === DEFAULT_PRESET && <span className="badge badge-accent">Default</span>}</span>
-                  <span className="tiny muted">{p.line}</span>
-                  {pos.hf !== null && pos.hf <= p.trigger
-                    ? <span>Acts now: {asset} is already below <strong className="num">{trig !== null ? money(trig) : '…'}</strong></span>
-                    : <span>Acts if {asset} falls below <strong className="num">{trig !== null ? money(trig) : '…'}</strong></span>}
-                  {o?.skipAtTrigger === SKIP_REPAY_TOO_SMALL
-                    ? <span className="t-warning">Too small for this loan: the first repayment would be under {MIN_MAX_PER_EXECUTION_DISPLAY} {stable}</span>
-                    : <span>Moves your liquidation price to <strong className="num">{after ? money(priceAt(pos.price, after.liquidationPriceRatioAfter)) : '…'}</strong></span>}
-                  <span className="tiny muted">HF {fmtHf(p.trigger)} → {fmtHf(p.target)}</span>
-                </button>
-              );
-            })}
-          </div>
-          {pendingPreset && (
-            <Notice tone="warning" role="alert" title={`Switching to ${PRESETS[pendingPreset].name} resets your Advanced changes`}>
-              <span className="tiny">Changed: {edited.map((k) => FIELD_LABEL[k]).join(', ')}.</span>
-              <div className="row-wrap gap-2 mt-2">
-                <button ref={confirmRef} type="button" className="btn btn-secondary btn-sm" onClick={() => setPendingPreset(null)}>Keep my changes</button>
-                <button type="button" className="btn btn-primary btn-sm" onClick={usePresetValues}>Use preset values</button>
+          {step === 1 && (
+            <>
+              <div role="radiogroup" aria-label="Preset" className="grid-3 gap-3">
+                {KEYS.map((k) => {
+                  const p = PRESETS[k];
+                  const o = open?.[k];
+                  const after = funded?.[k] ?? o;
+                  const trig = o ? priceAt(pos.price, o.triggerPriceRatio) : null;
+                  return (
+                    <button key={k} type="button" role="radio" aria-checked={preset === k} className="option-card preset-card" onClick={() => choosePreset(k)}>
+                      <span className="between"><strong>{p.name}</strong>{k === DEFAULT_PRESET && <span className="badge badge-accent">Default</span>}</span>
+                      <span className="preset-price"><small>{pos.hf !== null && pos.hf <= p.trigger ? <>Acts now, {asset} is below</> : <>Acts if {asset} falls below</>}</small><b className="num">{trig !== null ? money(trig) : <SkeletonText label="Reading the price" />}</b></span>
+                      <span className="tiny">{p.line}</span>
+                      {o?.skipAtTrigger === SKIP_REPAY_TOO_SMALL
+                        ? <span className="t-warning">Too small for this loan: the first repayment would be under {MIN_MAX_PER_EXECUTION_DISPLAY} {stable}</span>
+                        : <span className="tiny muted">Liquidation price moves to <span className="num">{after ? money(priceAt(pos.price, after.liquidationPriceRatioAfter)) : '…'}</span></span>}
+                      <span className="tiny muted num">Health factor {fmtHf(p.trigger)} → {fmtHf(p.target)}</span>
+                    </button>
+                  );
+                })}
               </div>
-            </Notice>
+              {pendingPreset && (
+                <Notice tone="warning" role="alert" title={`Switching to ${PRESETS[pendingPreset].name} resets your Advanced changes`}>
+                  <span className="tiny">Changed: {edited.map((k) => FIELD_LABEL[k]).join(', ')}.</span>
+                  <div className="row-wrap gap-2 mt-2">
+                    <button ref={confirmRef} type="button" className="btn btn-secondary btn-sm" onClick={() => setPendingPreset(null)}>Keep my changes</button>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={usePresetValues}>Use preset values</button>
+                  </div>
+                </Notice>
+              )}
+              <p className="tiny muted m-0">{PRESET_NOTE}</p>
+              <details className="inset fold">
+                <summary>Advanced{edited.length ? ` · ${edited.length} changed` : ''}</summary>
+                <div className="grid-2 gap-5 mt-3">
+                  <NumField label="Act at health factor" value={f.trigger} onChange={setO('trigger')} error={e.trigger} hint={hint('trigger', 'A repayment starts here')} range={{ min: 1.01, max: 2.5, step: 0.01, dp: 2 }} />
+                  <NumField label="Repay up to health factor" value={f.target} onChange={setO('target')} error={e.target} hint={hint('target', 'A repayment aims for this')} range={{ min: 1.1, max: 4, step: 0.01, dp: 2 }} />
+                  <NumField label="Most per repayment" value={f.maxPer} onChange={setO('maxPer')} suffix={stable} error={e.maxPer} hint={hint('maxPer', `At least ${fmtTok(minRepayBudget(d, tipBps ?? 0, tipMax ?? 0n), d, 2)}: a ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee`)} range={{ min: 2, max: pool, step: 0.01, dp: 2 }} />
+                  <NumField label="Most per day (UTC)" value={f.daily} onChange={setO('daily')} suffix={stable} error={e.daily} hint={hint('daily')} range={{ min: 2, max: pool * 2, step: 0.01, dp: 2 }} />
+                  <NumField label="Wait between repayments" value={f.cooldown} onChange={setO('cooldown')} suffix="s" error={e.cooldown} hint={hint('cooldown', 'Time for the price and the loan to settle')} range={{ min: 0, max: 3600, step: 30 }} />
+                  <NumField label="Ends in" value={f.days} onChange={setO('days')} suffix="days" error={e.days} hint={hint('days')} range={{ min: 1, max: 365, step: 1 }} />
+                  <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={setO('tipBps')} suffix="bps" error={e.tipBps} hint={hint('tipBps', '10 bps = 0.1 %')} />
+                  <NumField label="Fee cap per repayment" value={f.tipMax} onChange={setO('tipMax')} suffix={stable} error={e.tipMax} hint={hint('tipMax')} />
+                </div>
+                {edited.length > 0 && <button type="button" className="btn btn-ghost btn-sm mt-3" onClick={() => setOver({})}>Reset to preset</button>}
+              </details>
+              {tooSmallAnyFunds && tooSmallNotice}
+            </>
           )}
-          <p className="tiny muted m-0">{PRESET_NOTE}</p>
-        </div>
 
-        <div className="card stack-sm">
-          <AmountField label="Protection funds" value={fundsText} onChange={setFundsStr} symbol={stable} decimals={d} max={maxTotal} error={e.funds ?? null} disabled={busy}
-            hint={<>
-              {suggestion !== null && <>Suggested {cash(suggestion)}: {suggestion === minRepayBudget(d) ? <>one {MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee, the least the contract acts on</> : 'two repayments'}. </>}
-              {cover ? <>Covers a fall to about <strong>{money(cover)}</strong>. </> : null}
-              Wallet: {cash(wallet)}{free > 0n ? <>, reserve: {cash(free)}</> : null}.{stable === 'USDC' ? ' Max keeps 0.10 in the wallet for network fees.' : ''}
-            </>} />
-          {free > 0n && (
-            <label className="row small gap-2">
-              <input type="checkbox" checked={useReserve} onChange={(ev) => setUseReserve(ev.target.checked)} disabled={busy} />
-              <span>Use {cash(free)} already in your reserve</span>
-            </label>
+          {step === 2 && (
+            <>
+              <AmountField label="Protection funds" value={fundsText} onChange={setFundsStr} symbol={stable} decimals={d} max={maxTotal} shortcuts error={e.funds ?? null} disabled={busy}
+                balance={<>Available {cash(maxTotal)}</>}
+                hint={<>
+                  {suggestion !== null && <>Suggested {cash(suggestion)}: {suggestion === minRepayBudget(d) ? <>one {MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee, the least the contract acts on</> : 'two repayments'}. </>}
+                  {cover ? <>Covers a fall to about <strong>{money(cover)}</strong>. </> : null}
+                  {stable === 'USDC' ? 'Max keeps 0.10 in the wallet for network fees.' : ''}
+                </>} />
+              <dl className="figures is-3">
+                <div><dt>In your wallet</dt><dd>{cash(wallet)}</dd></div>
+                <div><dt>Free in your reserve</dt><dd>{cash(free)}</dd></div>
+                <div><dt>For this loan</dt><dd>{funds !== null ? cash(funds) : '—'}</dd></div>
+              </dl>
+              {free > 0n && (
+                <label className="check">
+                  <input type="checkbox" checked={useReserve} onChange={(ev) => setUseReserve(ev.target.checked)} disabled={busy} />
+                  <span>Use {cash(free)} already in your reserve</span>
+                </label>
+              )}
+              {needApproval && (
+                <label className="check">
+                  <input type="checkbox" checked={mode === 'approve'} onChange={(ev) => setMode(ev.target.checked ? 'approve' : 'permit')} />
+                  <span>Approve with a transaction instead of a signature (for wallets that cannot sign permits)</span>
+                </label>
+              )}
+              {wallet === 0n && free === 0n && <Notice tone="warning" title={`No ${stable} in this wallet`}>Get test {stable} from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">{net.funding.label} ↗</a>, then come back.</Notice>}
+              {tooSmallNotice}
+            </>
           )}
-          {wallet === 0n && free === 0n && <Notice tone="warning" title={`No ${stable} in this wallet`}>Get test {stable} from the <a className="link" href={net.funding.url} target="_blank" rel="noreferrer">{net.funding.label} ↗</a>, then come back.</Notice>}
 
-          <details className="inset">
-            <summary className="cursor-pointer">Advanced{edited.length ? ` · ${edited.length} changed` : ''}</summary>
-            <div className="grid-2 gap-3 mt-3">
-              <NumField label="Act at health factor" value={f.trigger} onChange={setO('trigger')} error={e.trigger} hint={hint('trigger', 'Trigger HF')} />
-              <NumField label="Repay up to health factor" value={f.target} onChange={setO('target')} error={e.target} hint={hint('target', 'Target HF')} />
-              <NumField label="Most per repayment" value={f.maxPer} onChange={setO('maxPer')} suffix={stable} error={e.maxPer} hint={hint('maxPer', `At least ${fmtTok(minRepayBudget(d, tipBps ?? 0, tipMax ?? 0n), d, 2)}: a ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee`)} />
-              <NumField label="Most per day (UTC)" value={f.daily} onChange={setO('daily')} suffix={stable} error={e.daily} hint={hint('daily')} />
-              <NumField label="Wait between repayments" value={f.cooldown} onChange={setO('cooldown')} suffix="s" error={e.cooldown} hint={hint('cooldown')} />
-              <NumField label="Ends in" value={f.days} onChange={setO('days')} suffix="days" error={e.days} hint={hint('days')} />
-              <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={setO('tipBps')} suffix="bps" error={e.tipBps} hint={hint('tipBps', '10 bps = 0.1 %')} />
-              <NumField label="Fee cap per repayment" value={f.tipMax} onChange={setO('tipMax')} suffix={stable} error={e.tipMax} hint={hint('tipMax')} />
-            </div>
-            {edited.length > 0 && (
-              <button type="button" className="btn btn-ghost btn-sm mt-3" onClick={() => setOver({})}>Reset to preset</button>
-            )}
-            {needApproval && (
-              <label className="row tiny gap-2 mt-3">
-                <input type="checkbox" checked={mode === 'approve'} onChange={(ev) => setMode(ev.target.checked ? 'approve' : 'permit')} />
-                <span>Approve with a transaction instead of a signature (for wallets that cannot sign permits)</span>
-              </label>
-            )}
-          </details>
-        </div>
-      </div>
+          {step === 3 && (
+            <>
+              {tooSmallNotice}
+              {tooSmall ? null : terms && funds !== null && sel ? (
+                <>
+                  <ul className="stack-sm list-check">
+                    <li>{plan && plan.fromReserve > 0n && plan.fromWallet > 0n
+                      ? <><strong>{cash(funds)}</strong> is set aside for this loan only: <strong>{cash(plan.fromReserve)}</strong> from your Hedgora reserve and <strong>{cash(plan.fromWallet)}</strong> from your wallet.</>
+                      : plan && plan.fromReserve > 0n
+                        ? <><strong>{cash(funds)}</strong> from your Hedgora reserve is set aside for this loan only. Nothing leaves your wallet.</>
+                        : <><strong>{cash(funds)}</strong> leaves your wallet and is set aside for this loan only.</>}</li>
+                    <li>{below ? <>{asset} is already below <strong>{triggerPrice}</strong>, so right after you protect it</> : <>If {asset} falls below <strong>{triggerPrice}</strong></>}, about <strong>{cash(sel.repayAtTrigger)}</strong> of the loan is repaid from it, moving your liquidation price from {money(priceAt(pos.price, sel.liquidationPriceRatio))} to <strong>{money(priceAt(pos.price, sel.liquidationPriceRatioAfter))}</strong>.</li>
+                    <li>Anyone may send a repayment once the price is reached, so it does not depend on Hedgora&apos;s own bot. Nothing else can be done with the funds.</li>
+                    <li>Stop protection at any time and get the unused funds back.</li>
+                  </ul>
+                  <Kv items={[
+                    ['Loan', `${pos.market.label}, ${cash(pos.debt)} owed`],
+                    ['Acts at → repays up to', `${plain(terms.trigger, 18)} → ${plain(terms.target, 18)}`],
+                    ['Most per repayment', cash(terms.maxPerExecution)],
+                    ['Most per day (UTC)', cash(terms.dailyLimit)],
+                    ['Wait between repayments', `${cooldown} s`],
+                    ['Fee for whoever repays', `at most ${cash(terms.tipMax)}${sel.tipAtTrigger ? `, about ${cash(sel.tipAtTrigger)} at that price` : ''}`],
+                    ['Permission', needApproval ? `The Reserve Vault may take exactly ${cash(plan!.fromWallet)}` : 'None needed'],
+                    ['Ends', fmtDate(data!.blockTime + days! * 86400)],
+                    ['Network fee', 'Shown by your wallet before you sign'],
+                    ['Contract', <a key="c" className="link" href={explorerAddress(net, pm)} target="_blank" rel="noreferrer">ProtectionManager ↗</a>],
+                  ]} />
+                  <Notice tone="neutral" title="What can still go wrong">
+                    Protection lowers the risk of liquidation but does not remove it: a price gap past 1.00, an out-of-date price or funds that run out can stop a repayment. The contracts are unaudited.
+                  </Notice>
+                </>
+              ) : readErr ? <p className="muted m-0">The preview is unavailable.</p>
+                : !terms ? <EmptyState icon={<IShield />} tone="warning" title="Some values need fixing" body={e.funds ?? 'Go back and fix the highlighted fields.'} />
+                : <Skeleton lines={5} label="Reading the preview of these terms" />}
+              {permitFailed && (
+                <Notice tone="warning" role="alert" title="Your wallet could not sign the permission">
+                  <button className="btn btn-secondary btn-sm mt-2" onClick={() => setMode('approve')}>Use an approval transaction instead</button>
+                </Notice>
+              )}
+            </>
+          )}
+          <TxPanel />
 
-      <div className="card stack sticky-panel">
-        <div className="card-title">What you are signing</div>
-        {tooSmall && (
-          <Notice tone="warning" role="alert" title={`First repayment under ${MIN_MAX_PER_EXECUTION_DISPLAY} ${stable}`}>
-            {tooSmallAnyFunds
-              ? <>At this level the loan would need less than {MIN_MAX_PER_EXECUTION_DISPLAY} {stable} back. The contract refuses repayments that small unless they clear the whole loan, so this protection would not act at that price. {allPresetsTooSmall
-                ? <>This loan is too small for every preset: raise &ldquo;Repay up to health factor&rdquo; under Advanced so each repayment is larger, or borrow more first.</>
-                : <>Choose a level that acts later, or raise &ldquo;Repay up to health factor&rdquo; under Advanced.</>}</>
-              : <>With these levels, funds and limits the first repayment would be under {MIN_MAX_PER_EXECUTION_DISPLAY} {stable}, which the contract refuses unless it clears the whole loan. Raise &ldquo;Repay up to health factor&rdquo;, the protection funds or &ldquo;Most per repayment&rdquo; under Advanced.</>}
-          </Notice>
-        )}
-        {tooSmall ? null : terms && funds !== null && sel ? (
-          <ul className="stack-sm list-indent">
-            <li>{plan && plan.fromReserve > 0n && plan.fromWallet > 0n
-              ? <><strong>{cash(funds)}</strong> is set aside for this loan only: <strong>{cash(plan.fromReserve)}</strong> from your Hedgora reserve and <strong>{cash(plan.fromWallet)}</strong> from your wallet.</>
-              : plan && plan.fromReserve > 0n
-                ? <><strong>{cash(funds)}</strong> from your Hedgora reserve is set aside for this loan only. Nothing leaves your wallet.</>
-                : <><strong>{cash(funds)}</strong> leaves your wallet and is set aside for this loan only.</>}</li>
-            <li>{pos.hf !== null && pos.hf <= terms.trigger ? <>{asset} is already below <strong>{money(priceAt(pos.price, (funded?.[preset] ?? open![preset]).triggerPriceRatio))}</strong>, so right after you protect it</> : <>If {asset} falls below <strong>{money(priceAt(pos.price, (funded?.[preset] ?? open![preset]).triggerPriceRatio))}</strong></>}, about <strong>{cash(sel.repayAtTrigger)}</strong> of the loan is repaid from it, moving your liquidation price from {money(priceAt(pos.price, sel.liquidationPriceRatio))} to <strong>{money(priceAt(pos.price, sel.liquidationPriceRatioAfter))}</strong>.</li>
-            <li>At most {cash(terms.maxPerExecution)} per repayment and {cash(terms.dailyLimit)} per day. Whoever sends a repayment receives a fee of at most {cash(terms.tipMax)} from these funds{sel.tipAtTrigger ? <> (about {cash(sel.tipAtTrigger)} at that price)</> : null}.</li>
-            <li>Anyone may send a repayment once the price is reached, so it does not depend on Hedgora&apos;s own bot. Nothing else can be done with the funds.</li>
-            <li>Stop protection at any time and get the unused funds back. It ends on {fmtDate(data!.blockTime + days! * 86400)}.</li>
-          </ul>
-        ) : (
-          <p className="muted m-0">{readErr ? 'The preview is unavailable.' : !open ? 'Reading the loan…' : 'Fix the highlighted field to see the summary.'}</p>
-        )}
-        <button className="btn btn-primary btn-block" disabled={busy || !terms || !sel || !!blocked} title={waitReason ?? undefined} onClick={submit}>
-          {busy ? 'Waiting for your wallet…' : needApproval ? 'Approve & protect' : 'Protect'}
-        </button>
-        {!busy && waitReason && <span className="tiny muted" role="status">{waitReason}</span>}
-        {plan && plan.prompts > 1 && !busy && (
-          <span className="tiny muted">
-            {plan.prompts} wallet prompts: {plan.steps.map((st) => PROMPT_WORDS[st]).join(', then ')}.
-            {plan.fromReserve > 0n && plan.fromWallet > 0n ? ' One more than taking it all from one place: the contract funds a new protection from the reserve or the wallet in one transaction, not both.' : ''}
-          </span>
-        )}
-        {permitFailed && (
-          <Notice tone="warning" role="alert" title="Your wallet could not sign the permission">
-            <button className="btn btn-secondary btn-sm" onClick={() => setMode('approve')}>Use an approval transaction instead</button>
-          </Notice>
-        )}
-        <TxPanel />
-        <span className="tiny muted">Contract: <a className="link" href={explorerAddress(net, pm)} target="_blank" rel="noreferrer">ProtectionManager ↗</a> · unaudited</span>
+          <div className="wizard-nav">
+            {step > 0 && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setStep(step - 1)}>Back</button>}
+            {step < 3 ? (
+              <button type="button" className="btn btn-primary" disabled={!!stepBlock} onClick={() => setStep(step + 1)}>Continue<IArrowRight size={17} /></button>
+            ) : (
+              <button className="btn btn-primary" disabled={busy || !terms || !sel || !!blocked} title={waitReason ?? undefined} aria-busy={busy} onClick={submit}>
+                {busy ? <><span className="spinner" aria-hidden />Waiting for your wallet…</> : needApproval ? 'Approve & protect' : 'Protect'}
+              </button>
+            )}
+          </div>
+          {step < 3 && stepBlock && !e.funds && <span className="tiny muted" role="status">{stepBlock}</span>}
+          {step === 3 && !busy && waitReason && <span className="tiny muted" role="status">{waitReason}</span>}
+          {step === 3 && plan && plan.prompts > 1 && !busy && (
+            <span className="tiny muted">
+              {plan.prompts} wallet prompts: {plan.steps.map((st) => PROMPT_WORDS[st]).join(', then ')}.
+              {plan.fromReserve > 0n && plan.fromWallet > 0n ? ' One more than taking it all from one place: the contract funds a new protection from the reserve or the wallet in one transaction, not both.' : ''}
+            </span>
+          )}
+        </section>
+
+        <aside className="card is-featured stack wizard-preview" aria-label="Protection preview">
+          <div className="between"><h2 className="card-title">Protection preview</h2><HealthBadge hf={pos.hf} trigger={terms?.trigger} showHf={false} /></div>
+          <div className="preview-pair">
+            <div><span className="label">Liquidation price now</span><span className="value-sm">{liqNow ? money(liqNow) : '—'}</span></div>
+            <span className="sim-arrow" aria-hidden><IArrowRight size={18} /></span>
+            <div><span className="label">After a repayment</span><span className="value-sm t-success">{tooSmall ? '—' : sel ? money(priceAt(pos.price, sel.liquidationPriceRatioAfter)) : <SkeletonText label="Reading the preview" />}</span></div>
+          </div>
+          <dl className="figures">
+            <div><dt>{below ? `${asset} is already below` : `Acts if ${asset} falls below`}</dt><dd>{triggerPrice ?? '—'}</dd></div>
+            <div><dt>First repayment</dt><dd>{sel && !tooSmall ? cash(sel.repayAtTrigger) : '—'}</dd></div>
+            <div><dt>Health factor then</dt><dd>{terms && sel && !tooSmall ? <>{fmtHf(terms.trigger < (pos.hf ?? terms.trigger) ? terms.trigger : pos.hf)} → {fmtHf(sel.hfAfter)}</> : '—'}</dd></div>
+            <div><dt>Set aside</dt><dd>{funds !== null ? cash(funds) : '—'}</dd></div>
+          </dl>
+          {terms && funds !== null && funds > 0n && !tooSmall && <LoanHealthChart pos={pos} pol={{ params: terms, allocation: funds }} height={210} />}
+        </aside>
       </div>
-    </div>
     </div>
   );
 }
-

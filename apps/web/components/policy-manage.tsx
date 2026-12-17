@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { erc20Abi, type Address } from 'viem';
 import { AmountField, NumField, TxPanel, fmtDate, fmtTok, hfAfter, parseAmount, plain, priceAtHf } from '@/components/hedgora-ui';
-import { ConfirmDialog, Drawer, HfValue, Kv, Modal, Notice, Pair, PolicyBadge } from '@/components/ui';
+import { ConfirmDialog, Drawer, HealthBar, HfValue, Kv, Modal, Notice, Pair, PolicyBadge } from '@/components/ui';
 import { InfoTip } from '@/components/info-tip';
 import { IPause, IPlay, IPlus, ITrash } from '@/components/icons';
 import { protectionManagerAbi } from '@/lib/abi';
@@ -49,15 +49,23 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
         <Pair c={{ symbol: pos?.market.collateral.symbol ?? 'cirBTC', color: 'var(--btc)' }} d={{ symbol: stable, color: 'var(--usdc)' }} sub={<span title={`Policy #${pol.id} · version ${pol.version}`}>{pos?.market.label ?? 'Protection'}</span>} />
         <PolicyBadge status={pol.expired ? 'expired' : pol.status === 'paused' ? 'paused' : 'active'} />
       </div>
-      <Kv items={[
-        [`Acts if ${asset} falls below`, pv && pos ? <span key="t">{money(priceAt(pos.price, pv.triggerPriceRatio))} <InfoTip term={`HF ${fmtHf(pol.params.trigger)} → ${fmtHf(pol.params.target)}`}>At this price the loan's health factor reaches the trigger, {fmtHf(pol.params.trigger)}. Hedgora then repays enough debt to bring it back to {fmtHf(pol.params.target)}.</InfoTip></span> : '—'],
-        ['Protection funds', cash(pol.allocation)],
-        ['Repayments covered', pv && pv.repayAtTrigger > 0n ? String(repaymentsCovered(pol.allocation, pv.repayAtTrigger, pv.tipAtTrigger)) : '—'],
-        ['Liquidation price', liq && pos ? <span key="q">{money(liq)} <span className="muted tiny">({distanceToLiquidationPct(pos.price, liq)?.toFixed(1)} % lower)</span></span> : '—'],
-        ['Most per repayment · per day', `${cash(pol.params.maxPerExecution)} · ${cash(pol.params.dailyLimit)}`],
-        ['Ends', fmtDate(pol.params.expiry)],
-        ['Last repayment', pol.lastExecutedAt ? fmtDate(pol.lastExecutedAt) : 'None yet'],
-      ]} />
+      <dl className="figures is-4">
+        <div><dt>Acts if {asset} falls below</dt><dd>{pv && pos ? <>{money(priceAt(pos.price, pv.triggerPriceRatio))} <InfoTip term={`HF ${fmtHf(pol.params.trigger)} → ${fmtHf(pol.params.target)}`}>At this price the loan's health factor reaches the trigger, {fmtHf(pol.params.trigger)}. Hedgora then repays enough debt to bring it back to {fmtHf(pol.params.target)}.</InfoTip></> : '—'}</dd></div>
+        <div><dt>Protection funds</dt><dd>{cash(pol.allocation)}</dd></div>
+        <div><dt>Repayments covered</dt><dd>{pv && pv.repayAtTrigger > 0n ? String(repaymentsCovered(pol.allocation, pv.repayAtTrigger, pv.tipAtTrigger)) : '—'}</dd></div>
+        <div><dt>Liquidation price</dt><dd>{liq && pos ? <>{money(liq)}<small>{distanceToLiquidationPct(pos.price, liq)?.toFixed(1)} % lower</small></> : '—'}</dd></div>
+      </dl>
+      {pos && <HealthBar hf={pos.hf} trigger={pol.params.trigger} target={pol.params.target} />}
+      <details className="fold">
+        <summary>Limits and history</summary>
+        <Kv items={[
+          ['Most per repayment', cash(pol.params.maxPerExecution)],
+          ['Most per day (UTC)', `${cash(pol.params.dailyLimit)}, ${cash(pol.remainingDaily)} left today`],
+          ['Ends', fmtDate(pol.params.expiry)],
+          ['Last repayment', pol.lastExecutedAt ? fmtDate(pol.lastExecutedAt) : 'None yet'],
+          ['Policy', `#${pol.id}, version ${pol.version}`],
+        ]} />
+      </details>
       <div className={`quote-line${q?.skip === 'None' ? ' is-ready' : ''}`}>
         <span>{!q ? 'Could not check the loan right now.' : q.skip === 'None'
           ? <>A repayment of <strong>{cash(q.amount)}</strong> can be sent now{pos ? <> (health factor → <HfValue hf={hfAfter(pos, -q.amount)} />)</> : null}.</>
@@ -77,15 +85,15 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
             title={readOnly ? READ_ONLY_REASON : 'Anyone may send a repayment once the price is reached; you do not have to wait. The fee goes to whoever sends it, here you.'}
             onClick={() => send('Repay now', [{ label: `Repay ${cash(q.amount)} from the protection funds`, call: call('executeProtection', [pol.id, pol.version]) }])}>Repay now</button>
         )}
-        <button className="btn btn-secondary btn-sm" disabled={busy || data!.paused || readOnly} title={readOnly ? READ_ONLY_REASON : data!.paused ? PAUSED_REASON : undefined} onClick={() => setModal('topup')}><IPlus size={14} />Top up</button>
+        <button className="btn btn-secondary btn-sm" disabled={busy || data!.paused || readOnly} title={readOnly ? READ_ONLY_REASON : data!.paused ? PAUSED_REASON : undefined} onClick={() => setModal('topup')}><IPlus size={16} />Top up</button>
         <button className="btn btn-secondary btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={onEdit}>Change</button>
         {pol.status === 'active'
-          ? <button className="btn btn-secondary btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => send('Pause protection', [{ label: 'Pause protection', call: call('pausePolicy', [pol.id]) }])}><IPause size={14} />Pause</button>
+          ? <button className="btn btn-secondary btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => send('Pause protection', [{ label: 'Pause protection', call: call('pausePolicy', [pol.id]) }])}><IPause size={16} />Pause</button>
           : <button className="btn btn-secondary btn-sm" disabled={busy || pol.expired || data!.paused || readOnly} title={readOnly ? READ_ONLY_REASON : pol.expired ? 'Ended: change the end date first' : data!.paused ? PAUSED_REASON : undefined}
-              onClick={() => send('Resume protection', [{ label: 'Resume protection', call: call('resumePolicy', [pol.id]) }])}><IPlay size={14} />Resume</button>}
+              onClick={() => send('Resume protection', [{ label: 'Resume protection', call: call('resumePolicy', [pol.id]) }])}><IPlay size={16} />Resume</button>}
         {free > 0n && <button className="btn btn-ghost btn-sm" disabled={busy || data!.paused || readOnly} onClick={() => setModal('add')}>Add from reserve</button>}
         <button className="btn btn-ghost btn-sm" disabled={busy || pol.allocation === 0n || readOnly} title={readOnly ? READ_ONLY_REASON : 'Moves funds back to your Hedgora reserve, where you can withdraw them.'} onClick={() => setModal('remove')}>Move funds back</button>
-        <button className="btn btn-danger-outline btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : 'Revoke the policy'} onClick={() => setRevoke(true)}><ITrash size={14} />Stop protection and return funds</button>
+        <button className="btn btn-danger-outline btn-sm" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : 'Revoke the policy'} onClick={() => setRevoke(true)}><ITrash size={16} />Stop protection and return funds</button>
       </div>
       {modal === 'topup' && <TopUpModal pol={pol} onClose={() => setModal(null)} />}
       {(modal === 'add' || modal === 'remove') && <AllocationModal pol={pol} mode={modal} onClose={() => setModal(null)} />}
@@ -119,7 +127,7 @@ export function AllocationModal({ pol, mode, onClose }: { pol: PolicyLive; mode:
     <Modal open onClose={onClose} title={mode === 'add' ? 'Add protection funds from your reserve' : 'Move protection funds back to your reserve'}
       footer={<><button className="btn btn-secondary" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !v || !!error || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={go}>{busy ? 'Waiting…' : mode === 'add' ? 'Add' : 'Move back'}</button></>}>
       <div className="stack">
-        <AmountField label="Amount" value={amt} onChange={setAmt} symbol={stable} decimals={d} max={max} error={error} disabled={busy}
+        <AmountField label="Amount" value={amt} onChange={setAmt} symbol={stable} decimals={d} max={max} shortcuts error={error} disabled={busy}
           hint={mode === 'add' ? <>Moves free reserve into this loan's protection. Free {stable}: {fmtTok(free, d, 2)}. <Link className="link" href="/reserve">Deposit more</Link></> : 'Moves funds back to your free reserve, where you can withdraw them.'} />
         <TxPanel />
       </div>
@@ -213,9 +221,9 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
           <NumField label="Wait between repayments" value={f.cooldown} onChange={set('cooldown')} suffix="min" error={e.cooldown} hint="Minimum gap between repayments" />
           <NumField label="Expires in" value={f.days} onChange={set('days')} suffix="days" error={e.days} />
           <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={set('tipBps')} suffix="bps" error={e.tipBps} hint={`0 = no tip · max ${MAX_TIP_BPS} (0.50%)`} />
-          <NumField label="Fee cap per repayment" value={f.tipMax} onChange={set('tipMax')} suffix={stable} error={e.tipMax} hint={tipWarn ? <span className="c-warning">{tipWarn}</span> : `0 = no tip · measured execution cost ${measuredCostShort()}`} />
+          <NumField label="Fee cap per repayment" value={f.tipMax} onChange={set('tipMax')} suffix={stable} error={e.tipMax} hint={tipWarn ? <span className="t-warning">{tipWarn}</span> : `0 = no tip · measured execution cost ${measuredCostShort()}`} />
         </div>
-        <label className="row tiny gap-2 items-start">
+        <label className="check">
           <input type="checkbox" checked={f.keeperOnly} onChange={(ev) => setF((s) => ({ ...s, keeperOnly: ev.target.checked }))} disabled={busy} />
           <span>Only Hedgora's allowlisted bots may repay. Off by default, so anyone can repay for you if Hedgora's bot is down.</span>
         </label>
@@ -289,10 +297,10 @@ export function TopUpModal({ pol, onClose }: { pol: PolicyLive; onClose: () => v
       footer={<><button className="btn btn-secondary" onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || !!error || readOnly || paused} title={readOnly ? READ_ONLY_REASON : paused ? PAUSED_REASON : undefined} onClick={go}>{busy ? 'Waiting…' : need ? 'Approve & top up' : 'Top up'}</button></>}>
       <div className="stack">
-        <AmountField label="Amount" value={amt} onChange={setAmt} symbol={stable} decimals={d} max={max} error={error} disabled={busy}
+        <AmountField label="Amount" value={amt} onChange={setAmt} symbol={stable} decimals={d} max={max} shortcuts error={error} disabled={busy}
           hint={<>From your wallet ({fmtTok(wallet, d, 2)} {stable}). Funds left now: {fmtTok(pol.allocation, d, 2)} {stable}.</>} />
         {need && (
-          <label className="row tiny gap-2">
+          <label className="check">
             <input type="checkbox" checked={mode === 'approve'} onChange={(ev) => setMode(ev.target.checked ? 'approve' : 'permit')} />
             <span>Approve with a transaction instead of a signature</span>
           </label>

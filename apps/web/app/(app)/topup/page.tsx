@@ -7,8 +7,9 @@ import { getAccount, getChainId, getWalletClient, switchChain } from 'wagmi/acti
 import { PageHeader } from '@/components/app-shell';
 import { wagmiConfig } from '@/lib/wallet-config';
 import { AmountField, fmtTok, parseAmount, plain } from '@/components/hedgora-ui';
-import { Kv, Notice, SkeletonText } from '@/components/ui';
-import { ICheck, IAlert } from '@/components/icons';
+import { EmptyState, Kv, Notice, Skeleton, SkeletonText, TokenIcon } from '@/components/ui';
+import { IAlert, IArrowDown, ICheck, IWallet } from '@/components/icons';
+import { NetLogo } from '@/components/network-switch';
 import { reserveVaultAbi } from '@/lib/abi';
 import { useApp, shortAddr } from '@/lib/app-state';
 import { explorerAddress, explorerTx } from '@/lib/chain';
@@ -36,8 +37,8 @@ type StepState = 'waiting' | 'active' | 'working' | 'done' | 'failed';
 export default function TopUpPage() {
   return (
     <div className="page-container">
-      <PageHeader title="Top up from another testnet"
-        sub="Move testnet USDC to Arc with Circle CCTP V2: burn it on the source chain, wait for Circle's attestation, mint it on Arc, then deposit it into your reserve." />
+      <PageHeader title="Top up"
+        sub="Bring USDC from another chain to Arc through Circle CCTP. Adding it to your reserve is a separate, last step." />
       <TopUp />
     </div>
   );
@@ -46,21 +47,19 @@ export default function TopUpPage() {
 function TopUp() {
   const { net, address, hasProvider, connect, connecting, walletError } = useApp();
   if (net.realFunds || net.readOnly) return (
-    <Notice tone="neutral" title="Testnet only">This page uses Circle's testnet CCTP contracts and attestation service, so it is not available on {net.label}. Switch Hedgora to Arc Testnet in Settings.</Notice>
+    <div className="topup"><Notice tone="neutral" title="Testnet only">This page uses Circle's testnet CCTP contracts and attestation service, so it is not available on {net.label}. Switch Hedgora to Arc Testnet in <Link className="link" href="/settings">Settings</Link>.</Notice></div>
   );
   if (!address) return (
-    <div className="card stack">
-      <p className="muted">Connect the wallet that holds testnet USDC on the source chain. The same address receives the USDC on Arc.</p>
-      <div><button className="btn btn-primary" onClick={connect} disabled={connecting || !hasProvider}>{connecting ? 'Connecting…' : 'Connect wallet'}</button></div>
-      {!hasProvider && <p className="tiny muted">No browser wallet detected.</p>}
-      {walletError && <p className="tiny t-danger">{walletError}</p>}
-    </div>
+    <div className="topup"><div className="card">
+      <EmptyState icon={<IWallet />} title="Connect a wallet" body={<>The wallet that holds testnet USDC on the source chain. The same address receives it on Arc.{!hasProvider && ' No browser wallet detected.'}{walletError && <span className="t-danger block mt-2">{walletError}</span>}</>}
+        action={<button className="btn btn-primary" onClick={connect} disabled={connecting || !hasProvider}><IWallet size={17} />{connecting ? 'Connecting…' : 'Connect wallet'}</button>} />
+    </div></div>
   );
   return <TopUpFlow key={address} address={address} />;
 }
 
 function TopUpFlow({ address }: { address: Address }) {
-  const { net } = useApp();
+  const { net, chainId } = useApp();
   const arc = readClient(net) as PublicClient;
   const vault = net.deployment.reserveVault as Address;
   const usdcArc = net.tokens.USDC.address;
@@ -234,7 +233,7 @@ function TopUpFlow({ address }: { address: Address }) {
     setFlow({ ...flow, depositHash: hash, deposited: depValue.toString() });
   });
 
-  if (!loaded) return <div className="card" aria-busy="true"><div className="skeleton-loader" /></div>;
+  if (!loaded) return <div className="topup"><div className="card"><Skeleton label="Loading" /></div></div>;
 
   const srcTx = (h: string) => `${src.explorer}/tx/${h}`;
   const isAttested = attested(msg);
@@ -263,74 +262,98 @@ function TopUpFlow({ address }: { address: Address }) {
         : 'Optional. Approves this exact amount, then deposits into the ReserveVault.' },
   ];
 
+  const here = SOURCES[source];
+  const needsSwitch = chainId !== null && chainId !== undefined && chainId !== here.chain.id;
+  const receive = value && maxFee !== null && value > maxFee ? `${fmtTok(value - maxFee, USDC_DP, 6)} USDC` : null;
+  const reset = () => { setFlow(null); setMsg(null); setDepAmt(''); setErr(null); };
+  const complete = !!flow?.depositHash;
+
   return (
-    <div className="stack">
-      {!flow?.burnHash && (
-        <div className="card stack">
-          <div className="card-header mb-0"><div><div className="card-title">New top-up</div><div className="card-sub">Recipient on Arc: your connected address {shortAddr(address)}</div></div></div>
-          <div className="field">
-            <label className="field-label" htmlFor="topup-src">Source chain</label>
-            <select id="topup-src" className="form-field" value={source} onChange={(e) => { setSource(e.target.value as SourceId); setAmt(''); }} disabled={!!busy}>
-              {Object.values(SOURCES).map((s) => <option key={s.id} value={s.id}>{s.name} (CCTP domain {s.domain})</option>)}
-            </select>
+    <div className="topup stack">
+      {!flow?.burnHash ? (
+        <section className="card stack" aria-labelledby="topup-title">
+          <h2 id="topup-title" className="sr-only">New top-up</h2>
+          <div className="bridge-side">
+            <div className="between"><span className="label">From</span><ChainIcon name={here.name} /></div>
+            <div className="field">
+              <label className="sr-only" htmlFor="topup-src">Source chain</label>
+              <select id="topup-src" className="form-field" value={source} onChange={(e) => { setSource(e.target.value as SourceId); setAmt(''); }} disabled={!!busy}>
+                {Object.values(SOURCES).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </div>
+            <AmountField label="Amount" value={amt} onChange={setAmt} symbol="USDC" decimals={USDC_DP} max={srcBal ?? undefined} shortcuts error={formError} disabled={!!busy}
+              balance={srcBal !== null ? <>Balance {fmtTok(srcBal, USDC_DP, 2)}</> : srcBalErr ? 'Balance unavailable' : <SkeletonText label="Reading the balance" />}
+              hint={srcBalErr ? <>Could not read the {here.name} balance: {srcBalErr}</> : <>You also need {here.name}’s own token for gas.</>} />
           </div>
-          <AmountField label="Amount" value={amt} onChange={setAmt} symbol="USDC" decimals={USDC_DP} max={srcBal ?? undefined} error={formError} disabled={!!busy}
-            hint={srcBalErr ? <>Could not read the {SOURCES[source].name} balance: {srcBalErr}</> : srcBal !== null ? <>{fmtTok(srcBal, USDC_DP, 2)} USDC on {SOURCES[source].name}. You also need its native token for gas.</> : 'Reading balance…'} />
-          <div className="segmented" role="group" aria-label="Transfer speed">
+          <span className="bridge-arrow" aria-hidden><IArrowDown size={18} /></span>
+          <div className="bridge-side">
+            <div className="between"><span className="label">To</span><span className="row gap-2"><NetLogo id={net.id} /><b>{net.label}</b></span></div>
+            <div className="between"><span className="value">{receive ?? '—'}</span><TokenIcon symbol="USDC" size={28} /></div>
+            <span className="tiny muted">At least this much, to your wallet <span className="mono">{shortAddr(address)}</span></span>
+          </div>
+          <div className="segmented is-block" role="group" aria-label="Transfer speed">
             <button aria-pressed={fast} onClick={() => setFast(true)} disabled={!!busy}>Fast</button>
             <button aria-pressed={!fast} onClick={() => setFast(false)} disabled={!!busy}>Standard</button>
           </div>
           <Kv items={[
-            ['Circle fee (max)', fast ? (feeErr ? <span className="t-warning" key="f">{feeErr}</span> : fee ? `${fmtTok(fee.fee, USDC_DP, 6)} USDC (${fee.bps} bps)` : value ? <SkeletonText key="f" label="Reading the Circle fee" /> : '—') : '0 USDC'],
-            ['You receive on Arc (at least)', value && maxFee !== null && value > maxFee ? `${fmtTok(value - maxFee, USDC_DP, 6)} USDC` : '—'],
-            ['Finality threshold', fast ? `${FAST_THRESHOLD} (fast, soft finality)` : `${STANDARD_THRESHOLD} (standard, hard finality)`],
+            ['Circle fee, at most', fast ? (feeErr ? <span className="t-warning" key="f">{feeErr}</span> : fee ? `${fmtTok(fee.fee, USDC_DP, 6)} USDC (${fee.bps} bps)` : value ? <SkeletonText key="f" label="Reading the Circle fee" /> : '—') : '0 USDC'],
+            ['Usual time', fast ? 'Within about a minute' : 'Minutes to over half an hour'],
+            ['Signatures', 'Approve and burn here, then mint on Arc'],
           ]} />
-          <button className="btn btn-primary" onClick={burn} disabled={!!busy || !value || !!formError || maxFee === null}>
-            {busy ? 'Working…' : `Burn on ${SOURCES[source].name}`}
+          {needsSwitch && <Notice tone="warning" title={`Your wallet is not on ${here.name}`}>It will ask to switch to {here.name} first. Nothing is sent until the network matches.</Notice>}
+          {err && <Notice tone="danger" role="alert" title="Nothing was moved">{err}</Notice>}
+          <button className="btn btn-primary btn-block btn-lg" onClick={burn} disabled={!!busy || !value || !!formError || maxFee === null} aria-busy={!!busy}>
+            {busy ? <><span className="spinner" aria-hidden />{busy === 'approve' ? 'Approval: confirm in your wallet' : 'Confirm in your wallet'}</> : `Burn on ${here.name}`}
           </button>
-          {srcBal === 0n && <p className="tiny muted">No USDC on {SOURCES[source].name}. The <a className="link" href="https://faucet.circle.com" target="_blank" rel="noreferrer">Circle faucet ↗</a> sends testnet USDC on each of these chains.</p>}
-        </div>
-      )}
-
-      {flow?.burnHash && (
-        <div className="card stack">
+          {srcBal === 0n && <p className="tiny muted">No USDC on {here.name}. The <a className="link" href="https://faucet.circle.com" target="_blank" rel="noreferrer">Circle faucet ↗</a> sends testnet USDC on each of these chains.</p>}
+        </section>
+      ) : (
+        <section className="card is-featured stack" aria-label="Transfer">
           <div className="between">
-            <div><div className="card-title">{fmtTok(BigInt(flow.amount), USDC_DP, 2)} USDC from {src.name}</div>
-              <div className="card-sub">{flow.fast ? 'Fast' : 'Standard'} transfer · saved in this browser</div></div>
-            {(flow.depositHash || flow.minted) && !busy && <button className="btn btn-secondary btn-sm" onClick={() => { setFlow(null); setMsg(null); setDepAmt(''); setErr(null); }}>New top-up</button>}
+            <div><span className="value">{fmtTok(BigInt(flow.amount), USDC_DP, 2)} USDC</span><div className="card-sub">{src.name} → {net.label}, {flow.fast ? 'fast' : 'standard'}</div></div>
+            {complete || (flow.minted && !busy) ? <button className="btn btn-secondary btn-sm" onClick={reset}>New top-up</button> : null}
           </div>
-        </div>
+          <p className="tiny muted">{complete ? 'Finished: the USDC is in your reserve.' : flow.minted ? 'The USDC is in your Arc wallet, not in the reserve yet.' : 'Saved in this browser: you can close the page and come back.'}</p>
+        </section>
       )}
 
-      <div className="card stack">
-        <div className="card-title">Steps</div>
+      <section className="card stack" aria-labelledby="topup-steps">
+        <h2 id="topup-steps" className="card-title">Progress</h2>
         <ol className="tx-steps">
           {steps.map((s, i) => (
-            <li key={s.title} data-state={s.state === 'working' ? 'mining' : s.state === 'active' ? 'waiting' : s.state}>
-              <span className="tx-dot" aria-hidden>{s.state === 'done' ? <ICheck size={12} /> : s.state === 'failed' ? <IAlert size={12} /> : i + 1}</span>
-              <span className="tx-label"><strong>{s.title}</strong><span className="tiny muted">{s.body}</span></span>
+            <li key={s.title} data-state={s.state === 'working' ? 'confirming' : s.state === 'active' ? 'wallet' : s.state === 'done' ? 'confirmed' : s.state === 'failed' ? 'failed' : 'pending'}>
+              <span className="tx-dot" aria-hidden>{s.state === 'done' ? <ICheck size={14} /> : s.state === 'failed' ? <IAlert size={14} /> : i + 1}</span>
+              <span className="tx-label"><span className="tx-title">{s.title}</span><span className="tiny muted">{s.body}</span></span>
             </li>
           ))}
         </ol>
         {flow?.burnHash && !flow.minted && (
-          <button className="btn btn-primary" onClick={mint} disabled={!!busy || !isAttested}>{busy === 'mint' ? 'Working…' : isAttested ? 'Mint on Arc Testnet' : 'Waiting for attestation…'}</button>
+          <button className="btn btn-primary btn-block" onClick={mint} disabled={!!busy || !isAttested} aria-busy={busy === 'mint'}>{busy === 'mint' ? <><span className="spinner" aria-hidden />Confirm in your wallet</> : isAttested ? 'Mint on Arc Testnet' : 'Waiting for attestation…'}</button>
         )}
         {flow?.minted && !flow.depositHash && (
-          <div className="stack-sm">
-            <AmountField label="Deposit into the USDC reserve" value={depAmt} onChange={setDepAmt} symbol="USDC" decimals={USDC_DP} max={depRoom} error={depError} disabled={!!busy}
+          <div className="inset stack-sm">
+            <AmountField label="Deposit into the USDC reserve" value={depAmt} onChange={setDepAmt} symbol="USDC" decimals={USDC_DP} max={depRoom} shortcuts error={depError} disabled={!!busy}
               hint={arcBal !== null ? <>{fmtTok(arcBal, USDC_DP, 2)} USDC in your wallet on Arc. Max keeps 0.10 for gas.</> : undefined} />
-            <button className="btn btn-primary" onClick={deposit} disabled={!!busy || !depValue || !!depError || !vault}>{busy === 'deposit' || busy === 'approve-deposit' ? 'Working…' : 'Approve and deposit'}</button>
+            <button className="btn btn-primary" onClick={deposit} disabled={!!busy || !depValue || !!depError || !vault} aria-busy={busy === 'deposit' || busy === 'approve-deposit'}>{busy === 'deposit' || busy === 'approve-deposit' ? <><span className="spinner" aria-hidden />Confirm in your wallet</> : 'Approve and deposit'}</button>
           </div>
         )}
-        {err && <Notice tone="danger" role="alert">{err}</Notice>}
-      </div>
+        {flow?.burnHash && err && <Notice tone="danger" role="alert">{err}</Notice>}
+      </section>
 
-      <Notice tone="neutral" title="Contracts used">
-        Circle CCTP V2 TokenMessengerV2 <code>{shortAddr(TOKEN_MESSENGER_V2)}</code> on the source chain and MessageTransmitterV2{' '}
-        <a className="link" href={explorerAddress(net, MESSAGE_TRANSMITTER_V2)} target="_blank" rel="noreferrer">{shortAddr(MESSAGE_TRANSMITTER_V2)} ↗</a> on Arc (domain {ARC_DOMAIN}),
-        attestations from Circle's Iris sandbox API. Hedgora's own contracts are not involved until the deposit into the{' '}
-        <a className="link" href={explorerAddress(net, vault)} target="_blank" rel="noreferrer">Reserve Vault ↗</a>. Addresses and sources: <Link className="link" href="/docs#sources">docs</Link>.
-      </Notice>
+      <details className="card fold">
+        <summary>Contracts used</summary>
+        <p className="small secondary mt-2">
+          Circle CCTP V2 TokenMessengerV2 <code>{shortAddr(TOKEN_MESSENGER_V2)}</code> on the source chain (CCTP domain {src.domain}) and MessageTransmitterV2{' '}
+          <a className="link" href={explorerAddress(net, MESSAGE_TRANSMITTER_V2)} target="_blank" rel="noreferrer">{shortAddr(MESSAGE_TRANSMITTER_V2)} ↗</a> on Arc (domain {ARC_DOMAIN}),
+          attestations from Circle&apos;s Iris sandbox API, finality threshold {fast ? FAST_THRESHOLD : STANDARD_THRESHOLD}. Hedgora&apos;s own contracts are not involved until the deposit into the{' '}
+          <a className="link" href={explorerAddress(net, vault)} target="_blank" rel="noreferrer">Reserve Vault ↗</a>. <Link className="link" href="/docs#sources">Sources</Link>
+        </p>
+      </details>
     </div>
   );
+}
+
+/** The chain's initial on a neutral circle: no logo artwork for these chains is shipped, and none is invented. */
+function ChainIcon({ name }: { name: string }) {
+  return <span className="row gap-2"><span className="chain-dot" aria-hidden>{name.slice(0, 1)}</span><b>{name}</b></span>;
 }

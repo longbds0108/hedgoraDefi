@@ -2,134 +2,123 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { shortAddr, useApp } from '@/lib/app-state';
-import { explorerAddress } from '@/lib/chain';
+import { explorerAddress, networkByChainId } from '@/lib/chain';
+import { fmtBlock, useNetworkStatus } from '@/lib/network';
 import { fmtAmt } from '@/lib/risk';
-import { BrandMark, NetworkStatus, NetworkSwitch } from './landing-parts';
+import { BrandMark, NetworkSwitch } from './network-switch';
 import { ThemeToggle } from './theme-toggle';
-import { Drawer } from './ui';
-import { ICollapse, IActivityIcon, IAssistantIcon, IDashboardIcon, IMarketsIcon, IMenu, IPositionsIcon, IProtectionIcon, IReserveIcon, ISettingsIcon, ISimulatorIcon, IChevron, IChevronDown, ICopy, IExternal, IRefresh, IWallet } from './nav-icons';
-import { IBolt, IList } from './icons';
+import { Toaster, copyText } from './toast';
+import { Drawer, Kv, Notice } from './ui';
+import { useDismiss } from './use-dismiss';
+import {
+  IBook, IBridge, IChevronDown, ICog, ICollapse, ICopy, IExternal, IFlask, IGrid, ILayers, IMarkets, IMenu, IPulse, IRefresh, IShield, ISpark, ISwitch, IVault, IWallet, IClose,
+} from './icons';
 
-/** Four places: Home, Protect, Activity, and More (everything else). Old routes redirect (next.config.mjs). Each has an icon, no numbers. */
 type NavIcon = (p: { size?: number }) => ReactNode;
-export const NAV_MAIN = [['/home', 'Home', IDashboardIcon], ['/protect', 'Protect', IProtectionIcon], ['/activity', 'Activity', IActivityIcon]] as const;
-export const NAV_MORE = [
-  ['/reserve', 'Reserve', IReserveIcon], ['/positions', 'Positions', IPositionsIcon], ['/simulator', 'Simulator', ISimulatorIcon], ['/markets', 'Markets', IMarketsIcon],
-  ['/topup', 'Top up (CCTP)', IBolt], ['/assistant', 'Assistant', IAssistantIcon], ['/settings', 'Settings', ISettingsIcon], ['/docs', 'Docs', IList],
-] as const;
-export const NAV_GROUPS = [{ label: 'Main', items: NAV_MAIN }, { label: 'More', items: NAV_MORE }] as const;
+type NavEntry = readonly [href: string, label: string, icon: NavIcon];
+/** Every page, in four groups; nothing is hidden behind a "More" entry on desktop. */
+const NAV: readonly { label: string; items: readonly NavEntry[] }[] = [
+  { label: 'Overview', items: [['/home', 'Dashboard', IGrid], ['/markets', 'Markets', IMarkets]] },
+  { label: 'Management', items: [['/positions', 'My Positions', ILayers], ['/protect', 'Protect Loan', IShield], ['/reserve', 'Reserve Vault', IVault], ['/topup', 'Top Up', IBridge]] },
+  { label: 'Tools', items: [['/simulator', 'Risk Simulator', IFlask], ['/assistant', 'AI Assistant', ISpark], ['/activity', 'Activity', IPulse]] },
+  { label: 'System', items: [['/docs', 'Documentation', IBook], ['/settings', 'Settings', ICog]] },
+];
+/** Phones: the four places used most; Menu opens the full list. */
+const TABS: readonly NavEntry[] = [['/home', 'Home', IGrid], ['/protect', 'Protect', IShield], ['/positions', 'Positions', ILayers], ['/activity', 'Activity', IPulse]];
 
 function findCrumb(path: string) {
-  for (const g of NAV_GROUPS) for (const [href, label] of g.items) if (path.startsWith(href)) return { group: g.label, label };
-  return { group: 'App', label: '' };
-}
-
-function NavLink({ href, label, icon: Icon, onNavigate }: { href: string; label: string; icon: NavIcon; onNavigate?: () => void }) {
-  const path = usePathname();
-  return (
-    <Link href={href} className="nav-item" aria-current={path.startsWith(href) ? 'page' : undefined} title={label} onClick={onNavigate}>
-      <span className="nav-code" aria-hidden><Icon size={18} /></span><span className="nav-label">{label}</span>
-    </Link>
-  );
-}
-
-function NavList({ onNavigate, moreOpen }: { onNavigate?: () => void; moreOpen?: boolean }) {
-  const path = usePathname();
-  const inMore = NAV_MORE.some(([h]) => path.startsWith(h));
-  const [open, setOpen] = useState(!!moreOpen || inMore);
-  useEffect(() => { if (inMore) setOpen(true); }, [inMore]);
-  return (
-    <nav className="sidebar-nav" aria-label="App">
-      <div className="nav-group">
-        {NAV_MAIN.map(([href, label, icon]) => <NavLink key={href} href={href} label={label} icon={icon} onNavigate={onNavigate} />)}
-        <button type="button" className="nav-item w-full" aria-expanded={open} aria-controls="nav-more" onClick={() => setOpen((o) => !o)}>
-          <span className="nav-code" aria-hidden><IMenu size={18} /></span><span className="nav-label">More</span>
-        </button>
-      </div>
-      {open && (
-        <div className="nav-group" id="nav-more" aria-label="More">
-          {NAV_MORE.map(([href, label, icon]) => <NavLink key={href} href={href} label={label} icon={icon} onNavigate={onNavigate} />)}
-        </div>
-      )}
-    </nav>
-  );
-}
-
-/** Phones: the same four places as a bar at the bottom; More opens the full list. */
-function BottomBar({ onMore }: { onMore: () => void }) {
-  const path = usePathname();
-  const inMore = NAV_MORE.some(([h]) => path.startsWith(h));
-  return (
-    <nav className="bottom-nav" aria-label="App sections">
-      {NAV_MAIN.map(([href, label]) => (
-        <Link key={href} href={href} aria-current={path.startsWith(href) ? 'page' : undefined}>{label}</Link>
-      ))}
-      <button type="button" onClick={onMore} aria-current={inMore ? 'page' : undefined}>More</button>
-    </nav>
-  );
-}
-
-function SourcePill() {
-  const { source, live } = useApp();
-  if (source === 'live') return <span className="badge badge-info"><span className={`status-dot ${live.status === 'error' ? 'is-warning' : ''}`} />Wallet on Arc</span>;
+  for (const g of NAV) for (const [href, label] of g.items) if (path.startsWith(href)) return { group: g.label, label };
   return null;
 }
 
-/** Quiet: a secondary button, used on Home where the page itself carries the one primary Connect action. */
+function NavList({ onNavigate }: { onNavigate?: () => void }) {
+  const path = usePathname();
+  return (
+    <nav className="sidebar-nav" aria-label="App">
+      {NAV.map((g) => (
+        <div key={g.label} className="nav-group" role="group" aria-label={g.label}>
+          <span className="nav-group-label" aria-hidden>{g.label}</span>
+          {g.items.map(([href, label, Icon]) => (
+            <Link key={href} href={href} className="nav-item" aria-label={label} aria-current={path.startsWith(href) ? 'page' : undefined} onClick={onNavigate}
+              prefetch={href === '/docs' ? false : undefined}>
+              <Icon size={19} /><span className="nav-label">{label}</span><span className="nav-tip" aria-hidden>{label}</span>
+            </Link>
+          ))}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function BottomBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean }) {
+  const path = usePathname();
+  const inTabs = TABS.some(([h]) => path.startsWith(h));
+  return (
+    <nav className="bottom-nav" aria-label="App sections">
+      {TABS.map(([href, label, Icon]) => (
+        <Link key={href} href={href} aria-current={path.startsWith(href) ? 'page' : undefined}><Icon size={21} />{label}</Link>
+      ))}
+      <button type="button" onClick={onMenu} aria-expanded={menuOpen} aria-current={inTabs ? undefined : 'page'}><IMenu size={21} />Menu</button>
+    </nav>
+  );
+}
+
+/** What the selected network's public RPC answered last. Nothing here is a claim about the keeper or the contracts. */
+function SystemStatus() {
+  const { net } = useApp();
+  const st = useNetworkStatus(net.id);
+  return (
+    <div className="sys-status">
+      <div><span>{net.label} RPC</span><b><span className={`status-dot ${st.state === 'online' ? '' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />{st.state === 'online' ? 'Online' : st.state === 'offline' ? 'Offline' : 'Checking'}</b></div>
+      <div><span>Latest block</span><b className="num">{fmtBlock(st.block)}</b></div>
+    </div>
+  );
+}
+
 /** hideWhenDisconnected: on pages whose content already offers the one Connect wallet button, the header omits its own. */
 function WalletMenu({ hideWhenDisconnected = false }: { hideWhenDisconnected?: boolean }) {
-  const { address, connect, connecting, disconnect, source, switchNetwork, live, refresh, net } = useApp();
+  const { address, chainId, connect, connecting, disconnect, source, switchNetwork, live, refresh, net } = useApp();
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const on = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', on); document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', on); document.removeEventListener('keydown', key); };
-  }, [open]);
+  const ref = useDismiss(open, () => setOpen(false));
 
   if (!address) {
     if (hideWhenDisconnected) return null;
     return (
       <button className="btn btn-primary btn-sm" onClick={connect} disabled={connecting} aria-busy={connecting}>
-        <IWallet size={16} />{connecting ? 'Connecting…' : 'Connect wallet'}
+        <IWallet size={17} />{connecting ? 'Connecting…' : 'Connect wallet'}
       </button>
     );
   }
+  const wrong = source === 'wrong-network';
+  const walletNet = networkByChainId(chainId)?.label ?? `Chain ${chainId ?? 'unknown'}`;
   return (
-    <div className="relative" ref={ref}>
-      {source === 'wrong-network' && (
-        <button className="btn btn-danger-outline btn-sm mr-2" onClick={switchNetwork}>Wrong network · Switch</button>
-      )}
+    <div className="relative row gap-2" ref={ref}>
+      {wrong && <span className="desktop-only"><button className="btn btn-danger-outline btn-sm" onClick={switchNetwork}>Wrong network · Switch</button></span>}
       <button className="wallet-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <img className="avatar" src="/brand/hedgora-mark.png" alt="" aria-hidden width={18} height={18} /><span className="wallet-address">{shortAddr(address)}</span><IChevronDown size={14} />
+        <span className="avatar" aria-hidden>{wrong && <span className="status-dot is-warning" />}</span><span className="wallet-address">{shortAddr(address)}</span><IChevronDown size={15} />
       </button>
       {open && (
         <div className="menu" role="menu">
-          <div className="stack-sm menu-head">
-            <span className="tiny muted">Connected wallet</span>
+          <div className="menu-head">
             <span className="wallet-address small break-all">{address}</span>
-            {source === 'live' ? (
-              <div className="kv tiny mt-1">
-                <div><dt>USDC · also pays gas</dt><dd>{live.gas !== null ? fmtAmt(live.gas, 4) : '—'}</dd></div>
-                <div><dt>EURC</dt><dd>{live.eurc !== null ? fmtAmt(live.eurc, 2) : '—'}</dd></div>
-                <div><dt>Block</dt><dd>{live.block?.toString() ?? '—'}{live.status === 'error' && <span className="t-warning"> · stale</span>}</dd></div>
-              </div>
-            ) : <span className="tiny t-warning">Not on {net.label}. Balances are not read.</span>}
+            <Kv items={[
+              ['Wallet network', <span key="w" className={wrong ? 't-warning' : undefined}>{walletNet}</span>],
+              ['Hedgora reads', net.label],
+              ...(source === 'live' ? [
+                ['USDC, also pays gas', live.gas !== null ? fmtAmt(live.gas, 4) : '—'],
+                ['EURC', live.eurc !== null ? fmtAmt(live.eurc, 2) : '—'],
+              ] as [string, string][] : []),
+            ]} />
+            {live.status === 'error' && <span className="tiny t-warning">Balances could not be refreshed; the last read is shown.</span>}
           </div>
           <hr className="divider" />
-          <button role="menuitem" className="menu-item" onClick={() => { navigator.clipboard?.writeText(address); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
-            <ICopy size={16} />{copied ? 'Copied' : 'Copy address'}
-          </button>
-          <a role="menuitem" className="menu-item" href={explorerAddress(net, address)} target="_blank" rel="noreferrer"><IExternal size={16} />View on explorer</a>
-          {source === 'live' && <button role="menuitem" className="menu-item" onClick={refresh}><IRefresh size={16} />Refresh balances</button>}
-          {source === 'wrong-network' && <button role="menuitem" className="menu-item" onClick={switchNetwork}><IChevron size={16} />Switch wallet to {net.label}</button>}
-          <hr className="divider my-1" />
-          <button role="menuitem" className="menu-item t-danger" onClick={() => { disconnect(); setOpen(false); }}>Disconnect</button>
+          {wrong && <button role="menuitem" className="menu-item" onClick={switchNetwork}><ISwitch size={17} />Switch wallet to {net.label}</button>}
+          <button role="menuitem" className="menu-item" onClick={() => { copyText(address, 'Address copied'); setOpen(false); }}><ICopy size={17} />Copy address</button>
+          <a role="menuitem" className="menu-item" href={explorerAddress(net, address)} target="_blank" rel="noreferrer"><IExternal size={17} />View on explorer</a>
+          {source === 'live' && <button role="menuitem" className="menu-item" onClick={refresh}><IRefresh size={17} />Refresh balances</button>}
+          <button role="menuitem" className="menu-item t-danger" onClick={() => { disconnect(); setOpen(false); }}><IClose size={17} />Disconnect</button>
         </div>
       )}
     </div>
@@ -139,7 +128,7 @@ function WalletMenu({ hideWhenDisconnected = false }: { hideWhenDisconnected?: b
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const crumb = findCrumb(path);
-  const { walletError } = useApp();
+  const { walletError, source, net, switchNetwork } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => { setCollapsed(localStorage.getItem('hedgora:sidebar') === 'collapsed'); }, []);
@@ -148,40 +137,39 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="app-shell" data-collapsed={collapsed}>
       <aside className="app-sidebar" aria-label="Sidebar">
-        <div className="sidebar-brand">
-          <Link href="/" aria-label="Hedgora home"><BrandMark /></Link>
-        </div>
+        <div className="sidebar-brand"><Link href="/" aria-label="Hedgora home page"><BrandMark /></Link></div>
         <NavList />
         <div className="sidebar-foot">
-          <div className="sidebar-status">
-            <div className="technical-label mb-2">Network</div>
-            <NetworkStatus variant="inline" />
-          </div>
-          <button className="nav-item w-full" onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed}>
-            <span className="nav-code" aria-hidden><ICollapse size={18} /></span><span className="nav-label">{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
+          <SystemStatus />
+          <button className="nav-item collapse-btn" onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed}>
+            <ICollapse size={19} /><span className="nav-label">Collapse</span><span className="nav-tip" aria-hidden>Expand</span>
           </button>
         </div>
       </aside>
       <div className="app-main">
         <header className="app-topbar">
-          <nav className="breadcrumb" aria-label="Breadcrumb">
-            <span aria-current="page">{crumb.label}</span>
-          </nav>
+          <Link href="/" className="topbar-brand" aria-label="Hedgora home page"><BrandMark compact /></Link>
+          {crumb && <nav className="breadcrumb" aria-label="Breadcrumb"><ol><li>{crumb.group}</li><li aria-current="page">{crumb.label}</li></ol></nav>}
           <div className="topbar-actions">
-            <span className="desktop-only"><NetworkSwitch /></span>
-            <span className="desktop-only"><SourcePill /></span>
+            <NetworkSwitch />
             <ThemeToggle />
             <WalletMenu hideWhenDisconnected={path === '/home' || path === '/protect'} />
           </div>
         </header>
-        {walletError && <div className="page-container pb-0"><div className="notice notice-danger" role="alert">{walletError}</div></div>}
-        <main className="flex-1" id="main">{children}</main>
-        <footer className="app-footer">Hedgora · Unaudited</footer>
+        {walletError && <div className="page-container pb-0"><Notice tone="danger" role="alert">{walletError}</Notice></div>}
+        <main id="main">{children}</main>
+        <footer className="app-footer">
+          <span>Hedgora · Unaudited</span>
+          <span className="row gap-4"><Link href="/docs" prefetch={false}>Documentation</Link><Link href="/" prefetch={false}>About</Link></span>
+        </footer>
       </div>
-      <BottomBar onMore={() => setMobileOpen(true)} />
-      <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} title="Hedgora" side="left">
-        <div className="drawer-nav"><NavList onNavigate={() => setMobileOpen(false)} moreOpen /><div className="sidebar-status drawer-nav-status"><NetworkSwitch /></div></div>
+      <BottomBar onMenu={() => setMobileOpen(true)} menuOpen={mobileOpen} />
+      <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} title={<BrandMark />} side="left">
+        <NavList onNavigate={() => setMobileOpen(false)} />
+        <SystemStatus />
+        {source === 'wrong-network' && <button className="btn btn-secondary" onClick={switchNetwork}>Switch wallet to {net.label}</button>}
       </Drawer>
+      <Toaster />
     </div>
   );
 }

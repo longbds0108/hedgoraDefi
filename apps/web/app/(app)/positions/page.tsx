@@ -1,13 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { erc20Abi, type Address } from 'viem';
 import { PageHeader } from '@/components/app-shell';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, TxPanel, ago, fmtTok, hfAfter, oracleAge, parseAmount, priceAtHf, priceWad } from '@/components/hedgora-ui';
-import { Drawer, EmptyState, HfValue, Kv, Notice, Pair, PolicyBadge, HealthBadge, SkeletonText } from '@/components/ui';
-import { ILayers, IShield } from '@/components/icons';
+import { Drawer, EmptyState, HfValue, Kv, Notice, Pair, PolicyBadge, SkeletonText } from '@/components/ui';
+import { IAlert, ICoins, IDebt, ILayers, IShield } from '@/components/icons';
+import { MetricCard } from '@/components/cards';
+import { HealthGauge } from '@/components/charts';
+import { LoanHealthChart, byRisk, needsAttention, policyOf, useTotals } from '@/components/loan-view';
 import { PriceLab } from '@/components/price-lab';
 import { mockErc20Abi, mockMarketAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
@@ -21,7 +24,7 @@ import { aprText, maxLiquidation, seizedFor } from '@/lib/liquidation';
 export default function PositionsPage() {
   return (
     <div className="page-container">
-      <PageHeader title="Positions" sub="Loans read from lending markets that have a registered Hedgora adapter." actions={<BlockStamp />} />
+      <PageHeader title="My positions" sub="Your loans in markets Hedgora can protect. Loans that need attention come first." actions={<BlockStamp />} />
       <OtherNetworkLink />
       <SourceGate what="your positions" live={<LiveData what="your positions"><PositionsLive /></LiveData>} />
     </div>
@@ -55,10 +58,13 @@ function OtherNetworkLink() {
   );
 }
 
+const isEmpty = (p: PositionLive) => p.collateral === 0n && p.debt === 0n;
+
 function PositionsLive() {
   const { net } = useApp();
   const { data } = usePortfolio();
   const [open, setOpen] = useState<string | null>(null);
+  const [details, setDetails] = useState<string | null>(null);
   const [initialOp, setInitialOp] = useState<Op | undefined>();
   // Deep links from the getting-started guide: /positions?manage=cirbtc-usdc&op=collateral
   useEffect(() => {
@@ -67,97 +73,132 @@ function PositionsLive() {
     if (k && net.markets.some((m) => m.key === k)) { setOpen(k); if (op && OPS.some(([o]) => o === op)) setInitialOp(op); }
     if (window.location.hash === '#price-lab') setTimeout(() => document.getElementById('price-lab')?.scrollIntoView({ behavior: 'smooth' }), 300);
   }, [net.markets]);
+  const rows = useMemo(() => data!.positions.filter((p) => !isEmpty(p))
+    .sort((a, b) => Number(needsAttention(b, policyOf(b, data!.policies))) - Number(needsAttention(a, policyOf(a, data!.policies))) || byRisk(a, b)), [data]);
   if (!net.markets.length) return <div className="card"><EmptyState icon={<ILayers />} title="No lending adapter on this network" body={`No market with a registered Hedgora adapter is configured for ${net.label}.`} /></div>;
   const current = data!.positions.find((p) => p.market.key === open) ?? null;
+  const shown = data!.positions.find((p) => p.market.key === details) ?? null;
+  const idle = data!.positions.filter(isEmpty);
+  const manage = (k: string, op?: Op) => { setDetails(null); setInitialOp(op); setOpen(k); };
   return (
     <div className="stack">
       <TxPanel />
-      {data!.positions.every((p) => p.debt === 0n) && (
-        <div className="card"><EmptyState icon={<ILayers />} title="No loans yet" body="A loan is collateral you borrow against. Protect one once you have it, or open a test position in a market below." action={<Link className="btn btn-primary btn-sm" href="/protect"><IShield size={16} />Protect a loan</Link>} /></div>
+      <Summary rows={rows} />
+      {rows.every((p) => p.debt === 0n) && (
+        <div className="card"><EmptyState icon={<ILayers />} title="No loans yet" body="A loan is collateral you borrow against. Protect one once you have it, or open a test position in a market below." action={<Link className="btn btn-primary" href="/protect"><IShield size={17} />Protect a loan</Link>} /></div>
       )}
-      {/* Desktop: one table; phones and tablets: one card per market. Same data, same actions. */}
-      <PositionsTable rows={data!.positions} onManage={(k) => setOpen(k)} />
-      <div className="grid-2 pos-cards">{data!.positions.map((p) => <PositionCard key={p.market.key} p={p} onManage={() => setOpen(p.market.key)} />)}</div>
+      {rows.map((p) => <PositionCard key={p.market.key} p={p} onManage={(op) => manage(p.market.key, op)} onDetails={() => setDetails(p.market.key)} />)}
+      {idle.length > 0 && (
+        <section className="card" aria-labelledby="idle-title">
+          <div className="card-header"><div><h2 id="idle-title" className="card-title">Markets without a position</h2><div className="card-sub">{net.readOnly ? 'This wallet has no collateral or debt here.' : 'Open a position to try protection.'}</div></div></div>
+          <ul className="idle-list">
+            {idle.map((p) => (
+              <li key={p.market.key}>
+                <Pair c={{ symbol: p.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: p.market.debt, color: 'var(--usdc)' }} sub={p.market.label} />
+                <button className="btn btn-secondary btn-sm" onClick={() => manage(p.market.key)}>{net.readOnly ? 'View market' : 'Open test position'}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {!net.readOnly && <PriceLab />}
-      {current && <ManageDrawer p={current} initialOp={initialOp} onClose={() => { setOpen(null); setInitialOp(undefined); }} />}
+      {shown && <DetailsDrawer p={shown} onClose={() => setDetails(null)} onManage={() => manage(shown.market.key)} />}
+      {current && <ManageDrawer key={`${current.market.key}-${initialOp ?? ''}`} p={current} initialOp={initialOp} onClose={() => { setOpen(null); setInitialOp(undefined); }} />}
     </div>
   );
 }
 
-function PositionsTable({ rows, onManage }: { rows: PositionLive[]; onManage: (key: string) => void }) {
-  const { net } = useApp();
+function Summary({ rows }: { rows: PositionLive[] }) {
   const { data } = usePortfolio();
+  const totals = useTotals();
+  const loans = rows.filter((p) => p.debt > 0n);
+  const sum = (s: string, get: (p: PositionLive) => bigint) => rows.filter((p) => p.market.debt === s).reduce((t, p) => t + get(p), 0n);
+  const col = totals((s) => sum(s, (p) => p.collateralValue)), debt = totals((s) => sum(s, (p) => p.debt));
+  const attention = loans.filter((p) => needsAttention(p, policyOf(p, data!.policies))).length;
   return (
-    <div className="card pos-table">
-      <div className="data-table-wrapper"><table className="data-table">
-        <caption className="sr-only">Markets and your positions in them</caption>
-        <thead><tr><th scope="col">Market</th><th scope="col" className="r">Debt</th><th scope="col" className="r">Collateral</th><th scope="col">Health</th><th scope="col">Protection</th><th scope="col"><span className="sr-only">Action</span></th></tr></thead>
-        <tbody>
-          {rows.map((p) => {
-            const policy = data!.policies.find((x) => x.id === p.livePolicyId);
-            const dDec = net.tokens[p.market.debt].decimals;
-            const empty = p.collateral === 0n && p.debt === 0n;
-            return (
-              <tr key={p.market.key}>
-                <td><Pair c={{ symbol: p.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: p.market.debt, color: 'var(--usdc)' }} sub={p.market.label} /></td>
-                <td className="r num">{empty ? '—' : `${fmtTok(p.debt, dDec, 2)} ${p.market.debt}`}</td>
-                <td className="r num">{empty ? '—' : `${fmtTok(p.collateral, p.market.collateral.decimals, 4)} ${p.market.collateral.symbol}`}</td>
-                <td>{empty ? <span className="badge">No position</span> : <HealthBadge hf={p.hf} trigger={policy?.params.trigger} showHf />}</td>
-                <td>{policy ? <PolicyBadge status={policy.expired ? 'expired' : policy.status === 'none' ? 'revoked' : policy.status} /> : <span className="tiny muted">Not protected</span>}</td>
-                <td className="r"><button className="btn btn-secondary btn-sm" onClick={() => onManage(p.market.key)}>{empty ? 'View market' : 'Manage'}</button></td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table></div>
+    <div className="grid-4">
+      <MetricCard icon={<ILayers size={20} />} label="Open loans" value={loans.length} foot={`${loans.filter((p) => p.livePolicyId > 0n).length} protected`} />
+      <MetricCard icon={<ICoins size={20} />} label="Collateral" value={col.main} foot={col.rest} />
+      <MetricCard icon={<IDebt size={20} />} label="Debt" value={debt.main} foot={debt.rest} />
+      <MetricCard icon={<IAlert size={20} />} tone={attention ? 'warning' : 'success'} label="Need attention" value={attention} foot={attention ? 'Shown first below' : loans.length ? 'No loan is near its limits' : null} />
     </div>
   );
 }
 
-function PositionCard({ p, onManage }: { p: PositionLive; onManage: () => void }) {
+function PositionCard({ p, onManage, onDetails }: { p: PositionLive; onManage: (op?: Op) => void; onDetails: () => void }) {
   const { net } = useApp();
   const { data } = usePortfolio();
-  const policy = data!.policies.find((x) => x.id === p.livePolicyId);
+  const policy = policyOf(p, data!.policies);
   const dDec = net.tokens[p.market.debt].decimals;
   const sign = STABLE_SIGN[p.market.debt];
   const age = oracleAge(p, data!.blockTime);
   const stale = age > data!.maxOracleAge;
   const liq = priceAtHf(p, WAD);
-  const trig = policy ? priceAtHf(p, policy.params.trigger) : null;
-  const empty = p.collateral === 0n && p.debt === 0n;
   return (
-    <div className="card stack">
-      <div className="card-header mb-0">
-        <Pair c={{ symbol: p.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: p.market.debt, color: 'var(--usdc)' }} sub={<>{p.market.label}{p.market.mock ? ' · testnet' : ''}</>} />
-        {empty ? <span className="badge">No position</span> : <HealthBadge hf={p.hf} trigger={policy?.params.trigger} showHf />}
+    <article className="card pos-card" aria-label={`${p.market.label} position`}>
+      <header className="pos-head">
+        <Pair size={40} c={{ symbol: p.market.collateral.symbol, color: 'var(--btc)' }} d={{ symbol: p.market.debt, color: 'var(--usdc)' }} sub={<>{p.market.label}{p.market.mock ? ' · testnet' : ''}</>} />
+        {policy ? <PolicyBadge status={policy.expired ? 'expired' : policy.status === 'none' ? 'revoked' : policy.status} /> : <PolicyBadge status="none" />}
+      </header>
+      <div className="pos-body">
+        <div className="pos-gauge"><HealthGauge hf={p.hf} trigger={policy?.params.trigger} size={184} /></div>
+        <dl className="figures is-3">
+          <div><dt>Collateral value</dt><dd>{sign}{fmtTok(p.collateralValue, dDec, 2)}<small>{fmtTok(p.collateral, p.market.collateral.decimals, 4)} {p.market.collateral.symbol}</small></dd></div>
+          <div><dt>{p.borrowRatePerSecond !== null ? 'Debt, with interest' : 'Debt'}</dt><dd>{fmtTok(p.debt, dDec, 2)} {p.market.debt}</dd></div>
+          <div><dt>Borrow rate</dt><dd>{p.borrowRatePerSecond !== null ? <>{aprText(p.borrowRatePerSecond)}<small>simple interest</small></> : '—'}</dd></div>
+          <div><dt>Liquidation price</dt><dd>{liq ? `${sign}${fmtAmt(liq, 0)}` : '—'}{liq && p.price > 0n && <small>{(100 - (Number(liq) / Number(priceWad(p))) * 100).toFixed(1)} % below the price now</small>}</dd></div>
+          <div><dt>Price now</dt><dd><span className={stale ? 't-warning' : undefined}>{sign}{fmtAmt(priceWad(p), 0)}</span><small>{ago(age)} ago{stale ? ', out of date' : ''}</small></dd></div>
+          <div><dt>Set aside for it</dt><dd>{policy ? `${fmtTok(policy.allocation, dDec, 2)} ${p.market.debt}` : 'Nothing'}</dd></div>
+        </dl>
       </div>
-      {empty ? (
-        <p className="muted m-0">{net.readOnly ? 'No collateral or debt in this market for this wallet.' : 'No collateral or debt in this market yet. Open a test position to try protection.'}</p>
-      ) : (
-        <Kv items={[
-          ['Collateral', `${fmtTok(p.collateral, p.market.collateral.decimals, 4)} ${p.market.collateral.symbol} · ${sign}${fmtTok(p.collateralValue, dDec, 2)}`],
-          [p.borrowRatePerSecond !== null ? 'Debt, with interest' : 'Debt', `${fmtTok(p.debt, dDec, 2)} ${p.market.debt}`],
-          ...(p.borrowRatePerSecond !== null ? [['Borrow rate', `${aprText(p.borrowRatePerSecond)} · simple interest`] as [string, string]] : []),
-          ['Health factor', <HfValue key="h" hf={p.hf} trigger={policy?.params.trigger} />],
-          ['Liquidation threshold', `${fmtAmt(p.lt * 100n, 0)}%`],
-          ['Oracle price', <span key="o" className={stale ? 't-warning' : undefined}>{sign}{fmtAmt(priceWad(p), 0)} · {ago(age)} ago{stale ? ' · stale' : ''}</span>],
-          ['HF 1.00 at price', liq ? `${sign}${fmtAmt(liq, 0)}` : '—'],
-          ...(trig ? [[`Trigger ${fmtHf(policy!.params.trigger)} at price`, `${sign}${fmtAmt(trig, 0)}`] as [string, string]] : []),
-          ['Protection', policy ? <Link key="p" href={`/protect?loan=${p.market.key}`} className="row gap-2 justify-end"><PolicyBadge status={policy.expired ? 'expired' : policy.status === 'none' ? 'revoked' : policy.status} /> #{policy.id.toString()}</Link> : <PolicyBadge key="p" status="none" />],
-        ]} />
-      )}
       {liquidatable(p) && (
         <Notice tone="danger" title="Liquidatable now">
           The health factor is below 1.00. Anyone may repay up to half of this debt and take collateral worth 5 % more.
         </Notice>
       )}
-      {stale && !empty && <p className="tiny t-warning m-0">The price is older than the {ago(data!.maxOracleAge)} limit, so the keeper cannot act until the feed is updated.</p>}
-      <div className="row-wrap">
-        <button className="btn btn-secondary" onClick={onManage}>{empty ? (net.readOnly ? 'View market' : 'Open test position') : (net.readOnly ? 'View position' : 'Manage position')}</button>
-        {!policy && p.debt > 0n && !net.readOnly && <Link className="btn btn-primary" href={`/protect?loan=${p.market.key}`}><IShield size={16} />Protect</Link>}
-        <a className="link tiny ml-auto" href={marketLink(net, p.market)} {...(p.market.mock ? { target: '_blank', rel: 'noreferrer' } : {})}>Market ↗</a>
+      {stale && <Notice tone="warning">The price is older than the {ago(data!.maxOracleAge)} limit, so the keeper cannot act until the feed is updated.</Notice>}
+      <footer className="pos-actions">
+        {p.debt > 0n && !net.readOnly && (policy
+          ? <Link className="btn btn-primary" href={`/protect?loan=${p.market.key}`}><IShield size={17} />Manage protection</Link>
+          : <Link className="btn btn-primary" href={`/protect?loan=${p.market.key}`}><IShield size={17} />Protect</Link>)}
+        {p.debt > 0n && !net.readOnly && <button className="btn btn-secondary" onClick={() => onManage('repay')}>Repay</button>}
+        {!net.readOnly && <button className="btn btn-secondary" onClick={() => onManage()}>Manage position</button>}
+        <button className="btn btn-ghost" onClick={onDetails}>View details</button>
+      </footer>
+    </article>
+  );
+}
+
+function DetailsDrawer({ p, onClose, onManage }: { p: PositionLive; onClose: () => void; onManage: () => void }) {
+  const { net } = useApp();
+  const { data } = usePortfolio();
+  const policy = policyOf(p, data!.policies);
+  const sign = STABLE_SIGN[p.market.debt];
+  const dDec = net.tokens[p.market.debt].decimals;
+  const age = oracleAge(p, data!.blockTime);
+  const trig = policy ? priceAtHf(p, policy.params.trigger) : null;
+  const liq = priceAtHf(p, WAD);
+  return (
+    <Drawer open onClose={onClose} title={`${p.market.collateral.symbol} / ${p.market.debt}`} sub={p.market.label}
+      footer={<><a className="btn btn-secondary" href={marketLink(net, p.market)} {...(p.market.mock ? { target: '_blank', rel: 'noreferrer' } : {})}>Market ↗</a><button className="btn btn-primary" onClick={onManage}>{net.readOnly ? 'View position' : 'Manage position'}</button></>}>
+      <div className="stack">
+        {p.debt > 0n && <LoanHealthChart pos={p} pol={policy} height={230} />}
+        <Kv items={[
+          ['Health factor', <HfValue key="h" hf={p.hf} trigger={policy?.params.trigger} />],
+          ['Collateral', `${fmtTok(p.collateral, p.market.collateral.decimals, 8)} ${p.market.collateral.symbol}`],
+          ['Collateral value', `${sign}${fmtTok(p.collateralValue, dDec, 2)}`],
+          [p.borrowRatePerSecond !== null ? 'Debt, with interest' : 'Debt', `${fmtTok(p.debt, dDec, 6)} ${p.market.debt}`],
+          ...(p.borrowRatePerSecond !== null ? [['Borrow rate', `${aprText(p.borrowRatePerSecond)} · simple interest`] as [string, string]] : []),
+          ['Liquidation threshold', `${fmtAmt(p.lt * 100n, 0)}%`],
+          ['Oracle price', `${sign}${fmtAmt(priceWad(p), 0)} · ${ago(age)} ago${age > data!.maxOracleAge ? ' · stale' : ''}`],
+          ['Liquidation price', liq ? `${sign}${fmtAmt(liq, 0)}` : '—'],
+          ...(trig ? [[`Price at trigger ${fmtHf(policy!.params.trigger)}`, `${sign}${fmtAmt(trig, 0)}`] as [string, string]] : []),
+          ['Protection', policy ? `Policy #${policy.id}` : 'None'],
+          ['Available to borrow in the market', `${fmtTok(p.liquidity, dDec, 2)} ${p.market.debt}`],
+          ['Market contract', <a key="m" className="link mono" href={explorerAddress(net, p.market.market)} target="_blank" rel="noreferrer">{p.market.market.slice(0, 6)}…{p.market.market.slice(-4)}</a>],
+        ]} />
       </div>
-    </div>
+    </Drawer>
   );
 }
 
@@ -323,7 +364,7 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
           </Notice>
         )}
         <AmountField label="Amount" value={amt} onChange={(v) => { setAmt(v); setNote(null); }} symbol={sym} decimals={dec} max={max}
-          maxLabel={checkBorrow ? 'Max' : op === 'borrow' || op === 'withdraw' ? 'Max at HF 1.00' : 'Max'}
+          shortcuts maxLabel={checkBorrow ? 'Max' : op === 'borrow' || op === 'withdraw' ? 'Max at HF 1.00' : 'Max'}
           error={error} disabled={busy || readOnly}
           hint={op === 'mint' ? 'mcirBTC is a test token with no value. Anyone can mint it on testnet.'
             : op === 'borrow' ? (checkBorrow ? 'Borrowing below your policy trigger lets the keeper repay from your reserve.' : <>Borrowing below your policy trigger lets the keeper repay from your reserve. Market liquidity: {fmtTok(p.liquidity, dDec, 2)} {debt}.</>)
@@ -337,7 +378,7 @@ function ManageDrawer({ p, onClose, initialOp }: { p: PositionLive; onClose: () 
           <div className="inset stack-sm" aria-live="polite">
             <div className="between">
               <span className="small">Available to borrow</span>
-              <strong className="mono">{lim.limit ? fmtDebt(lim.limit.available) : lim.status === 'error' ? '—' : <SkeletonText label="Reading the borrow limit" />}</strong>
+              <strong className="num">{lim.limit ? fmtDebt(lim.limit.available) : lim.status === 'error' ? '—' : <SkeletonText label="Reading the borrow limit" />}</strong>
             </div>
             {lim.status === 'error' ? (
               <div className="between">

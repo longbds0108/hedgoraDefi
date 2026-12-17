@@ -35,12 +35,12 @@ export function TokenLogo({ symbol, src, size = 22 }: { symbol: string; src: str
   return <span className="token-icon token-fallback" style={st} aria-hidden data-logo="fallback">{ch}</span>;
 }
 
-export function Pair({ c, d, sub }: { c: { symbol: string; color: string; logo?: string }; d: { symbol: string; color: string; logo?: string }; sub?: ReactNode }) {
+export function Pair({ c, d, sub, size = 34 }: { c: { symbol: string; color: string; logo?: string }; d: { symbol: string; color: string; logo?: string }; sub?: ReactNode; size?: number }) {
   return (
     <span className="pair">
-      <span className="pair-icons"><TokenIcon {...c} /><TokenIcon {...d} /></span>
+      <span className="pair-icons"><TokenIcon {...c} size={size} /><TokenIcon {...d} size={size} /></span>
       <span>
-        <span className="fw-500">{c.symbol} / {d.symbol}</span>
+        <b>{c.symbol} / {d.symbol}</b>
         {sub && <span className="tiny muted block">{sub}</span>}
       </span>
     </span>
@@ -64,7 +64,7 @@ export function HealthBadge({ hf, trigger, showHf = true }: { hf: bigint | null;
     <span className="health-badge">
       <span className={`badge badge-health ${t.cls}`}>
         <span className="glyph" aria-hidden>{t.glyph}</span>
-        {t.label}{showHf && hf !== null ? <span className="mono"> · HF {fmtHf(hf)}</span> : null}
+        {t.label}{showHf && hf !== null ? <span className="num">{fmtHf(hf)}</span> : null}
       </span>
       <InfoTip term={t.label}>{HEALTH_TIER_TEXT[tier](trigger !== undefined ? fmtHf(trigger) : undefined)}</InfoTip>
     </span>
@@ -111,7 +111,7 @@ export function HealthBar({ hf, trigger, target, after, afterLabel = 'after' }: 
 export function HfValue({ hf, trigger }: { hf: bigint | null; trigger?: bigint }) {
   const tier = riskTier(hf, trigger);
   const cls = tier === 'safe' ? 't-hf-safe' : tier === 'watch' ? 't-hf-watch' : tier === 'risk' ? 't-hf-trigger' : tier === 'critical' ? 't-hf-critical' : 'muted';
-  return <span className={`mono ${cls}`}>{fmtHf(hf)}</span>;
+  return <span className={`num ${cls}`}>{fmtHf(hf)}</span>;
 }
 
 const PSTAT: Record<PolicyStatus, { cls: string; label: string; glyph: string }> = {
@@ -121,8 +121,8 @@ const PSTAT: Record<PolicyStatus, { cls: string; label: string; glyph: string }>
   revoked: { cls: 'badge-danger', label: 'Revoked', glyph: '✕' },
 };
 export function PolicyBadge({ status }: { status: PolicyStatus | 'none' | 'unsupported' }) {
-  if (status === 'none') return <span className="badge"><span className="glyph">○</span>Unprotected</span>;
-  if (status === 'unsupported') return <span className="badge"><span className="glyph">⊘</span>Unsupported</span>;
+  if (status === 'none') return <span className="badge"><span className="glyph" aria-hidden>○</span>Unprotected</span>;
+  if (status === 'unsupported') return <span className="badge"><span className="glyph" aria-hidden>⊘</span>Unsupported</span>;
   const s = PSTAT[status];
   return <span className={`badge ${s.cls}`}><span className="glyph" aria-hidden>{s.glyph}</span>{s.label}</span>;
 }
@@ -137,13 +137,13 @@ export function IntegrationBadge({ status }: { status: IntegrationStatus }) {
   return <span className={`badge ${ISTAT[status].cls}`}>{ISTAT[status].label}</span>;
 }
 
-export function EmptyState({ icon, title, body, action }: { icon: ReactNode; title: string; body: ReactNode; action?: ReactNode }) {
+export function EmptyState({ icon, title, body, action, tone }: { icon: ReactNode; title: string; body: ReactNode; action?: ReactNode; tone?: 'warning' }) {
   return (
     <div className="empty-state">
-      <div className="empty-icon">{icon}</div>
-      <h3>{title}</h3>
+      <div className={`empty-icon${tone ? ` is-${tone}` : ''}`}>{icon}</div>
+      <h2>{title}</h2>
       <p>{body}</p>
-      {action && <div className="row-wrap justify-center mt-2">{action}</div>}
+      {action && <div className="actions">{action}</div>}
     </div>
   );
 }
@@ -152,8 +152,8 @@ export function Notice({ tone = 'info', title, children, role }: { tone?: 'info'
   const Icon = tone === 'info' || tone === 'neutral' ? IInfo : IAlert;
   return (
     <div className={`notice notice-${tone}`} role={role}>
-      <Icon size={16} className="notice-icon" />
-      <div className="stack-sm gap-1">{title && <strong>{title}</strong>}{children && <div>{children}</div>}</div>
+      <Icon size={18} className="notice-icon" />
+      <div>{title && <strong className="block">{title}</strong>}{children && <div>{children}</div>}</div>
     </div>
   );
 }
@@ -177,8 +177,8 @@ export function SkeletonText({ label = 'Reading' }: { label?: string }) {
 export function ErrorState({ title, error, onRetry, retryLabel = 'Try again' }: { title: string; error: ReactNode; onRetry?: () => void; retryLabel?: string }) {
   return (
     <div role="alert">
-      <EmptyState icon={<IAlert />} title={title} body={error}
-        action={onRetry ? <button type="button" className="btn btn-secondary" onClick={onRetry}><IRefresh size={14} />{retryLabel}</button> : undefined} />
+      <EmptyState icon={<IAlert />} tone="warning" title={title} body={error}
+        action={onRetry ? <button type="button" className="btn btn-secondary" onClick={onRetry}><IRefresh size={16} />{retryLabel}</button> : undefined} />
     </div>
   );
 }
@@ -209,14 +209,14 @@ export function Button({ variant = 'primary', size = 'md', block, loading, loadi
 
 export type StepState = 'done' | 'current' | 'upcoming';
 /** Steps of a flow; the current one carries aria-current="step". */
-export function Stepper({ steps, current, label = 'Progress' }: { steps: { label: ReactNode; sub?: ReactNode }[]; current: number; label?: string }) {
+export function Stepper({ steps, current, label = 'Progress', vertical }: { steps: { label: ReactNode; sub?: ReactNode }[]; current: number; label?: string; vertical?: boolean }) {
   return (
-    <ol className="stepper" aria-label={label}>
+    <ol className={`stepper${vertical ? ' is-vertical' : ''}`} aria-label={label}>
       {steps.map((s, i) => {
         const state: StepState = i < current ? 'done' : i === current ? 'current' : 'upcoming';
         return (
           <li key={i} data-state={state} aria-current={state === 'current' ? 'step' : undefined}>
-            <span className="stepper-dot" aria-hidden>{state === 'done' ? <ICheck size={12} /> : i + 1}</span>
+            <span className="stepper-dot" aria-hidden>{state === 'done' ? <ICheck size={16} /> : i + 1}</span>
             <span className="stepper-text">
               <span className="stepper-label">{s.label}<span className="sr-only">{state === 'done' ? ' (done)' : state === 'upcoming' ? ' (not started)' : ''}</span></span>
               {s.sub && <span className="stepper-sub">{s.sub}</span>}
@@ -228,25 +228,33 @@ export function Stepper({ steps, current, label = 'Progress' }: { steps: { label
   );
 }
 
-export type TxState = 'pending' | 'wallet' | 'confirming' | 'confirmed' | 'failed';
-const TX_TEXT: Record<TxState, string> = { pending: 'Waiting', wallet: 'Confirm in wallet', confirming: 'Confirming on chain', confirmed: 'Confirmed', failed: 'Failed' };
-export type TxStep = { label: ReactNode; state: TxState; note?: string; href?: string; hrefLabel?: string; error?: ReactNode };
-/** One line per transaction step, read out politely as it changes. */
+export type TxState = 'pending' | 'preparing' | 'approval' | 'wallet' | 'confirming' | 'confirmed' | 'failed' | 'rejected';
+const TX_TEXT: Record<TxState, string> = {
+  pending: 'Waiting', preparing: 'Preparing', approval: 'Approval required: confirm in your wallet', wallet: 'Waiting for your wallet',
+  confirming: 'Pending on chain', confirmed: 'Confirmed', failed: 'Failed', rejected: 'Rejected in the wallet',
+};
+/** The state used for colour; the words above stay distinct. */
+const TX_TONE: Record<TxState, string> = { pending: 'pending', preparing: 'confirming', approval: 'wallet', wallet: 'wallet', confirming: 'confirming', confirmed: 'confirmed', failed: 'failed', rejected: 'failed' };
+export type TxStep = { label: ReactNode; state: TxState; href?: string; hrefLabel?: string; error?: ReactNode };
+/** One line per transaction step, read out politely as it changes. It says Confirmed only once the receipt is in. */
 export function TxStatus({ title, steps, done, ok, onDismiss }: { title: ReactNode; steps: TxStep[]; done?: boolean; ok?: boolean; onDismiss?: () => void }) {
+  const active = steps.find((s) => s.state !== 'confirmed' && s.state !== 'pending');
+  const head = done && ok ? 'Confirmed' : active ? TX_TEXT[active.state] : 'Preparing';
   return (
     <div className={`tx-panel${done ? (ok ? ' is-ok' : ' is-failed') : ''}`} role="status" aria-live="polite">
-      <div className="between">
-        <strong>{title}</strong>
-        {onDismiss && <button type="button" className="icon-btn" onClick={onDismiss} aria-label="Dismiss"><IClose size={16} /></button>}
+      <div className="tx-head">
+        <span className={`icon-tile is-sm ${done ? (ok ? 'is-success' : 'is-danger') : ''}`} aria-hidden>{done ? (ok ? <ICheck size={17} /> : <IAlert size={17} />) : <span className="spinner" />}</span>
+        <div><strong>{title}</strong><span className="tiny muted">{head}</span></div>
+        {onDismiss && <button type="button" className="icon-btn" onClick={onDismiss} aria-label="Dismiss"><IClose size={18} /></button>}
       </div>
       <ol className="tx-steps">
         {steps.map((s, i) => (
-          <li key={i} data-state={s.state}>
-            <span className="tx-dot" aria-hidden>{s.state === 'confirmed' ? <ICheck size={12} /> : s.state === 'failed' ? <IAlert size={12} /> : i + 1}</span>
+          <li key={i} data-state={TX_TONE[s.state]}>
+            <span className="tx-dot" aria-hidden>{s.state === 'confirmed' ? <ICheck size={14} /> : TX_TONE[s.state] === 'failed' ? <IAlert size={14} /> : i + 1}</span>
             <span className="tx-label">
               <span className="tx-title">{s.label}</span>
               <span className="tx-meta">
-                <span className="tx-state">{s.note ?? TX_TEXT[s.state]}</span>
+                <span className="tx-state">{TX_TEXT[s.state]}</span>
                 {s.href && <a className="link" href={s.href} target="_blank" rel="noreferrer">{s.hrefLabel ?? 'View tx ↗'}</a>}
               </span>
               {s.error && <span className="tx-error">{s.error}</span>}

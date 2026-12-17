@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/app-shell';
-import { Drawer, Kv, TokenLogo } from '@/components/ui';
-import { IArrowDown, IArrowUp, IClose, IExternal, IFilter, IRefresh, ISearch } from '@/components/icons';
+import { Drawer, Kv, TokenIcon, TokenLogo } from '@/components/ui';
+import { MetricCard } from '@/components/cards';
+import { IArrowDown, IArrowUp, IClock, IClose, ICoins, IDebt, IExternal, IFilter, IMarkets, IRefresh, ISearch, IVault } from '@/components/icons';
 import type { AaveV4Reserve, AaveV4Response } from '@/lib/aave-v4';
 import { ARC_MAINNET_CHAIN_ID, aaveTotals, drawnApr, hubAssetKey, hubDebtToSupplied, reserveUsd } from '@/lib/aave-v4-rows';
 import { NETWORKS, explorerAddress } from '@/lib/chain';
@@ -95,8 +96,8 @@ function FreshnessBar({ snap, block, blockLabel, blockTime, loading, onRefresh }
           Stale{snap.stale && snap.error ? `: last read failed (${snap.error})` : ''}
         </span>
       )}
-      <button className="mk-icon-btn" onClick={onRefresh} disabled={loading} aria-label="Refresh market data" title={loading && snap ? 'Refreshing…' : 'Refresh'}>
-        <IRefresh size={15} />
+      <button className="icon-btn" onClick={onRefresh} disabled={loading} aria-label="Refresh market data" title={loading && snap ? 'Refreshing…' : 'Refresh'}>
+        <IRefresh size={17} />
       </button>
     </div>
   );
@@ -126,14 +127,14 @@ function MarketCell({ r, showAddrs, showId }: { r: MorphoMarket; showAddrs: bool
   return (
     <span className="mk-market" title={`${CHAIN_NAME[r.chainId]} · market ${r.id}`}>
       <span className="pair-icons">
-        <span title={tokenTitle(r.collateral)}><TokenLogo symbol={r.collateral.symbol} src={pickTokenLogo(r.collateral).src} size={24} /></span>
-        <span title={tokenTitle(r.loan)}><TokenLogo symbol={r.loan.symbol} src={pickTokenLogo(r.loan).src} size={24} /></span>
+        <span title={tokenTitle(r.collateral)}><TokenLogo symbol={r.collateral.symbol} src={pickTokenLogo(r.collateral).src} size={30} /></span>
+        <span title={tokenTitle(r.loan)}><TokenLogo symbol={r.loan.symbol} src={pickTokenLogo(r.loan).src} size={30} /></span>
       </span>
       <span className="mk-token-id">
         <span className="mk-pair"><span title={tokenTitle(r.collateral)}>{r.collateral.symbol}</span> / <span title={tokenTitle(r.loan)}>{r.loan.symbol}</span></span>
         {sub && <span className="mk-market-id">
           {showId && <span className="mono mk-addr">{shortAddr(r.id)}</span>}
-          {adapter && <span className="badge badge-info mk-adapter" title="Read by Hedgora's Morpho adapter"><span className="mk-dot" aria-hidden />Adapter</span>}
+          {adapter && <span className="badge badge-info" title="Read by Hedgora's Morpho adapter">Adapter</span>}
           <Partial missing={r.missing} />
           {showAddrs && <span className="mk-addr mono">{shortAddr(r.collateral.address)} / {shortAddr(r.loan.address)}</span>}
         </span>}
@@ -157,20 +158,20 @@ function FilterMenu({ label, options, selected, onChange }: {
   const toggle = (k: string) => { const n = new Set(selected); if (n.has(k)) n.delete(k); else n.add(k); onChange(n); };
   return (
     <div className="mk-filter" ref={ref}>
-      <button className="mk-chip" aria-expanded={open} aria-haspopup="true" data-active={selected.size > 0} onClick={() => setOpen((o) => !o)}>
+      <button className="chip" aria-expanded={open} aria-haspopup="true" data-active={selected.size > 0} onClick={() => setOpen((o) => !o)}>
         <IFilter size={14} />{label}{selected.size > 0 && <span className="mk-chip-count">{selected.size}</span>}
       </button>
       {open && (
         <div className="menu mk-menu" role="group" aria-label={label}>
-          {options.length === 0 && <p className="tiny muted p-2">Nothing to filter yet.</p>}
+          {options.length === 0 && <p className="tiny muted">Nothing to filter yet.</p>}
           {options.map((o) => (
-            <label key={o.key} className="menu-item mk-menu-item" title={`${o.token.address} on ${CHAIN_NAME[o.token.chainId]}`}>
+            <label key={o.key} className="menu-item" title={`${o.token.address} on ${CHAIN_NAME[o.token.chainId]}`}>
               <input type="checkbox" checked={selected.has(o.key)} onChange={() => toggle(o.key)} />
               <TokenLogo symbol={o.label} src={pickTokenLogo(o.token).src} size={20} />
               <span>{o.label}</span><span className="mk-menu-count">{o.count}</span>
             </label>
           ))}
-          {selected.size > 0 && <button className="menu-item mk-menu-clear" onClick={() => onChange(new Set())}>Clear {label.toLowerCase()}</button>}
+          {selected.size > 0 && <button className="menu-item" onClick={() => onChange(new Set())}>Clear {label.toLowerCase()}</button>}
         </div>
       )}
     </div>
@@ -231,8 +232,9 @@ function SkeletonRows({ cols }: { cols: number }) {
     <tr key={i} aria-hidden>{Array.from({ length: cols }, (_, j) => <td key={j}><div className={`skeleton-loader ${j === 0 ? 'sk-first' : 'sk-cell'}`} /></td>)}</tr>
   ))}</>;
 }
+const Retry = ({ onClick }: { onClick: () => void }) => <button className="btn btn-secondary btn-sm mt-3 retry" onClick={onClick}><IRefresh size={16} />Try again</button>;
 const Partial = ({ missing }: { missing: string[] }) =>
-  missing.length ? <span className="badge badge-warning mk-partial" title={`Not returned by the source: ${missing.join(', ')}`}>Partial</span> : null;
+  missing.length ? <span className="badge badge-warning" title={`Not returned by the source: ${missing.join(', ')}`}>Partial</span> : null;
 
 /* ---------- Hedgora test markets (Arc Testnet), read on chain ---------- */
 function useTestMarkets() {
@@ -251,8 +253,8 @@ function useTestMarkets() {
 
 const aprOf = (ratePerSecond: bigint) => Number((ratePerSecond * 365n * 86_400n * 10_000n) / 10n ** 18n) / 100;
 
-function HedgoraTable({ snap, err, q }: { snap: TestMarketsSnapshot | null; err: string | null; q: string }) {
-  const cols = 6;
+function HedgoraTable({ snap, err, q, onRetry }: { snap: TestMarketsSnapshot | null; err: string | null; q: string; onRetry: () => void }) {
+  const cols = 7;
   const needle = q.trim().toLowerCase();
   const list = (snap?.rows ?? []).filter((r) => !needle || [r.market.collateral.symbol, r.market.debt, r.market.key, r.market.market].some((x) => x.toLowerCase().includes(needle)));
   return (
@@ -264,10 +266,11 @@ function HedgoraTable({ snap, err, q }: { snap: TestMarketsSnapshot | null; err:
         <th className="r" title="Debt token held by the market: what can be borrowed now">Liquidity</th>
         <th className="r" title="Mock borrow rate, simple interest, as an annual rate">Borrow APR</th>
         <th className="r" title="Mock feed price of one collateral unit in the debt token, and the time since the feed was last updated at the block read">Price</th>
+        <th><span className="sr-only">Action</span></th>
       </tr></thead>
       <tbody>
-        {err ? <TableState cols={cols}><span className="mk-error">Could not read the Hedgora test markets on Arc Testnet: {err}</span></TableState>
-          : !snap ? <TableState cols={cols}>Reading Arc Testnet…</TableState>
+        {err ? <TableState cols={cols}><span className="mk-error">Could not read the Hedgora test markets on Arc Testnet: {err}</span><Retry onClick={onRetry} /></TableState>
+          : !snap ? <SkeletonRows cols={cols} />
           : list.length === 0 ? <TableState cols={cols}>No market matches this search.</TableState>
           : list.map((r) => {
             const d = TESTNET.tokens[r.market.debt].decimals;
@@ -280,12 +283,12 @@ function HedgoraTable({ snap, err, q }: { snap: TestMarketsSnapshot | null; err:
                 <td className="mk-head-cell">
                   <span className="mk-market" title={`${r.market.label} · market ${r.market.market}`}>
                     <span className="pair-icons">
-                      <TokenLogo symbol={col.symbol} src={pickTokenLogo(col).src} size={24} />
-                      <TokenLogo symbol={debt.symbol} src={pickTokenLogo(debt).src} size={24} />
+                      <TokenIcon symbol={col.symbol} size={30} />
+                      <TokenIcon symbol={debt.symbol} size={30} />
                     </span>
                     <span className="mk-pair">{r.market.collateral.symbol} / {r.market.debt}</span>
-                    <a className="mk-ext" href={explorerAddress(TESTNET, r.market.market)} target="_blank" rel="noreferrer" aria-label={`Market ${shortAddr(r.market.market)} on the Arc Testnet explorer`}>
-                      <IExternal size={13} />
+                    <a className="icon-btn is-sm" href={explorerAddress(TESTNET, r.market.market)} target="_blank" rel="noreferrer" aria-label={`Market ${shortAddr(r.market.market)} on the Arc Testnet explorer`}>
+                      <IExternal size={15} />
                     </a>
                   </span>
                 </td>
@@ -298,9 +301,10 @@ function HedgoraTable({ snap, err, q }: { snap: TestMarketsSnapshot | null; err:
                     <span>{r.price > 0n ? `${fmtTok(r.price, r.feedDecimals, 2)} ${r.market.debt}` : '—'}</span>
                     {r.priceUpdatedAt ? <span className={`mk-usd${stale ? ' is-stale' : ''}`}
                       title={stale ? `Older than the ${ago(snap.maxOracleAge!)} oracle window: protections on this market skip until the feed owner posts a price` : 'Time since the feed was last updated'}>
-                      {stale ? 'Stale · ' : ''}{ago(age)}</span> : null}
+                      {stale ? 'Out of date, ' : ''}{ago(age)} ago</span> : null}
                   </span>
                 </td>
+                <td className="r"><Link className="btn btn-secondary btn-sm" href={`/positions?manage=${r.market.key}`}>Open market</Link></td>
               </tr>
             );
           })}
@@ -316,9 +320,9 @@ const MORPHO_SORT: Record<MorphoKey, (r: MorphoMarket) => number | null> = {
   reallocatable: (r) => r.reallocatableUsd, borrowApy: (r) => r.borrowApy, supplyApy: (r) => r.supplyApy,
 };
 
-function MorphoTable({ rows, err, q, loanSel, colSel, showUnlisted, onOpen, onClear }: {
+function MorphoTable({ rows, err, q, loanSel, colSel, showUnlisted, onOpen, onClear, onRetry }: {
   rows: MorphoMarket[] | null; err: string | null; q: string; loanSel: Set<string>; colSel: Set<string>; showUnlisted: boolean;
-  onOpen: (m: MorphoMarket) => void; onClear: () => void;
+  onOpen: (m: MorphoMarket) => void; onClear: () => void; onRetry: () => void;
 }) {
   const { sort, onSort } = useSort<MorphoKey>('borrowed');
   const list = useMemo(() => {
@@ -345,7 +349,7 @@ function MorphoTable({ rows, err, q, loanSel, colSel, showUnlisted, onOpen, onCl
         <SortTh k="supplyApy" sort={sort} onSort={onSort} title="Realized average APY over the last 6 hours, before rewards">Lend APY (6h)</SortTh>
       </tr></thead>
       <tbody>
-        {err ? <TableState cols={cols}><span className="mk-error">Could not load Morpho markets: {err}</span></TableState>
+        {err ? <TableState cols={cols}><span className="mk-error">Could not load Morpho markets: {err}</span><Retry onClick={onRetry} /></TableState>
           : !list ? <SkeletonRows cols={cols} />
           : list.length === 0 ? <TableState cols={cols}>No markets match these filters. <button className="link" onClick={onClear}>Clear filters</button></TableState>
           : list.map((r) => (
@@ -370,8 +374,8 @@ function MorphoTable({ rows, err, q, loanSel, colSel, showUnlisted, onOpen, onCl
 type AaveKey = 'cf' | 'bonus' | 'supply' | 'borrow' | 'hubLiq' | 'util' | 'apr';
 const aaveToken = (r: AaveV4Reserve): TokenLike => ({ chainId: ARC_MAINNET_CHAIN_ID, address: r.underlying, symbol: r.symbol, logoUri: null });
 
-function AaveTable({ snap, err, q, assetSel, onOpen, onClear }: {
-  snap: AaveV4Response | null; err: string | null; q: string; assetSel: Set<string>; onOpen: (r: AaveV4Reserve) => void; onClear: () => void;
+function AaveTable({ snap, err, q, assetSel, onOpen, onClear, onRetry }: {
+  snap: AaveV4Response | null; err: string | null; q: string; assetSel: Set<string>; onOpen: (r: AaveV4Reserve) => void; onClear: () => void; onRetry: () => void;
 }) {
   const { sort, onSort } = useSort<AaveKey>('supply');
   const list = useMemo(() => {
@@ -403,7 +407,7 @@ function AaveTable({ snap, err, q, assetSel, onOpen, onClear }: {
         <SortTh k="apr" sort={sort} onSort={onSort} title="Hub drawn rate: annual rate (APR) at this block, before each borrower's risk premium">Borrow APR · Hub</SortTh>
       </tr></thead>
       <tbody>
-        {err ? <TableState cols={cols}><span className="mk-error">Could not read Aave V4 on Arc Mainnet: {err}</span></TableState>
+        {err ? <TableState cols={cols}><span className="mk-error">Could not read Aave V4 on Arc Mainnet: {err}</span><Retry onClick={onRetry} /></TableState>
           : !list ? <SkeletonRows cols={cols} />
           : list.length === 0 ? <TableState cols={cols}>No reserves match these filters. <button className="link" onClick={onClear}>Clear filters</button></TableState>
           : list.map((r) => {
@@ -515,7 +519,7 @@ function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => v
   return (
     <Drawer open={!!m} onClose={onClose}
       title={m ? <span className="mk-drawer-title"><span className="pair-icons">
-        <TokenLogo symbol={m.collateral.symbol} src={pickTokenLogo(m.collateral).src} size={24} /><TokenLogo symbol={m.loan.symbol} src={pickTokenLogo(m.loan).src} size={24} />
+        <TokenLogo symbol={m.collateral.symbol} src={pickTokenLogo(m.collateral).src} size={30} /><TokenLogo symbol={m.loan.symbol} src={pickTokenLogo(m.loan).src} size={30} />
       </span>{m.collateral.symbol} / {m.loan.symbol}</span> : ''}
       sub={m ? <>Morpho · {CHAIN_NAME[m.chainId]} · LLTV {pct(m.lltv)} · market <span className="mono">{shortAddr(m.id)}</span></> : undefined}
       footer={m && <>
@@ -524,7 +528,7 @@ function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => v
           : <button className="btn btn-primary" onClick={() => { setNetwork(ARC.id); router.push(positionHref); }}>Switch to {ARC.label} and view</button>)}
         <a className="btn btn-secondary" href={morphoAppUrl(m.id)} target="_blank" rel="noreferrer">Open on Morpho <IExternal size={14} /></a>
       </>}>
-      {m ? <div className="mk-drawer-stack">
+      {m ? <div className="stack">
         {m.missing.length > 0 && <p className="tiny mk-warn" role="status">Partial data: the source did not return {m.missing.join(', ')}. Those figures show “—”.</p>}
         <div className="mk-stats">
           <div><span>Borrowed</span><strong>{compactRaw(m.raw.borrowAssets, m.loan.decimals)} {m.loan.symbol}</strong><em>{compactUsd(m.borrowedUsd)}</em></div>
@@ -547,7 +551,7 @@ function MarketDrawer({ m, onClose }: { m: MorphoMarket | null; onClose: () => v
           <div role="row"><span role="rowheader">Borrow</span>{windows.map((w) => <span role="cell" key={w}>{pct(m.borrowApys[w])}</span>)}</div>
           <div role="row"><span role="rowheader">Lend</span>{windows.map((w) => <span role="cell" key={w}>{pct(m.supplyApys[w])}</span>)}</div>
         </div>
-        <details className="mk-details">
+        <details className="fold">
           <summary>Technical details</summary>
           <div className="mk-idblock">
             <span>Market id · {CHAIN_NAME[m.chainId]} ({m.chainId})</span>
@@ -595,17 +599,17 @@ function ReserveDrawer({ r, snap, onClose }: { r: AaveV4Reserve | null; snap: Aa
   const t = aaveToken(r);
   return (
     <Drawer open onClose={onClose}
-      title={<span className="mk-drawer-title"><TokenLogo symbol={sym} src={pickTokenLogo(t).src} size={24} />{sym}</span>}
+      title={<span className="mk-drawer-title"><TokenLogo symbol={sym} src={pickTokenLogo(t).src} size={30} />{sym}</span>}
       sub={<>Aave V4 · Arc Mainnet · Main Spoke reserve #{r.reserveId}</>}
       footer={<a className="btn btn-secondary" href={arcscan(r.underlying)} target="_blank" rel="noreferrer">Token on Arc Explorer <IExternal size={14} /></a>}>
-      <div className="mk-drawer-stack">
+      <div className="stack">
         <div className="mk-stats">
           <div><span>Supplied · Main Spoke</span><strong>{compactRaw(r.spoke.supplied, r.decimals)} {sym}</strong><em>{usdOf(r.spoke.supplied)}</em></div>
           <div><span>Borrowed · Main Spoke</span><strong>{compactRaw(r.spoke.debt, r.decimals)} {sym}</strong><em>{usdOf(r.spoke.debt)}</em></div>
           <div><span>Available · Hub</span><strong>{compactRaw(r.hubAsset.liquidity, r.decimals)} {sym}</strong><em>{usdOf(r.hubAsset.liquidity)}</em></div>
           <div><span>Borrow APR · Hub</span><strong>{pct(drawnApr(r.hubAsset.drawnRateRay))}</strong><em>annual rate at block {blockNo(snap.block)}</em></div>
         </div>
-        <details className="mk-details">
+        <details className="fold">
           <summary>Technical details</summary>
           <Kv items={[
             ['Token', <TokenIdentity key="t" t={{ ...t, decimals: r.decimals }} href={arcscan(r.underlying)} />],
@@ -636,17 +640,30 @@ function ReserveDrawer({ r, snap, onClose }: { r: AaveV4Reserve | null; snap: Aa
 
 /* ---------- Page ---------- */
 const usd0 = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
-function TotalPill({ label, sum, unit, title }: { label: string; sum: { total: number | null; missing: number; count: number } | null; unit: string; title: string }) {
-  const partial = !!sum && sum.missing > 0;
-  return (
-    <span className="mk-pill" title={title}>
-      <span>{label}</span>
-      <strong>{sum && sum.total != null ? usd0(sum.total) : '—'}</strong>
-      {partial && <span className="badge badge-warning mk-partial" title={`${sum!.missing} of ${sum!.count} ${unit} have no USD value (missing price or read), so this total is incomplete`}>
-        Incomplete · {sum!.missing}/{sum!.count}</span>}
-    </span>
-  );
-}
+type Sum = { total: number | null; missing: number; count: number } | null;
+const sumFoot = (s: Sum, unit: string, text: string) => (s && s.missing > 0 ? <span className="t-warning">Incomplete: {s.missing} of {s.count} {unit} have no USD value</span> : text);
+const sumValue = (s: Sum) => (s ? (s.total != null ? usd0(s.total) : '—') : undefined);
+
+/** What each column means, written out: the header tooltips only show on hover. */
+const GUIDE: Record<Source, [string, string][]> = {
+  hedgora: [
+    ['LT', 'Liquidation threshold. A loan can be liquidated when its health factor falls below 1.00.'], ['Total debt', 'What all borrowers owe, with interest up to the block read.'],
+    ['Liquidity', 'The debt token the market holds: what can be borrowed now.'], ['Borrow APR', 'Simple interest, as an annual rate.'], ['Price', 'One collateral unit in the debt token, and how old that price is.'],
+  ],
+  morpho: [
+    ['LLTV', 'Liquidation loan-to-value: above it a loan can be liquidated.'], ['Supplied / Borrowed', 'Totals for the market, in the loan token.'], ['Liquidity', 'What can be borrowed from this market now.'],
+    ['Reallocatable', 'What the Public Allocator could move in from vaults. Not guaranteed.'], ['Borrow / Lend APY (6h)', 'Realized averages over the last 6 hours, before rewards.'],
+  ],
+  aave: [
+    ['Collateral factor', 'How much can be borrowed against the asset on the Main Spoke. “Borrow only” cannot back a loan.'], ['Liq. bonus', 'The most a liquidator can receive on top.'], ['Supplied / Borrowed · Spoke', 'Through the Main Spoke only.'],
+    ['Available · Hub', 'Held by the Hub and shared by every Spoke.'], ['Hub debt / supplied', 'All Spokes together, premium debt included. Aave’s own usage ratio is computed differently.'], ['Borrow APR · Hub', 'Annual rate at this block, before each borrower’s risk premium.'],
+  ],
+};
+const SOURCE_TABS: { key: Source; name: string; logo: string; net: string; readOnly: boolean }[] = [
+  { key: 'hedgora', name: 'Hedgora', logo: '/brand/hedgora-mark.png', net: 'Arc Testnet', readOnly: false },
+  { key: 'morpho', name: 'Morpho', logo: '/eco/morpho.png', net: 'Arc Mainnet', readOnly: true },
+  { key: 'aave', name: 'Aave V4', logo: '/eco/aave.png', net: 'Arc Mainnet', readOnly: true },
+];
 function setUrl(s: Source, id: string | null) {
   const p = new URLSearchParams();
   if (s !== 'hedgora') p.set('source', s);
@@ -656,6 +673,7 @@ function setUrl(s: Source, id: string | null) {
 }
 
 export default function MarketsPage() {
+  const { net } = useApp();
   const [source, setSource] = useState<Source>('hedgora');
   const [q, setQ] = useState('');
   const [loanSel, setLoanSel] = useState<Set<string>>(new Set());
@@ -695,57 +713,67 @@ export default function MarketsPage() {
   const aaveTot = useMemo(() => (aave.data ? aaveTotals(aave.data) : null), [aave.data]);
   const morphoBlock = useMemo(() => maxBlock((rows ?? []).flatMap((r) => [r.blocks.state, r.blocks.liquidity, r.blocks.apy])), [rows]);
   const anyFilter = q !== '' || (source === 'morpho' ? loanSel.size + colSel.size > 0 || showUnlisted : source === 'aave' ? assetSel.size > 0 : false);
-  const testDebt = (sym: 'USDC' | 'EURC') => test.data ? fmtTok(test.data.rows.filter((r) => r.market.debt === sym).reduce((a, r) => a + r.totalDebt, 0n), TESTNET.tokens[sym].decimals, 2) : '—';
+  const testSum = (sym: 'USDC' | 'EURC', get: (r: TestMarketsSnapshot['rows'][number]) => bigint) => test.data ? `${fmtTok(test.data.rows.filter((r) => r.market.debt === sym).reduce((a, r) => a + get(r), 0n), TESTNET.tokens[sym].decimals, 2)} ${sym}` : undefined;
+  const morphoSupplied = useMemo(() => (rows ? sumUsd(visibleMorpho.map((r) => r.suppliedUsd)) : null), [rows, visibleMorpho]);
+  const counts: Record<Source, number | undefined> = { hedgora: test.data?.rows.length, morpho: rows ? visibleMorpho.length : undefined, aave: aave.data?.reserves.length };
+  const tabInfo = SOURCE_TABS.find((t) => t.key === source)!;
+  const failed = source === 'hedgora' ? test.err : source === 'morpho' ? morpho.err : aave.err;
+  const shown = <T,>(v: T | undefined) => (failed ? '—' : v);
   const clear = () => { setQ(''); setLoanSel(new Set()); setColSel(new Set()); setAssetSel(new Set()); setShowUnlisted(false); };
 
   return (
     <div className="page-container">
-      <PageHeader title="Markets" sub={source === 'hedgora' ? `Lending markets on ${INTEGRATIONS.hedgoraTestMarkets.network}, read on chain.`
-          : source === 'morpho' ? `Morpho Blue markets on ${INTEGRATIONS.morpho.network}. Read-only.`
-          : `Aave V4 reserves on ${INTEGRATIONS.aaveV4.network}. Read-only.`}
-        actions={<div className="mk-pills">
-          {source === 'hedgora' ? <>
-            <span className="mk-pill" title="Sum of totalDebt() over the USDC test markets"><span>Debt · USDC</span><strong>{testDebt('USDC')}</strong></span>
-            <span className="mk-pill" title="Sum of totalDebt() over the EURC test markets"><span>Debt · EURC</span><strong>{testDebt('EURC')}</strong></span>
-          </> : source === 'morpho' ? <>
-            <TotalPill label="Borrowed" sum={morphoTotals?.loans ?? null} unit="markets" title="Sum of total_borrow_assets × loan price over the markets shown" />
-            <TotalPill label="Liquidity now" sum={morphoTotals?.liq ?? null} unit="markets" title="Sum of market_liquidity × loan price over the markets shown. Reallocatable liquidity is not included" />
-          </> : <>
-            <TotalPill label="Borrowed · Main Spoke" sum={aaveTot?.spokeDebtUsd ?? null} unit="reserves" title="Sum of Main Spoke reserve debt at the oracle price" />
-            <TotalPill label="Available · Hub" sum={aaveTot?.hubLiquidityUsd ?? null} unit="Hub assets" title="Sum of Hub available liquidity, each Hub asset counted once" />
-          </>}
-        </div>} />
+      <PageHeader title="Markets" sub="Lending markets Hedgora can protect, and the Arc Mainnet markets it reads." />
 
-      <section className="mk-card" aria-label="Markets">
+      <div className="mk-tabs" role="tablist" aria-label="Protocol">
+        {SOURCE_TABS.map((t) => (
+          <button key={t.key} role="tab" aria-selected={source === t.key} onClick={() => pickSource(t.key)}>
+            <img src={t.logo} alt="" aria-hidden />
+            <span><b>{t.name}</b><small>{t.net}{counts[t.key] !== undefined ? `, ${counts[t.key]} ${t.key === 'aave' ? 'assets' : 'markets'}` : ''}</small></span>
+            <span className={`badge ${t.readOnly ? '' : 'badge-success'}`}>{t.readOnly ? 'Read-only' : 'Protection'}</span>
+          </button>
+        ))}
+      </div>
+      <p className="mk-net">Data from <b>{tabInfo.net}</b>. {tabInfo.readOnly ? 'Hedgora only reads these markets; it sends no transaction to them.' : 'You can open and protect a loan here.'} Hedgora is set to <b>{net.label}</b>.</p>
+
+      <div className="grid-4">
+        {source === 'hedgora' ? <>
+          <MetricCard icon={<IMarkets size={20} />} label="Active markets" value={shown(test.data?.rows.length)} foot={tabInfo.net} />
+          <MetricCard icon={<IDebt size={20} />} label="Borrowed, USDC" value={shown(testSum('USDC', (r) => r.totalDebt))} foot="All borrowers" />
+          <MetricCard icon={<IDebt size={20} />} label="Borrowed, EURC" value={shown(testSum('EURC', (r) => r.totalDebt))} foot="All borrowers" />
+          <MetricCard icon={<ICoins size={20} />} tone="success" label="Available to borrow" value={shown(testSum('USDC', (r) => r.liquidity))} foot={test.data && `and ${testSum('EURC', (r) => r.liquidity)}`} />
+        </> : source === 'morpho' ? <>
+          <MetricCard icon={<IMarkets size={20} />} label="Active markets" value={shown(counts.morpho)} foot={showUnlisted ? 'Unlisted markets included' : 'Listed by Morpho'} />
+          <MetricCard icon={<ICoins size={20} />} label="Supplied" value={shown(sumValue(morphoSupplied))} foot={sumFoot(morphoSupplied, 'markets', 'Over the markets shown')} />
+          <MetricCard icon={<IDebt size={20} />} label="Borrowed" value={shown(sumValue(morphoTotals?.loans ?? null))} foot={sumFoot(morphoTotals?.loans ?? null, 'markets', 'Over the markets shown')} />
+          <MetricCard icon={<IVault size={20} />} tone="success" label="Liquidity now" value={shown(sumValue(morphoTotals?.liq ?? null))} foot={sumFoot(morphoTotals?.liq ?? null, 'markets', 'Reallocatable not included')} />
+        </> : <>
+          <MetricCard icon={<IMarkets size={20} />} label="Assets" value={shown(counts.aave)} foot="Main Spoke" />
+          <MetricCard icon={<IDebt size={20} />} label="Borrowed, Main Spoke" value={shown(sumValue(aaveTot?.spokeDebtUsd ?? null))} foot={sumFoot(aaveTot?.spokeDebtUsd ?? null, 'reserves', 'At the Aave oracle price')} />
+          <MetricCard icon={<IVault size={20} />} tone="success" label="Available, Hub" value={shown(sumValue(aaveTot?.hubLiquidityUsd ?? null))} foot={sumFoot(aaveTot?.hubLiquidityUsd ?? null, 'Hub assets', 'Shared by every Spoke')} />
+          <MetricCard icon={<IClock size={20} />} label="Read at block" value={shown(aave.data ? blockNo(aave.data.block) : undefined)} foot={aave.data && clock(aave.data.blockTime * 1000)} />
+        </>}
+      </div>
+
+      <section className="mk-card" aria-label={`${tabInfo.name} markets`}>
         <div className="mk-toolbar">
+          <label className="mk-search">
+            <ISearch size={17} aria-hidden />
+            <input aria-label={source === 'aave' ? 'Search assets' : 'Search markets'} placeholder={source === 'aave' ? 'Symbol or address' : 'Symbol, id or address'} value={q} onChange={(e) => setQ(e.target.value)} />
+            {q && <button type="button" aria-label="Clear search" onClick={() => setQ('')}><IClose size={15} /></button>}
+          </label>
           <div className="mk-toolbar-left">
-            <div className="segmented mk-source" role="tablist" aria-label="Source">
-              <button role="tab" aria-selected={source === 'hedgora'} onClick={() => pickSource('hedgora')} title={INTEGRATIONS.hedgoraTestMarkets.network}>
-                <img src="/eco/arc.png" alt="" aria-hidden />Hedgora{test.data && <span className="mk-count">{test.data.rows.length}</span>}
-              </button>
-              <button role="tab" aria-selected={source === 'morpho'} onClick={() => pickSource('morpho')} title={INTEGRATIONS.morpho.short}>
-                <img src="/eco/morpho.png" alt="" aria-hidden />Morpho{rows && <span className="mk-count">{visibleMorpho.length}</span>}
-              </button>
-              <button role="tab" aria-selected={source === 'aave'} onClick={() => pickSource('aave')} title={INTEGRATIONS.aaveV4.short}>
-                <img src="/eco/aave.png" alt="" aria-hidden />Aave V4{aave.data && <span className="mk-count">{aave.data.reserves.length}</span>}
-              </button>
-            </div>
             {source === 'hedgora' ? null : source === 'morpho' ? <>
               <FilterMenu label="Loan" options={loanOpts} selected={loanSel} onChange={setLoanSel} />
               <FilterMenu label="Collateral" options={colOpts} selected={colSel} onChange={setColSel} />
-              <button className="mk-chip" aria-pressed={showUnlisted} data-active={showUnlisted} onClick={() => setShowUnlisted((v) => !v)}
+              <button className="chip" aria-pressed={showUnlisted} data-active={showUnlisted} onClick={() => setShowUnlisted((v) => !v)}
                 title="Markets Morpho does not list in its app, mostly test and dust markets">
                 {showUnlisted ? <IClose size={14} /> : <IFilter size={14} />}Unlisted{unlistedCount > 0 && <span className="mk-chip-count">{unlistedCount}</span>}
               </button>
             </> : <FilterMenu label="Asset" options={assetOpts} selected={assetSel} onChange={setAssetSel} />}
-            {anyFilter && <button className="mk-reset" onClick={clear}>Reset</button>}
+            {anyFilter && <button className="btn btn-ghost btn-sm" onClick={clear}>Clear filters</button>}
           </div>
           <div className="mk-toolbar-right">
-            <label className="mk-search">
-              <ISearch size={15} aria-hidden />
-              <input aria-label={source === 'aave' ? 'Filter assets' : 'Filter markets'} placeholder={source === 'aave' ? 'Filter assets' : 'Filter markets'} title={source === 'aave' ? 'Symbol or address' : 'Symbol, market id or address'} value={q} onChange={(e) => setQ(e.target.value)} />
-              {q && <button type="button" aria-label="Clear search" onClick={() => setQ('')}><IClose size={13} /></button>}
-            </label>
             {source === 'hedgora'
               ? <FreshnessBar snap={test.data ? { fetchedAt: test.data.at, stale: !!test.staleErr, error: test.staleErr ?? undefined } : null} block={test.data ? test.data.block.toString() : null} blockLabel="Arc Testnet block" blockTime={test.data?.blockTime} loading={test.loading} onRefresh={test.refresh} />
               : source === 'morpho'
@@ -755,16 +783,17 @@ export default function MarketsPage() {
         </div>
         <div className="mk-scroll">
           {source === 'hedgora'
-            ? <HedgoraTable snap={test.data} err={test.err} q={q} />
+            ? <HedgoraTable snap={test.data} err={test.err} q={q} onRetry={test.refresh} />
             : source === 'morpho'
-            ? <MorphoTable rows={rows} err={morpho.err} q={q} loanSel={loanSel} colSel={colSel} showUnlisted={showUnlisted} onOpen={openMarket} onClear={clear} />
-            : <AaveTable snap={aave.data} err={aave.err} q={q} assetSel={assetSel} onOpen={openAave} onClear={clear} />}
+            ? <MorphoTable rows={rows} err={morpho.err} q={q} loanSel={loanSel} colSel={colSel} showUnlisted={showUnlisted} onOpen={openMarket} onClear={clear} onRetry={morpho.refresh} />
+            : <AaveTable snap={aave.data} err={aave.err} q={q} assetSel={assetSel} onOpen={openAave} onClear={clear} onRetry={aave.refresh} />}
         </div>
       </section>
 
-      <details className="mk-about">
-        <summary>About this data</summary>
-        <p>
+      <details className="card fold">
+        <summary>What the columns mean, and where the data comes from</summary>
+        <dl className="mk-guide">{GUIDE[source].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        <p className="small secondary mt-4">
           {source === 'hedgora' ? <>
             {INTEGRATIONS.hedgoraTestMarkets.detail} {FEED_NOTE} A price older than the oracle window makes protections on that market skip until the feed owner posts a new price.
           </> : source === 'morpho' ? <>

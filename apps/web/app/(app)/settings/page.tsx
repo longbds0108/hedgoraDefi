@@ -1,129 +1,201 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/app-shell';
-import { IntegrationBadge, Kv, Notice, Switch } from '@/components/ui';
+import { TZ_KEY, fmtTok, savedTz, type Tz } from '@/components/hedgora-ui';
+import { IBell, ICheck, ICode, ICopy, IExternal, ICog, IShield, ISun, IWallet } from '@/components/icons';
+import { NetLogo } from '@/components/network-switch';
+import { copyText, toast } from '@/components/toast';
+import { EmptyState, IntegrationBadge, Kv, Notice } from '@/components/ui';
 import { useApp } from '@/lib/app-state';
-import { CCTP_DOMAIN_ARC, ECOSYSTEM, NETWORKS, NETWORK_IDS, explorerAddress, type NetworkId } from '@/lib/chain';
+import { CCTP_DOMAIN_ARC, ECOSYSTEM, NETWORKS, NETWORK_IDS, STABLES, explorerAddress, type NetworkId } from '@/lib/chain';
 import { fmtBlock, useNetworkStatus } from '@/lib/network';
+import { usePortfolio } from '@/lib/portfolio';
 
-const TABS = ['Network', 'Appearance', 'About'] as const;
+const TABS = [
+  ['general', 'General', <ICog key="i" size={18} />], ['appearance', 'Appearance', <ISun key="i" size={18} />], ['network', 'Wallet & Network', <IWallet key="i" size={18} />],
+  ['security', 'Security', <IShield key="i" size={18} />], ['notifications', 'Notifications', <IBell key="i" size={18} />], ['developer', 'Developer', <ICode key="i" size={18} />],
+] as const;
+type Tab = (typeof TABS)[number][0];
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Network');
-  const { theme, toggleTheme, address, chainId, switchNetwork, source, net, network, setNetwork, walletNetwork } = useApp();
-  const [tz, setTz] = useState('utc');
-  useEffect(() => { setTz(localStorage.getItem('hedgora:tz') || 'utc'); }, []);
-
+  const [tab, setTab] = useState<Tab>('general');
+  useEffect(() => { const h = window.location.hash.slice(1); if (TABS.some(([k]) => k === h)) setTab(h as Tab); }, []);
+  const pick = (t: Tab) => { setTab(t); history.replaceState(null, '', `#${t}`); };
+  const move = (e: React.KeyboardEvent) => {
+    const d = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const i = (TABS.findIndex(([k]) => k === tab) + d + TABS.length) % TABS.length;
+    pick(TABS[i][0]);
+    document.getElementById(`tab-${TABS[i][0]}`)?.focus();
+  };
   return (
     <div className="page-container">
-      <PageHeader title="Settings" sub="Preferences are stored in this browser. On-chain permissions always need a wallet signature." />
-      <div className="tabs" role="tablist" aria-label="Settings sections">
-        {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}
+      <PageHeader title="Settings" sub="Preferences are kept in this browser." />
+      <div className="settings">
+        <div className="settings-nav" role="tablist" aria-label="Settings sections" onKeyDown={move}>
+          {TABS.map(([k, label, icon]) => <button key={k} id={`tab-${k}`} role="tab" aria-selected={tab === k} aria-controls="settings-panel" tabIndex={tab === k ? 0 : -1} onClick={() => pick(k)}>{icon}{label}</button>)}
+        </div>
+        <div id="settings-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="stack">
+          {tab === 'general' && <General />}
+          {tab === 'appearance' && <Appearance />}
+          {tab === 'network' && <WalletNetwork />}
+          {tab === 'security' && <Security />}
+          {tab === 'notifications' && (
+            <section className="card"><EmptyState icon={<IBell />} title="Notifications are coming soon" body="Email, Telegram and webhook alerts will appear here once they can be delivered. Until then, check the dashboard or Activity." /></section>
+          )}
+          {tab === 'developer' && <Developer />}
+        </div>
       </div>
-
-      {tab === 'Appearance' && (
-        <div className="card stack panel-narrow" role="tabpanel">
-          <Row title="Dark theme" desc="Switch between dark and light semantic themes."><Switch checked={theme === 'dark'} onChange={toggleTheme} label="Dark theme" /></Row>
-          <Row title="Language" desc="Only English is available at the moment.">
-            <select aria-label="Language" className="form-field field-w-sm" value="en" disabled><option value="en">English</option></select>
-          </Row>
-          <Row title="Timezone" desc="Daily limits always use the UTC calendar day, whatever is shown here.">
-            <select aria-label="Timezone" className="form-field field-w-sm" value={tz} onChange={(e) => { setTz(e.target.value); localStorage.setItem('hedgora:tz', e.target.value); }}>
-              <option value="utc">UTC</option><option value="local">Browser local time</option>
-            </select>
-          </Row>
-        </div>
-      )}
-
-      {tab === 'Network' && (
-        <div className="grid-2" role="tabpanel">
-          <div className="card stack">
-            <div className="between"><div className="card-title">Network</div>
-              <div className="segmented" role="radiogroup" aria-label="Hedgora network">
-                {NETWORK_IDS.map((id) => <button key={id} role="radio" aria-checked={network === id} aria-pressed={network === id} onClick={() => setNetwork(id)}>{NETWORKS[id].short}{id === 'mainnet' ? ' · Read-only' : ''}</button>)}
-              </div>
-            </div>
-            <Kv items={[
-              ['Chain', `${net.label} (${net.chainId})`], ['RPC', net.rpc], ['Explorer', net.explorer.replace('https://', '')],
-              ['Gas', 'USDC, the same balance as the ERC-20 interface'], ['USDC ERC-20', `${net.tokens.USDC.address.slice(0, 6)}… (6 decimals)`],
-              ['EURC ERC-20', `${net.tokens.EURC.address.slice(0, 6)}…${net.tokens.EURC.address.slice(-4)} (6 decimals)`],
-              ['cirBTC', `${net.tokens.cirBTC.address.slice(0, 6)}…${net.tokens.cirBTC.address.slice(-4)} (8 decimals)`], ['CCTP domain', String(CCTP_DOMAIN_ARC)],
-            ]} />
-            <p className="tiny muted">Tokens read on-chain and contracts checked for bytecode on 2026-12-04. RPCs can be overridden with NEXT_PUBLIC_ARC_RPC_URL and NEXT_PUBLIC_ARC_MAINNET_RPC_URL.</p>
-          </div>
-          <div className="stack-lg">
-          <div className="card stack">
-            <div className="card-title">Both networks, live</div>
-            <div className="grid-2 gap-3">{NETWORK_IDS.map((id) => <NetHeartbeat key={id} id={id} selected={network === id} />)}</div>
-            <p className="tiny muted">Each network is polled on its own, side by side. Switching only changes which one Hedgora reads your wallet from.</p>
-          </div>
-          <div className="card stack">
-            <div className="card-title">Wallet</div>
-            {address ? <>
-              <Kv items={[['Address', <a key="a" className="link mono" href={explorerAddress(net, address)} target="_blank" rel="noreferrer">{address.slice(0, 10)}…{address.slice(-6)} ↗</a>], ['Wallet chain', walletNetwork ? `${walletNetwork.label} (${chainId})` : String(chainId)], ['Status', source === 'wrong-network' ? `Does not match ${net.label}` : net.label]]} />
-              {chainId !== net.chainId && <button className="btn btn-primary" onClick={switchNetwork}>Switch wallet to {net.label}</button>}
-            </> : <p className="muted small">No wallet connected.</p>}
-          </div>
-          </div>
-        </div>
-      )}
-
-      {tab === 'About' && (
-        <div className="stack" role="tabpanel" aria-label="About">
-        <div className="card stack panel-narrow">
-          <div className="card-title">Security</div>
-          <Kv items={[['Policy authorisations', 'None on-chain'], ['USDC / EURC allowance to ReserveVault', 'None (no vault address)'], ['Keeper permissions', 'Bounded executeProtection only, by design']]} />
-          <p className="tiny muted">Hedgora never shows or stores private keys, seed phrases or RPC secrets.</p>
-        </div>
-
-
-              <div className="card panel-narrow">
-          <div className="card-title">Notifications</div>
-          <Notice tone="neutral" title="No notification channels are active">Email, Telegram and webhook alerts are planned. They will only appear here once delivery actually works, so you never rely on an alert that cannot arrive.</Notice>
-        </div>
-
-              <div className="grid-2">
-          <div className="card stack">
-            <div className="card-title">Contracts</div>
-            <Kv items={[
-              ...NETWORK_IDS.flatMap((id) => [
-                [`ProtectionManager · ${NETWORKS[id].short}`, NETWORKS[id].deployment.protectionManager || 'Not deployed'],
-                [`ReserveVault · ${NETWORKS[id].short}`, NETWORKS[id].deployment.reserveVault || 'Not deployed'],
-              ] as [string, string][]),
-              ['ABI version', net.deployed ? 'v0.1' : 'None, interface is a design draft'], ['Environment', `${net.label} selected · frontend only`],
-            ]} />
-          </div>
-          <div className="card stack">
-            <div className="card-title">Integration status</div>
-            <div className="stack-sm">
-              {ECOSYSTEM.map((e) => <div key={e.name} className="between small"><span>{e.name} <span className="muted">· {e.note}</span></span><IntegrationBadge status={e.status} /></div>)}
-            </div>
-          </div>
-        </div>
-        </div>
-      )}
     </div>
   );
 }
 
-function Row({ title, desc, children }: { title: string; desc: string; children: React.ReactNode }) {
+function General() {
+  const [tz, setTz] = useState<Tz>('local');
+  useEffect(() => setTz(savedTz()), []);
   return (
-    <div className="between settings-row">
-      <div><div className="fw-500">{title}</div><div className="small muted">{desc}</div></div>
-      {children}
-    </div>
+    <section className="card">
+      <h2 className="card-title">General</h2>
+      <Row title="Language" desc="English is the only language for now.">
+        <select aria-label="Language" className="form-field field-w-sm" value="en" disabled><option value="en">English</option></select>
+      </Row>
+      <Row title="Time zone" desc="For dates in the app. Daily limits always use the UTC day.">
+        <select aria-label="Time zone" className="form-field field-w-sm" value={tz} onChange={(e) => { const v = e.target.value as Tz; setTz(v); localStorage.setItem(TZ_KEY, v); toast('Time zone saved'); }}>
+          <option value="local">This device</option><option value="utc">UTC</option>
+        </select>
+      </Row>
+    </section>
   );
 }
 
-function NetHeartbeat({ id, selected }: { id: NetworkId; selected: boolean }) {
+function Appearance() {
+  const { theme, toggleTheme } = useApp();
+  return (
+    <section className="card stack">
+      <h2 className="card-title">Theme</h2>
+      <div className="grid-2 gap-4" role="radiogroup" aria-label="Theme">
+        {(['dark', 'light'] as const).map((t) => (
+          <button key={t} type="button" role="radio" aria-checked={theme === t} className="option-card theme-card" onClick={() => { if (theme !== t) toggleTheme(); }}>
+            <span className="theme-preview" data-theme={t} aria-hidden><i className="tp-side" /><i className="tp-a" /><i className="tp-b" /><i className="tp-c" /></span>
+            <span className="between"><strong>{t === 'dark' ? 'Dark' : 'Light'}</strong>{theme === t && <ICheck size={18} className="t-primary" />}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function WalletNetwork() {
+  const { address, chainId, switchNetwork, net, network, setNetwork, walletNetwork } = useApp();
+  return (
+    <>
+      <section className="card stack">
+        <div><h2 className="card-title">Hedgora reads from</h2><div className="card-sub">Which network your loans and reserve are read from. Your wallet keeps its own network.</div></div>
+        <div className="grid-2 gap-4" role="radiogroup" aria-label="Hedgora network">
+          {NETWORK_IDS.map((id) => <NetCard key={id} id={id} selected={network === id} onPick={() => setNetwork(id)} />)}
+        </div>
+      </section>
+      <section className="card stack">
+        <h2 className="card-title">Wallet</h2>
+        {address ? <>
+          <Kv items={[
+            ['Address', <span key="a" className="row gap-2 justify-end"><span className="mono">{address.slice(0, 10)}…{address.slice(-6)}</span><button className="icon-btn is-sm" aria-label="Copy address" onClick={() => copyText(address, 'Address copied')}><ICopy size={16} /></button></span>],
+            ['Wallet network', walletNetwork ? `${walletNetwork.label} (${chainId})` : `Chain ${chainId}`],
+            ['Matches Hedgora', chainId === net.chainId ? 'Yes' : `No, Hedgora reads ${net.label}`],
+          ]} />
+          {chainId !== net.chainId && <button className="btn btn-primary self-start" onClick={switchNetwork}>Switch wallet to {net.label}</button>}
+        </> : <p className="muted small">No wallet connected.</p>}
+      </section>
+    </>
+  );
+}
+
+function NetCard({ id, selected, onPick }: { id: NetworkId; selected: boolean; onPick: () => void }) {
   const n = NETWORKS[id];
   const st = useNetworkStatus(id);
   return (
-    <div className="inset stack-sm" data-selected={selected}>
-      <div className="between small"><span className="row gap-2"><span className={`status-dot ${st.state === 'online' ? 'is-monitoring' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />{n.label}</span>{selected && <span className="badge badge-accent">Selected</span>}</div>
-      <div className="mono fs-xl">{st.state === 'online' ? `#${fmtBlock(st.block)}` : st.state === 'offline' ? 'Unreachable' : '…'}</div>
-      <div className="tiny muted">Chain {n.chainId} · {st.latency !== null ? `${st.latency} ms` : 'no response yet'} · {n.realFunds ? 'real funds' : 'test funds'}</div>
+    <button type="button" role="radio" aria-checked={selected} className="option-card" onClick={onPick}>
+      <span className="between"><span className="row gap-2"><NetLogo id={id} /><strong>{n.label}</strong></span>{n.readOnly && <span className="badge">Read-only</span>}</span>
+      <span className="value-sm">{st.state === 'online' ? `Block ${fmtBlock(st.block)}` : st.state === 'offline' ? 'Not reachable' : 'Connecting…'}</span>
+      <span className="tiny muted">Chain {n.chainId}{st.latency !== null ? `, answers in ${st.latency} ms` : ''}</span>
+    </button>
+  );
+}
+
+function Security() {
+  const { net, address } = useApp();
+  const { data } = usePortfolio();
+  const live = data?.policies.filter((p) => p.status === 'active' || p.status === 'paused');
+  return (
+    <>
+      <section className="card stack">
+        <div><h2 className="card-title">What this wallet has allowed</h2><div className="card-sub">{net.label}, read from the contracts</div></div>
+        {!address ? <p className="muted small">Connect a wallet to see its permissions.</p> : (
+          <Kv items={[
+            ['Protection policies', data ? `${live!.length} live` : '…'],
+            ...STABLES.map((s) => [`${s} the Reserve Vault may take`, data ? `${fmtTok(data.reserves[s].allowance, data.reserves[s].decimals, 2)} ${s}` : '…'] as [string, string]),
+          ]} />
+        )}
+        <p className="small secondary">Hedgora asks for exact amounts only. To revoke a policy, open Protect Loan and stop the protection; to change a token approval, use your wallet.</p>
+      </section>
+      <section className="card stack">
+        <h2 className="card-title">What others can do</h2>
+        <ul className="list-check">
+          <li><strong>Anyone</strong> may send a repayment you set up, only within the limits you signed and only once the trigger is reached.</li>
+          <li><strong>The admin</strong> can pause new protection for at most 7 days at a time. Existing protection, stops and withdrawals keep working.</li>
+          <li><strong>This app</strong> never shows or stores private keys or seed phrases.</li>
+        </ul>
+        <Notice tone="warning" title="The contracts are unaudited">No independent security review has been completed.</Notice>
+      </section>
+    </>
+  );
+}
+
+function Developer() {
+  const { net } = useApp();
+  return (
+    <>
+      <section className="card stack">
+        <h2 className="card-title">{net.label}</h2>
+        <Kv items={[
+          ['Chain ID', String(net.chainId)], ['RPC', <span key="r" className="mono">{net.rpc.replace('https://', '')}</span>],
+          ['Explorer', <a key="e" className="link" href={net.explorer} target="_blank" rel="noreferrer">{net.explorer.replace('https://', '')} ↗</a>],
+          ['Gas token', 'USDC, the same balance as the ERC-20 interface'], ['CCTP domain', String(CCTP_DOMAIN_ARC)],
+        ]} />
+      </section>
+      <section className="card stack">
+        <h2 className="card-title">Addresses</h2>
+        <div className="addr-list">
+          {NETWORK_IDS.map((id) => <Addr key={`pm-${id}`} net={id} label="ProtectionManager" a={NETWORKS[id].deployment.protectionManager} />)}
+          {NETWORK_IDS.map((id) => <Addr key={`rv-${id}`} net={id} label="ReserveVault" a={NETWORKS[id].deployment.reserveVault} />)}
+          {(['USDC', 'EURC', 'cirBTC'] as const).map((t) => <Addr key={t} net={net.id} label={`${t}, ${net.tokens[t].decimals} decimals`} a={net.tokens[t].address} />)}
+        </div>
+      </section>
+      <section className="card stack">
+        <h2 className="card-title">Integration status</h2>
+        <ul className="idle-list">
+          {ECOSYSTEM.map((e) => <li key={e.name}><span className="row gap-3"><img src={e.logo} alt="" width={28} height={28} className="eco-logo" /><span><b className="fw-500">{e.name}</b><span className="tiny muted block">{e.note}</span></span></span><IntegrationBadge status={e.status} /></li>)}
+        </ul>
+      </section>
+    </>
+  );
+}
+
+function Addr({ net, label, a }: { net: NetworkId; label: string; a: string }) {
+  const n = NETWORKS[net];
+  return (
+    <div className="addr-row">
+      <span><b className="fw-500">{label}</b><span className="tiny muted block">{n.label}</span></span>
+      {a ? <span className="row gap-1"><code>{a.slice(0, 10)}…{a.slice(-6)}</code>
+        <button className="icon-btn is-sm" aria-label={`Copy the ${label} address on ${n.label}`} onClick={() => copyText(a, 'Address copied')}><ICopy size={16} /></button>
+        <a className="icon-btn is-sm" aria-label={`Open ${label} on the ${n.label} explorer`} href={explorerAddress(n, a)} target="_blank" rel="noreferrer"><IExternal size={16} /></a></span>
+        : <span className="muted small">Not deployed</span>}
     </div>
   );
+}
+
+function Row({ title, desc, children }: { title: string; desc: string; children: ReactNode }) {
+  return <div className="settings-row"><div><div className="fw-500">{title}</div><div className="small muted">{desc}</div></div>{children}</div>;
 }
