@@ -19,11 +19,14 @@ import { assetName, fmtMoney } from '@/lib/presets';
 
 /** Where the 60-second proof (protected vs unprotected loan, with explorer links) is published. */
 export const PROOF_URL = 'https://github.com/longbds0108/hedgoraDefi/blob/main/JUDGE.md#60-second-proof';
-/** A test loan: about 20.00 of collateral, borrowed down to health factor 1.60. */
-const LOAN_VALUE = 20n;
+/**
+ * A test loan: about 25.00 of collateral, borrowed down to health factor 1.60 (debt about 12.50). Every preset must work
+ * on it: the contract refuses a repayment under 2.00, and Safe repays the smallest share (1/6), so it needs 12.06 of debt.
+ */
+const LOAN_VALUE = 25n;
 const LOAN_HF = 16n * WAD / 10n;
-/** mcirBTC minted per click: about 40.00 at an 80,000 price, enough for one test loan with room to spare. */
-const MINT_UNITS = 50_000n;
+/** mcirBTC minted per click: 0.001, enough for one test loan while BTC is above 25,000. */
+const MINT_UNITS = 100_000n;
 
 export interface LoanPlan { collateral: bigint; borrow: bigint; approve: boolean; error: string | null }
 
