@@ -62,7 +62,7 @@ Adapter changes and the oracle window wait 24 hours behind a timelock, and an ad
 | Morpho Blue adapter | fork of Arc Mainnet (live Morpho market; USDC is simulated because Arc's USDC precompile cannot run in forge) | `test/fork/MorphoArcMainnetFork.t.sol` (5, opt-in with `FORK_TESTS=true`) |
 | Aave V4 adapter | fork of Arc Mainnet (live Main Spoke; USDC simulated as for Morpho) and of Ethereum mainnet | `test/fork/AaveV4ArcMainnetFork.t.sol` (4) and `test/fork/AaveV4MainnetFork.t.sol` (3), opt-in |
 | Keeper: block subscription, round throttle, polling fallback, multicall, same-bytes resend, alerts, v1 refusal, expected policy version, several instances on one key, RPC URL fallback | local anvil | `keeper/test/e2e.mjs`, 29 checks (plus 26 unit tests) |
-| Feed refresher: one pass, pause switch, gas check, RPC refusal and retry, abnormal price reading, wrong key, role switch in the image | local anvil | `keeper/test/feed-refresher-e2e.mjs`, 27 checks |
+| Feed refresher: one pass, pause switch, gas check, RPC refusal and retry, abnormal price reading, wrong key, Pyth Pro asked only for a due feed, rate limit, role switch in the image | local anvil | `keeper/test/feed-refresher-e2e.mjs`, 45 checks |
 | App maths match the contract; tip default, gas warning and the 2.00 minimum repayment | local Node tests, and against `previewPolicy` on chain | `apps/web/tests/*.test.ts`, 92 tests; `npm run test:onchain` against v4: 48 of 48 previews equal (minimum-repayment skip included) on 8 real loans, block 76552548 (2026-12-10) |
 | Audit | **not done** | none |
 
@@ -126,7 +126,7 @@ The v1 contracts (`contracts/deployments/arc-testnet-v1.json`) are deprecated: t
 cd keeper
 npm ci
 npm run dry          # read-only report
-npm test             # 26 unit tests, then 29 keeper checks and 27 feed refresher checks on a local anvil chain (needs Foundry)
+npm test             # 38 unit tests, then 29 keeper checks and 45 feed refresher checks on a local anvil chain (needs Foundry)
 npm run bench:test   # summary generator checks on a fixture
 ```
 

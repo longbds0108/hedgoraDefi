@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { decodePythProUpdate, fetchPythProUpdate, pythProPrice } from '../price-source.mjs';
-import { decide, livePythPro } from '../feed-refresher.mjs';
+import { HOLD_SEC, askFor, decide, livePythPro, retryWaitSec } from '../feed-refresher.mjs';
 
 const FIX = JSON.parse(readFileSync(new URL('./fixtures/pyth-pro-updates.json', import.meta.url), 'utf8'));
 const TOKEN = 'test-token-not-real';
@@ -90,4 +90,40 @@ test('decide: no EUR quote, or one older than maxQuoteAge → nothing sent, read
   assert.deepEqual(decide({ ...base, next: null }), { action: 'no-quote', accept: false });
   assert.deepEqual(decide({ ...base, next: P, quoteTooOld: true }), { action: 'no-quote', accept: false });
   assert.equal(decide({ ...base, next: P }).action, 'send');
+});
+
+test('askFor: Pyth Pro is asked only for a feed that moved or is old', () => {
+  const base = { current: 100_000n, watch: 100_400n, ageSec: 30, nowSec: 1000, minMoveBps: 50n, maxAgeSec: 600 };
+  assert.equal(askFor(base), null);
+  assert.equal(askFor({ ...base, watch: 100_501n }), 'move');
+  assert.equal(askFor({ ...base, watch: 99_400n }), 'move');
+  assert.equal(askFor({ ...base, ageSec: 600 }), 'age');
+  assert.equal(askFor({ ...base, watch: null }), null, 'no watched price: only the age counts');
+  assert.equal(askFor({ ...base, watch: null, ageSec: 600 }), 'age');
+});
+
+test('askFor: a request that did not update the feed is not repeated every pass', () => {
+  const held = { until: 1000 + HOLD_SEC, why: 'move', watch: 100_600n };
+  const base = { current: 100_000n, watch: 100_600n, ageSec: 60, nowSec: 1030, held, minMoveBps: 50n, maxAgeSec: 600 };
+  assert.equal(askFor(base), null);
+  assert.equal(askFor({ ...base, watch: 100_701n }), 'move', 'the price went on moving: ask at once');
+  assert.equal(askFor({ ...base, ageSec: 600 }), 'age', 'a move hold never delays the 10-minute update');
+  assert.equal(askFor({ ...base, nowSec: held.until }), 'move');
+  const strict = { until: 1000 + HOLD_SEC, why: 'age', watch: null }; // no EUR/USD quote, abnormal reading, no gas
+  assert.equal(askFor({ ...base, ageSec: 700, held: strict }), null);
+  assert.equal(askFor({ ...base, ageSec: 700, held: strict, nowSec: strict.until }), 'age');
+});
+
+test('retryWaitSec: 1, 2, 4, 8, then 15 minutes; a longer Retry-After wins, up to an hour', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 50].map((n) => retryWaitSec(n, { base: 60 })), [60, 120, 240, 480, 900, 900, 900]);
+  assert.equal(retryWaitSec(1, { base: 60, retryAfterSec: 300 }), 300);
+  assert.equal(retryWaitSec(5, { base: 60, retryAfterSec: 30 }), 900);
+  assert.equal(retryWaitSec(1, { base: 60, retryAfterSec: 86_400 }), 3600);
+});
+
+test('a rate limit costs one request, not two, and carries its Retry-After', async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; return new Response('/v1/latest_price is rate limited', { status: 429, headers: { 'retry-after': '120' } }); };
+  await assert.rejects(livePythPro({ token: TOKEN, fetchImpl }), (e) => e.status === 429 && e.retryAfterSec === 120 && /HTTP 429/.test(e.message));
+  assert.equal(calls, 1);
 });

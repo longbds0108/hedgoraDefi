@@ -135,17 +135,27 @@ signature with the Pyth Pro verifier on Arc in the same transaction (`docs/SOURC
 | cirBTC/USD | Crypto.BTC/USD (1) |
 | cirBTC/EUR | Crypto.BTC/USD (1) ÷ FX.EUR/USD (327) |
 
-One signed update with both feeds is fetched per pass (`POST /v1/latest_price`, EVM format) and decoded locally with
-the relay's own maths, so the deviation, maximum age, abnormal-reading and 50 % checks compare against exactly the
-price that would land. The transaction is `relay(update)` on the relay; it still pays gas from the
+Pyth Pro limits the number of requests, so each pass (30 s) watches the free Coinbase price and asks Pyth Pro only when a
+feed is due: the watched price moved more than `FEED_DEVIATION_BPS`, or the feed is `FEED_MAX_AGE_SEC` old. That is 144
+requests a day in a flat market, more when the price moves, instead of 2,880. The Coinbase price only decides *when* to
+ask; it is never written on chain. If it cannot be read, the age of the feeds still counts.
+
+One signed update holds both feeds (`POST /v1/latest_price`, EVM format) and is decoded locally with the relay's own
+maths, so the deviation, maximum age and 50 % checks compare against exactly the price that would land. The
+abnormal-reading check compares it with the watched Coinbase price of the same pass. The transaction is `relay(update)` on the relay; it still pays gas from the
 `FEED_OWNER_PRIVATE_KEY` wallet, though any wallet could relay. Extra cases:
 - EUR/USD missing, or older than the relay's `maxQuoteAge` (3 days; the FX market closes on weekends and holidays):
   the EUR feed waits (`EUR/USD quote missing or too old (FX market closed); nothing sent`), the USD feed still moves;
-- the combined request fails for another reason than the token: BTC/USD is fetched alone;
+- Pyth Pro refuses (`price source failed; nothing sent`, for example HTTP 429): it is left alone for `PYTH_RETRY_SEC`
+  (60 s), then twice as long after each further refusal, up to 15 minutes; a longer `Retry-After` wins, up to one hour.
+  `nextTryInSec` is in the log line, and the passes in between log `waiting`;
+- a request did not lead to an update (Pyth Pro is still under the threshold, no EUR/USD quote, abnormal reading, no
+  gas): the feed does not ask again for the same reason for 5 minutes, unless the price moves on by 0.1 %;
+- the combined request fails for another reason than the token or the rate limit: BTC/USD is fetched alone;
 - the relay found nothing newer to write: `relay skipped: the update was not newer than the last one`;
 - at start it refuses to run when a relay does not write the feed it is paired with, or does not own it.
 
-Extra variables: `PYTH_PRO_TOKEN` (secret, never logged); optional `PYTH_RELAY_USD`, `PYTH_RELAY_EUR` (default:
+Extra variables: `PYTH_PRO_TOKEN` (secret, never logged); optional `PYTH_RETRY_SEC`, `PYTH_RELAY_USD`, `PYTH_RELAY_EUR` (default:
 `pythProRelays` in `contracts/deployments/arc-testnet.json`, else the relays deployed on 2026-12-10, USD
 `0x468998A279834cfE5c60133e471C29C4663001A9` and EUR `0xd4c2dCA97F4Ee6363783Fbc201B79D7a7Dae46D2`).
 

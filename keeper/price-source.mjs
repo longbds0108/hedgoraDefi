@@ -159,7 +159,10 @@ export async function fetchPythProUpdate(ids, { token, baseUrl = PYTH_PRO_URL, f
     body: JSON.stringify({ priceFeedIds: ids, properties: ['price', 'exponent', 'feedUpdateTimestamp'], formats: ['evm'], channel: 'fixed_rate@200ms', jsonBinaryEncoding: 'hex' }),
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!r.ok) throw new Error(`Pyth Pro HTTP ${r.status} for feeds ${ids.join(',')}`);
+  if (!r.ok) {
+    const retryAfter = Number(r.headers?.get?.('retry-after'));
+    throw Object.assign(new Error(`Pyth Pro HTTP ${r.status} for feeds ${ids.join(',')}`), { status: r.status, ...(retryAfter > 0 ? { retryAfterSec: retryAfter } : {}) });
+  }
   const j = await r.json();
   const data = j?.evm?.data;
   if (typeof data !== 'string' || !/^(0x)?[0-9a-fA-F]+$/.test(data)) throw new Error('Pyth Pro reply has no EVM update');

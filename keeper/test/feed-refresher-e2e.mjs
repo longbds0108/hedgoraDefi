@@ -212,11 +212,13 @@ const msgs = (r, m) => r.lines.filter((l) => l.msg === m);
   };
   const seenAuth = [];
   let served = 0;
+  let limited = false; // answer 429, as Pyth Pro does over its request limit
   const pythServer = createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
     seenAuth.push(req.headers.authorization);
     if (req.headers.authorization !== `Bearer ${TOKEN}`) { res.writeHead(403).end('Not entitled'); return; }
+    if (limited) { res.writeHead(429).end('/v1/latest_price is rate limited'); return; }
     const ids = JSON.parse(body).priceFeedIds;
     if (ids.length > 1 && pyth.comboFails) { res.writeHead(500).end(); return; }
     // every update 1 ms newer than the last, so two runs inside one block second are not skipped by the relay
@@ -232,6 +234,8 @@ const msgs = (r, m) => r.lines.filter((l) => l.msg === m);
   }).listen(PRICE_PORT + 10);
   const pyEnv = { MOCK_PRICE_SOURCE: 'pyth-pro', PYTH_PRO_TOKEN: TOKEN, PYTH_PRO_BASE_URL: `http://127.0.0.1:${PRICE_PORT + 10}`, FEED_USD: USD2, FEED_EUR: EUR2, PYTH_RELAY_USD: RUSD, PYTH_RELAY_EUR: REUR };
 
+  // the watched Coinbase price stands a little beside the Pyth Pro one, as in real life
+  prices = { 'BTC-USD': '51010.00', 'EUR-USD': '1.25' };
   const n0 = await nonce();
   const r = await run(['once'], pyEnv);
   const started = msgs(r, 'feed refresher started')[0];
@@ -243,15 +247,61 @@ const msgs = (r, m) => r.lines.filter((l) => l.msg === m);
 
   // FX market closed for 4 days: the USD feed moves, the EUR feed waits, nothing is sent for it
   pyth = { ...pyth, btc: 5_200_000_000_000n, fxAgeSec: 4 * 86_400 };
+  prices = { 'BTC-USD': '52010.00', 'EUR-USD': '1.25' };
   const n1 = await nonce();
   const r2 = await run(['once'], pyEnv);
   ok(msgs(r2, 'EUR/USD quote missing or too old (FX market closed); nothing sent').length === 1 && await priceOf(USD2) === 5_200_000_000_000n && await priceOf(EUR2) === 4_080_000_000_000n && await nonce() === n1 + 1, '8: EUR/USD older than maxQuoteAge: USD updated, EUR waits');
 
   // combined request fails: BTC/USD alone still moves the USD feed
   pyth = { ...pyth, btc: 5_300_000_000_000n, fxAgeSec: 0, comboFails: true };
+  prices = { 'BTC-USD': '53010.00', 'EUR-USD': '1.25' };
   const r3 = await run(['once'], pyEnv);
   ok(await priceOf(USD2) === 5_300_000_000_000n && msgs(r3, 'EUR/USD quote missing or too old (FX market closed); nothing sent').length === 1, '8: combined request fails: BTC/USD alone, EUR waits');
   pyth = { ...pyth, comboFails: false };
+
+  // the loop: the free price is watched, Pyth Pro is asked only for a due feed
+  const asks = () => seenAuth.length;
+  pyth = { ...pyth, btc: 5_300_000_000_000n };
+  await run(['once'], pyEnv); // brings the EUR feed, which waited above, to the same price
+  const quietEnv = { ...pyEnv, FEED_INTERVAL_MS: '300', FEED_DEVIATION_BPS: '50' };
+  let a0 = asks(), n2 = await nonce();
+  const idle = await run([], quietEnv, { killAfterMs: 4000 });
+  ok(msgs(idle, 'price check').length >= 4 && asks() === a0 && await nonce() === n2, '8: nothing due: many passes, no Pyth Pro request, nothing sent', { passes: msgs(idle, 'price check').length });
+
+  // Coinbase is past the threshold, Pyth Pro is not: one request, then the feeds are held
+  prices = { 'BTC-USD': '53280.00', 'EUR-USD': '1.25' };
+  a0 = asks();
+  const edge = await run([], quietEnv, { killAfterMs: 4000 });
+  ok(msgs(edge, 'price check').length >= 4 && asks() === a0 + 1 && await nonce() === n2, '8: the two sources disagree about the threshold: asked once, not every pass', { passes: msgs(edge, 'price check').length, asked: asks() - a0 });
+
+  // rate limited: one request per try, and the wait between tries doubles; it recovers by itself
+  prices = { 'BTC-USD': '54010.00', 'EUR-USD': '1.25' };
+  pyth = { ...pyth, btc: 5_400_000_000_000n };
+  limited = true;
+  a0 = asks();
+  const reopen = setTimeout(() => { limited = false; }, 6500);
+  const lim = await run([], { ...quietEnv, PYTH_RETRY_SEC: '2' }, { killAfterMs: 16_000 });
+  clearTimeout(reopen);
+  const refusals = msgs(lim, 'price source failed; nothing sent');
+  ok(refusals.length >= 1 && refusals.length <= 3 && /HTTP 429/.test(refusals[0].error) && refusals.every((x, i) => x.nextTryInSec === 2 * 2 ** i), '8: rate limited: the wait doubles', refusals.map((x) => x.nextTryInSec));
+  ok(asks() === a0 + refusals.length + 1 && await priceOf(USD2) === 5_400_000_000_000n && await priceOf(EUR2) === 4_320_000_000_000n && await nonce() === n2 + 2, '8: reopened: one request updates both feeds', { asked: asks() - a0 });
+
+  // the free price cannot be read: the age of the feeds still counts
+  const keep = prices;
+  prices = {};
+  a0 = asks(); n2 = await nonce();
+  const blind = await run(['once'], pyEnv);
+  ok(msgs(blind, 'watched price failed; only the age of the feeds counts').length === 1 && asks() === a0, '8: no watched price, feeds young: nothing asked');
+  await rpc('evm_increaseTime', [5]); await rpc('evm_mine', []);
+  const old = await run(['once'], { ...pyEnv, FEED_MAX_AGE_SEC: '1' });
+  ok(asks() === a0 + 1 && msgs(old, 'feed updated').length === 2 && await nonce() === n2 + 2, '8: no watched price, feeds old: asked once, both updated');
+  prices = keep;
+
+  // paused: due, logged, nothing asked or sent
+  prices = { 'BTC-USD': '55010.00', 'EUR-USD': '1.25' };
+  a0 = asks(); n2 = await nonce();
+  const off = await run(['once'], { ...pyEnv, FEED_REFRESHER_PAUSED: 'true' });
+  ok(msgs(off, 'due but paused; nothing sent').length === 2 && asks() === a0 && await nonce() === n2, '8: paused: due and logged, no request, nothing sent');
 
   // refusals at start: no token, a wrong token, swapped relays, a released feed
   const noTok = await run(['once'], { ...pyEnv, PYTH_PRO_TOKEN: '' });

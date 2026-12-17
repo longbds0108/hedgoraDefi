@@ -15,6 +15,9 @@
  *                       Anyone may relay; this process pays gas from the FEED_OWNER_PRIVATE_KEY wallet. FX.EUR/USD pauses
  *                       while the FX market is closed; the relay accepts a quote up to its maxQuoteAge (3 days) old, and
  *                       past that the EUR feed waits ("EUR/USD quote too old", nothing sent).
+ *                       Pyth Pro limits how often it may be asked, so the free Coinbase price is watched every pass and
+ *                       Pyth Pro is asked only when a feed needs an update (askFor). After a refusal it is left alone for
+ *                       PYTH_RETRY_SEC (60 s), doubling up to 15 minutes (retryWaitSec).
  * Signed by the feed owner wallet (FEED_OWNER_PRIVATE_KEY), never by the keeper. A feed is updated only when the live price
  * moved more than FEED_DEVIATION_BPS (default 10 = 0.1 %; 50 = 0.5 % on Railway) from the feed, or the feed is older than FEED_MAX_AGE_SEC
  * (default 600 = 10 minutes).
@@ -22,6 +25,7 @@
  * Guards (nothing is sent, a log line says why, the next pass tries again):
  * - the price source failed;
  * - a reading moved more than 20 % from the last accepted reading of the past 10 minutes (abnormal source reply);
+ *   with pyth-pro it is compared with the watched Coinbase price of the same pass;
  * - one update would move the feed more than 50 % (proof runs restore the base price, so this only catches bad data);
  * - the feed owner cannot pay for one transaction (error); under 1 USDC it still sends and warns "feed owner low on gas".
  * A transaction is signed once with gas = estimate + 20 %; on an RPC error the same signed bytes are sent once more
@@ -38,7 +42,8 @@
  * Env: FEED_OWNER_PRIVATE_KEY, ARC_RPC_URL, KEEPER_RPC_URLS (optional list, as in the keeper), MOCK_PRICE_SOURCE
  * (coinbase or pyth-pro), FEED_USD / FEED_EUR (default: contracts/deployments/arc-testnet.json, else the Arc Testnet
  * addresses below), PRICE_SOURCE_BASE_URL (Coinbase API base, for tests). For pyth-pro also PYTH_PRO_TOKEN (secret),
- * PYTH_RELAY_USD / PYTH_RELAY_EUR (default: pythProRelays in the manifest, else TESTNET_RELAYS), PYTH_PRO_BASE_URL (for tests). Testnet only.
+ * PYTH_RELAY_USD / PYTH_RELAY_EUR (default: pythProRelays in the manifest, else TESTNET_RELAYS), PYTH_PRO_BASE_URL (for tests),
+ * PYTH_RETRY_SEC. Testnet only.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -60,9 +65,9 @@ const PAUSED_ENV = /^(1|true|yes|on)$/i.test(env('FEED_REFRESHER_PAUSED', ''));
 const PRICE_SOURCE = env('MOCK_PRICE_SOURCE', 'coinbase');
 const COINBASE_URL = env('PRICE_SOURCE_BASE_URL', 'https://api.coinbase.com');
 const PYTH_URL = env('PYTH_PRO_BASE_URL', PYTH_PRO_URL);
+const PYTH_RETRY_SEC = Number(env('PYTH_RETRY_SEC', '60'));
 export const PRICE_SOURCES = ['coinbase', 'pyth-pro'];
 
-/** A reading further than this from the last accepted one (within ABNORMAL_WINDOW_SEC) is not used. */
 /**
  * Price move (basis points) that triggers an update: FEED_DEVIATION_BPS, else the older name FEED_MIN_MOVE_BPS, else 10.
  * A whole number from 1 to 1999 (below the 20 % abnormal-jump guard); anything else stops the process at start.
@@ -75,6 +80,7 @@ export function deviationBps(e) {
   return BigInt(raw);
 }
 
+/** A reading further than this from the last accepted one (within ABNORMAL_WINDOW_SEC) is not used. */
 export const ABNORMAL_BPS = 2000n;
 export const ABNORMAL_WINDOW_SEC = 600;
 /** Under this balance (1 USDC, Arc's 18-decimal native unit) the refresher warns on every send. */
@@ -139,7 +145,8 @@ export async function livePythPro({ token, baseUrl = PYTH_URL, fetchImpl = fetch
   let u;
   try { u = await fetchPythProUpdate([btcUsd, eurUsd], opts); }
   catch (e) {
-    if (/PYTH_PRO_TOKEN|HTTP 40[13]/.test(e.message)) throw e;
+    // a refused token or a rate limit would refuse the second request too, and count it
+    if (/PYTH_PRO_TOKEN|HTTP (40[13]|429)/.test(e.message)) throw e;
     u = await fetchPythProUpdate([btcUsd], opts);
   }
   const base = u.feeds.get(btcUsd);
@@ -192,6 +199,31 @@ export function decide({ current, next, ageSec, nowSec, prev, isPaused, quoteToo
   return { action: 'send', why, accept: true };
 }
 
+/** With pyth-pro, a feed this close to its maximum age is updated together with the other one: one request for both. */
+export const ALIGN_SEC = Math.min(60, MAX_AGE_SEC / 10);
+/** How long one feed does not cause another Pyth Pro request after a request that did not update it. */
+export const HOLD_SEC = 300;
+/** A hold ends early when the watched price moves this much further (10 = 0.1 %), so a fast fall is never waited out. */
+export const HOLD_MOVE_BPS = 10n;
+
+/**
+ * Whether one feed is a reason to ask Pyth Pro now: 'age', 'move' or null. `watch` is the free Coinbase price (null when
+ * it could not be read: then only the age counts). `held` = { until, why, watch } is set after a request that did not
+ * update the feed, for example when Coinbase and Pyth Pro stand on two sides of the threshold.
+ */
+export function askFor({ current, watch, ageSec, nowSec, held = null, minMoveBps = MIN_MOVE_BPS, maxAgeSec = MAX_AGE_SEC }) {
+  const why = watch == null ? (ageSec >= maxAgeSec ? 'age' : null) : due(current, watch, ageSec, minMoveBps, maxAgeSec);
+  if (!why || !held || nowSec >= held.until) return why;
+  if (why === 'age' && held.why !== 'age') return why;
+  if (held.watch != null && watch != null && due(held.watch, watch, 0, HOLD_MOVE_BPS, Infinity)) return why;
+  return null;
+}
+
+/** Seconds to leave the price source alone after `failures` refusals in a row: base, doubling, at most `max`, or its Retry-After. */
+export function retryWaitSec(failures, { base = PYTH_RETRY_SEC, max = 900, retryAfterSec = 0 } = {}) {
+  return Math.max(Math.min(base * 2 ** (failures - 1), max), Math.min(retryAfterSec, 3600));
+}
+
 /** 'empty' when the balance cannot pay `txCost` (gas limit × max fee), 'low' under `low` (1 USDC), else 'ok'. */
 export function gasCheck(balance, txCost, low = LOW_GAS_WEI) {
   if (balance < txCost) return 'empty';
@@ -209,7 +241,6 @@ export async function main(argv = process.argv.slice(2)) {
   if (!PRICE_SOURCES.includes(PRICE_SOURCE)) { log('error', `MOCK_PRICE_SOURCE must be ${PRICE_SOURCES.join(' or ')}`, { got: PRICE_SOURCE }); process.exit(2); }
   const PYTH_TOKEN = env('PYTH_PRO_TOKEN', '');
   if (PYTH && !PYTH_TOKEN) { log('error', 'MOCK_PRICE_SOURCE=pyth-pro needs PYTH_PRO_TOKEN'); process.exit(2); }
-  const readLive = () => (PYTH ? livePythPro({ token: PYTH_TOKEN }) : livePrices());
 
   let urls;
   try { urls = parseRpcUrls(env('KEEPER_RPC_URLS', ''), RPC).urls; } catch (e) { log('error', e.message); process.exit(2); }
@@ -231,7 +262,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   if (cmd === 'status') {
     const now = Number((await pub.getBlock()).timestamp);
-    const live = await readLive().catch((e) => ({ error: e.message }));
+    const live = await livePrices().catch((e) => ({ error: e.message })); // the watched price: status never spends a Pyth Pro request
     for (const f of FEEDS) {
       const rd = await pub.readContract({ address: f.address, abi: feedAbi, functionName: 'latestRoundData' });
       log('info', 'feed', { feed: f.label, address: f.address, price: rd[1], ageSec: now - Number(rd[3]), live: live[f.label] ?? null, paused: paused() });
@@ -255,7 +286,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
   log('info', 'feed refresher started', {
     feedOwner: account.address, feeds: FEEDS.map((f) => ({ feed: f.label, address: f.address, source: f.source, ...(PYTH ? { relay: f.relay } : {}) })),
-    priceSource: `${PRICE_SOURCE} (${PYTH ? PYTH_URL : COINBASE_URL})`, minMove: `${Number(MIN_MOVE_BPS) / 100} % (FEED_DEVIATION_BPS=${MIN_MOVE_BPS})`, maxAge: `${MAX_AGE_SEC / 60} min`,
+    priceSource: `${PRICE_SOURCE} (${PYTH ? PYTH_URL : COINBASE_URL})`, ...(PYTH ? { watch: `coinbase (${COINBASE_URL}); Pyth Pro is asked only for a due feed` } : {}), minMove: `${Number(MIN_MOVE_BPS) / 100} % (FEED_DEVIATION_BPS=${MIN_MOVE_BPS})`, maxAge: `${MAX_AGE_SEC / 60} min`,
     intervalMs: INTERVAL_MS, abnormalReading: `> ${Number(ABNORMAL_BPS) / 100} % from the last accepted reading within ${ABNORMAL_WINDOW_SEC / 60} min`,
     rpc: rpcHosts(urls), paused: paused(), pausedBy: PAUSED_ENV ? 'FEED_REFRESHER_PAUSED' : existsSync(PAUSE_FILE) ? PAUSE_FILE : null,
   });
@@ -288,33 +319,86 @@ export async function main(argv = process.argv.slice(2)) {
   };
 
   const accepted = {}; // feed label -> { price, at } of the last reading that passed the abnormal check
+  const held = {}; // feed label -> { until, why, watch }: see askFor
+  const source = { failures: 0, quietUntilMs: 0 }; // Pyth Pro refusals in a row, and until when (wall clock) it is left alone
+  const hold = (f, why, watch, nowSec) => { held[f.label] = { until: nowSec + HOLD_SEC, why, watch }; };
+
+  /**
+   * With pyth-pro: watch the free price, and ask Pyth Pro only when a feed is due. Returns { live, watch, asked } when it
+   * answered, else null (logged: nothing due, paused, left alone after a refusal, or refused now).
+   */
+  const readPyth = async (now, rounds) => {
+    const watch = await livePrices().catch((e) => { log('warn', 'watched price failed; only the age of the feeds counts', { error: errText(e) }); return {}; });
+    const asked = {};
+    for (const [f, rd] of rounds) asked[f.label] = askFor({ current: rd.current, watch: watch[f.label] ?? null, ageSec: rd.ageSec, nowSec: now, held: held[f.label] });
+    const wanted = rounds.some(([f]) => asked[f.label]);
+    const waiting = Date.now() < source.quietUntilMs;
+    const report = (action) => log('info', 'price check', { blockTime: now, feeds: rounds.map(([f, rd]) => ({ feed: f.label, feedPrice: rd.current, watch: watch[f.label] ?? null, ageSec: rd.ageSec, action: asked[f.label] ? action : 'skip' })) });
+    if (!wanted) { report('skip'); return null; }
+    if (paused()) {
+      for (const [f, rd] of rounds) if (asked[f.label]) log('info', 'due but paused; nothing sent', { feed: f.label, current: rd.current, live: watch[f.label] ?? null, ageSec: rd.ageSec, why: asked[f.label] });
+      report('paused'); return null;
+    }
+    if (waiting) { report('waiting'); return null; }
+    try {
+      const live = await livePythPro({ token: PYTH_TOKEN });
+      source.failures = 0;
+      return { live, watch, asked };
+    } catch (e) {
+      const waitSec = retryWaitSec(++source.failures, { retryAfterSec: e?.retryAfterSec ?? 0 });
+      source.quietUntilMs = Date.now() + waitSec * 1000;
+      log('warn', 'price source failed; nothing sent', { error: errText(e), failuresInARow: source.failures, nextTryInSec: waitSec });
+      return null;
+    }
+  };
+
   const pass = async () => {
     const now = Number((await pub.getBlock({ cacheTime: 0 })).timestamp);
-    let live;
-    try { live = await readLive(); } catch (e) { log('warn', 'price source failed; nothing sent', { error: errText(e) }); return; }
-    const seen = []; // one "price check" line per pass: what was read and decided for each feed
+    const rounds = [];
     for (const f of FEEDS) {
       try {
         const rd = await pub.readContract({ address: f.address, abi: feedAbi, functionName: 'latestRoundData' });
-        const current = rd[1];
-        const ageSec = now - Number(rd[3]);
+        rounds.push([f, { current: rd[1], ageSec: now - Number(rd[3]) }]);
+      } catch (e) { log('warn', 'feed update failed', { feed: f.label, error: errText(e) }); }
+    }
+    let live, watch = {}, asked = {};
+    if (PYTH) {
+      const got = await readPyth(now, rounds);
+      if (!got) return;
+      ({ live, watch, asked } = got);
+    } else {
+      try { live = await livePrices(); } catch (e) { log('warn', 'price source failed; nothing sent', { error: errText(e) }); return; }
+    }
+    const seen = []; // one "price check" line per pass: what was read and decided for each feed
+    for (const [f, { current, ageSec }] of rounds) {
+      const seenPrice = watch[f.label] ?? null;
+      // until the update lands, this request did not serve the feed: do not ask again for the same reason at once
+      const wait = (price = seenPrice) => { if (asked[f.label]) hold(f, asked[f.label], price, now); };
+      try {
         const next = live[f.label];
         const quoteTooOld = PYTH && f.hasQuote && (live.quoteUpdatedSec == null || now - live.quoteUpdatedSec > f.maxQuoteAge);
-        const d = decide({ current, next, ageSec, nowSec: now, prev: accepted[f.label], isPaused: paused(), quoteTooOld });
+        const prev = seenPrice != null ? { price: seenPrice, at: now } : accepted[f.label];
+        const d = decide({ current, next, ageSec, nowSec: now, prev, isPaused: paused(), quoteTooOld, maxAgeSec: PYTH ? MAX_AGE_SEC - ALIGN_SEC : MAX_AGE_SEC });
         if (d.accept) accepted[f.label] = { price: next, at: now };
         seen.push({ feed: f.label, feedPrice: current, live: next, ageSec, action: d.action });
-        if (d.action === 'skip') continue;
-        if (d.action === 'no-quote') { log('info', 'EUR/USD quote missing or too old (FX market closed); nothing sent', { feed: f.label, quoteAgeSec: live.quoteUpdatedSec == null ? null : now - live.quoteUpdatedSec, maxQuoteAge: f.maxQuoteAge }); continue; }
-        if (d.action === 'abnormal') { log('warn', 'price reading looks abnormal; nothing sent', { feed: f.label, reading: next, lastAccepted: accepted[f.label].price, lastAcceptedAgeSec: now - accepted[f.label].at }); continue; }
+        if (d.action === 'skip') { wait(); continue; }
+        if (d.action === 'no-quote') { wait(null); log('info', 'EUR/USD quote missing or too old (FX market closed); nothing sent', { feed: f.label, quoteAgeSec: live.quoteUpdatedSec == null ? null : now - live.quoteUpdatedSec, maxQuoteAge: f.maxQuoteAge }); continue; }
+        if (d.action === 'abnormal') { wait(null); log('warn', 'price reading looks abnormal; nothing sent', { feed: f.label, reading: next, lastAccepted: prev.price, lastAcceptedAgeSec: now - prev.at }); continue; }
         if (d.action === 'paused') { log('info', 'due but paused; nothing sent', { feed: f.label, current, live: next, ageSec, why: d.why }); continue; }
-        if (d.action === 'jump') { log('warn', 'update would move the feed more than 50 %; nothing sent', { feed: f.label, current, live: next }); continue; }
+        if (d.action === 'jump') { wait(null); log('warn', 'update would move the feed more than 50 %; nothing sent', { feed: f.label, current, live: next }); continue; }
         const sent = await send(f, next, live);
-        if (!sent) continue;
+        if (!sent) { wait(null); continue; }
         const r = await pub.waitForTransactionReceipt({ hash: sent.hash, timeout: 60_000 });
         const landed = r.status === 'success' && (!PYTH || r.logs.some((l) => l.address.toLowerCase() === f.address.toLowerCase()));
         if (r.status === 'success' && !landed) { log('info', 'relay skipped: the update was not newer than the last one', { feed: f.label, tx: sent.hash, block: r.blockNumber }); continue; }
+        if (landed) { delete held[f.label]; f.sendFailures = 0; } else wait(null);
         log(r.status === 'success' ? 'info' : 'error', 'feed updated', { feed: f.label, from: current, to: next, why: d.why, ageSec, source: f.source, tx: sent.hash, nonce: sent.nonce, block: r.blockNumber, status: r.status });
-      } catch (e) { log('warn', 'feed update failed', { feed: f.label, error: errText(e) }); }
+      } catch (e) {
+        // Arc's public RPC refuses a send now and then: the next pass tries again, but not for ever at 30 s
+        f.sendFailures = (f.sendFailures ?? 0) + 1;
+        if (f.sendFailures >= 3) wait(null);
+        log('warn', 'feed update failed', { feed: f.label, error: errText(e) });
+      }
     }
     log('info', 'price check', { blockTime: now, feeds: seen });
   };
