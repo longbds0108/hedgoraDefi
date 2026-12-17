@@ -95,7 +95,12 @@ function walletScript(addr) {
   await sleep(4000);
   await p.screenshot({ path: `${OUT}/A2-form.png`, fullPage: true });
   log('A presets', (await p.locator('[aria-label="Preset"] .option-card').allInnerTexts()).map((t) => t.replace(/\n/g, ' | ')));
+  // The form is a wizard: protection → money set aside → review and sign.
+  const next = async () => { await p.getByRole('button', { name: 'Continue' }).click(); await sleep(600); };
+  await next();
+  await sleep(1500);
   log('A funds hint', await p.locator('.field-hint').first().innerText());
+  await next();
   await p.getByRole('button', { name: /Approve & protect|^Protect$/ }).click();
   log('A protect', await waitRun());
   await p.waitForSelector('text=Your loan is protected', { timeout: 60000 }).catch(() => {});
@@ -109,9 +114,13 @@ function walletScript(addr) {
   // ---------- B: wallet with an unprotected loan → Protected ----------
   scenario = 'B';
   await p.goto(BASE + '/protect', { waitUntil: 'networkidle' });
+  await p.getByRole('button', { name: 'Continue' }).click({ timeout: 90000 }); // the loan list comes first
   await p.waitForSelector('text=How early should it act?', { timeout: 90000 });
   await sleep(4000);
   await p.screenshot({ path: `${OUT}/B1-form.png`, fullPage: true });
+  await next();
+  await sleep(1500);
+  await next();
   await p.getByRole('button', { name: /Approve & protect|^Protect$/ }).click();
   log('B protect', await waitRun());
   await p.waitForSelector('text=Your loan is protected', { timeout: 60000 }).catch(() => {});

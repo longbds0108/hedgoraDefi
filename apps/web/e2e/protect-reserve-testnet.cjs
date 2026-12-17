@@ -60,9 +60,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.waitForSelector('text=How early should it act?', { timeout: 90000 });
   await sleep(4000);
   const funds = (Number(lib.fmt(before.free, 6)) + WALLET_PART).toFixed(2);
-  await p.getByLabel('Protection funds').fill(funds);
+  // The form is a wizard: protection → money set aside → review and sign.
+  const next = async () => { await p.getByRole('button', { name: 'Continue' }).click(); await sleep(600); };
+  await next();
+  await p.getByLabel('Protection funds', { exact: true }).fill(funds);
   await sleep(800);
-  log('summary', (await p.locator('ul.stack-sm li').first().innerText()).replace(/\s+/g, ' '));
+  await next();
+  log('summary', (await p.locator('ul.list-check li').first().innerText()).replace(/\s+/g, ' '));
   const promptText = (await p.getByText(/wallet prompts:/).innerText().catch(() => '')).replace(/\s+/g, ' ');
   log('shown', promptText);
   await p.screenshot({ path: `${OUT}/form.png`, fullPage: true });

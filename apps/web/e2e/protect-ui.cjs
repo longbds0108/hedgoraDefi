@@ -42,6 +42,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     return { expanded: await btn.getAttribute('aria-expanded'), visible: await p.locator(`[id="${id}"]`).isVisible(), id };
   };
 
+  // The form is a wizard: set the protection → set money aside → review and sign.
+  const next = async () => { await p.getByRole('button', { name: 'Continue' }).tap(); await sleep(400); };
+  const back = async () => { await p.getByRole('button', { name: 'Back' }).tap(); await sleep(400); };
+  const review = async () => { await next(); await p.locator('ul.list-check li').first().waitFor({ timeout: 30000 }); };
+  const firstLine = async () => (await p.locator('ul.list-check li').first().innerText()).replace(/\s+/g, ' ');
+
   await p.goto(`${BASE}/protect?loan=${LOAN}`, { waitUntil: 'networkidle' });
   await connect();
   await p.waitForSelector('text=How early should it act?', { timeout: 90000 });
@@ -81,39 +87,48 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(await p.locator('[title^="Health factor"], [title^="Trigger health factor"]').count() === 0, 'no hover-only health factor tooltip left', null);
 
   // ---- 2. Reserve first ----
+  await next();
+  await p.getByLabel('Protection funds', { exact: true }).waitFor({ timeout: 30000 });
   const reserve = p.getByLabel(/^Use .* already in your reserve$/);
   const hasReserve = await reserve.isVisible().catch(() => false);
   // the option exists only when the wallet has a free reserve; without one the checks below cannot run
   if (!hasReserve) console.log('SKIP  reserve first: this wallet has no free reserve now (stop a protection first to free some)');
   if (hasReserve) {
     check(await reserve.isChecked(), 'reserve option is on by default', null);
-    const funds = p.getByLabel('Protection funds');
+    const funds = p.getByLabel('Protection funds', { exact: true });
     const free = Number((await p.getByText(/^Use .* already in your reserve$/).innerText()).replace(/[^0-9.]/g, ''));
     const split = (free + 3).toFixed(2); // part reserve, part wallet
     const reserveOnly = Math.max(2.5, Math.min(5, free)).toFixed(2);
     await funds.fill(split);
     await sleep(500);
-    const li = (await p.locator('ul.stack-sm li').first().innerText()).replace(/\s+/g, ' ');
+    await review();
+    const li = await firstLine();
     check(/from your Hedgora reserve and .* from your wallet/.test(li), 'summary splits reserve and wallet', li);
     const steps = (await p.getByText(/wallet prompts:/).innerText().catch(() => '')).replace(/\s+/g, ' ');
     check(/^\d wallet prompts: .*add the reserve part\./.test(steps), 'prompt count shown, with the reserve step', steps);
     await p.screenshot({ path: `${OUT}/reserve-split-390.png`, fullPage: true });
+    await back();
     await funds.fill(reserveOnly);
     await sleep(500);
-    const li2 = (await p.locator('ul.stack-sm li').first().innerText()).replace(/\s+/g, ' ');
+    await review();
+    const li2 = await firstLine();
     check(/from your Hedgora reserve is set aside .* Nothing leaves your wallet/.test(li2), 'reserve covers it: nothing from the wallet', li2);
     check(await p.getByRole('button', { name: /^Protect$/ }).isVisible(), 'reserve-only button is "Protect" (one prompt)', null);
+    await back();
     await reserve.tap();
     await funds.fill(split);
     await sleep(500);
-    const li3 = (await p.locator('ul.stack-sm li').first().innerText()).replace(/\s+/g, ' ');
+    await review();
+    const li3 = await firstLine();
     check(/leaves your wallet/.test(li3), 'option off: all from the wallet, as before', li3);
+    await back();
     await reserve.tap();
   }
+  await back();
 
   // ---- 3. Preset switch with Advanced edits ----
   await p.locator('details.inset summary').tap();
-  const cooldown = p.getByLabel('Wait between repayments');
+  const cooldown = p.getByLabel('Wait between repayments', { exact: true });
   await cooldown.fill('300');
   await sleep(300);
   check(/1 changed/.test(await p.locator('details.inset summary').innerText()), 'Advanced counts the changed field', null);

@@ -97,8 +97,16 @@ async function checks(p, name) {
   await p.screenshot({ path: `${OUT}/2-form-1440.png`, fullPage: true });
   log('form', await checks(p, 'protect-form'));
   log('preset cards', await p.locator('[aria-label="Preset"] .option-card').allInnerTexts());
+  // The form is a wizard: protection → money set aside → review and sign.
+  const next = async () => { await p.getByRole('button', { name: 'Continue' }).click(); await sleep(600); };
+  await next();
+  await sleep(1500);
   log('funds hint', await p.locator('.field-hint').first().innerText());
-  log('signing box', await p.locator('.card').filter({ hasText: 'What you are signing' }).innerText());
+  await p.screenshot({ path: `${OUT}/2b-funds-1440.png`, fullPage: true });
+  await next();
+  await p.locator('ul.list-check li').first().waitFor({ timeout: 60000 });
+  log('review', await p.locator('ul.list-check').innerText());
+  await p.screenshot({ path: `${OUT}/2c-review-1440.png`, fullPage: true });
 
   const before = (await p.evaluate(() => window.__prompts)).length;
   await p.getByRole('button', { name: /Approve & protect|^Protect$/ }).click();
@@ -117,7 +125,7 @@ async function checks(p, name) {
   log('home', await checks(p, 'home'));
   log('home card', await p.locator('.grid-2 > .card').first().innerText().catch(() => 'none'));
   const tb = (await p.evaluate(() => window.__prompts)).length;
-  await p.getByRole('button', { name: 'Top up' }).first().click();
+  await p.getByRole('button', { name: 'Add funds' }).first().click();
   await p.locator('.modal').waitFor();
   await p.locator('.modal').getByRole('button', { name: /Approve & top up|^Top up$/ }).click();
   await p.waitForSelector('.tx-panel.is-ok, .tx-panel.is-failed', { timeout: 120000 });
