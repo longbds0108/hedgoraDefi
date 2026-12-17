@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '@/components/app-shell';
+import { ActivityIntro } from '@/components/page-intro';
 import { SourceGate } from '@/components/source-gate';
 import { LiveData } from '@/components/hedgora-ui';
 import { Button, EmptyState, ErrorState, Notice, Skeleton } from '@/components/ui';
@@ -16,7 +17,7 @@ export default function ActivityPage() {
   return (
     <div className="page-container">
       <PageHeader title="Activity" sub="Loans, protection, reserve and repayments for this wallet, read from contract events." />
-      <SourceGate what="your activity" live={<LiveData what="your activity"><ActivityLive /></LiveData>} />
+      <SourceGate what="your activity" intro={<ActivityIntro />} live={<LiveData what="your activity"><ActivityLive /></LiveData>} />
     </div>
   );
 }

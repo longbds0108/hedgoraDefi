@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { erc20Abi } from 'viem';
 import { PageHeader } from '@/components/app-shell';
+import { ReserveIntro } from '@/components/page-intro';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, TxPanel, fmtTok, parseAmount } from '@/components/hedgora-ui';
 import { InfoTip } from '@/components/info-tip';
@@ -25,7 +26,7 @@ export default function ReservePage() {
     <div className="page-container">
       <PageHeader title="Reserve vault" sub="USDC and EURC kept ready for automatic repayments. Only you can withdraw what is free."
         actions={<BlockStamp />} />
-      <SourceGate what="your reserve balance" live={<LiveData what="your reserve"><ReserveLive /></LiveData>} />
+      <SourceGate what="your reserve balance" intro={<ReserveIntro />} live={<LiveData what="your reserve"><ReserveLive /></LiveData>} />
     </div>
   );
 }

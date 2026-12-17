@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { erc20Abi, type Address } from 'viem';
 import { PageHeader } from '@/components/app-shell';
+import { PositionsIntro } from '@/components/page-intro';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, TxPanel, ago, fmtTok, hfAfter, oracleAge, parseAmount, priceAtHf, priceWad } from '@/components/hedgora-ui';
 import { Drawer, EmptyState, HfValue, Kv, Notice, Pair, PolicyBadge, SkeletonText } from '@/components/ui';
@@ -28,7 +29,7 @@ export default function PositionsPage() {
     <div className="page-container">
       <PageHeader title="My positions" sub="Your loans in markets Hedgora can protect. Loans that need attention come first." actions={<BlockStamp />} />
       <OtherNetworkLink />
-      <SourceGate what="your positions" live={<LiveData what="your positions"><PositionsLive /></LiveData>} />
+      <SourceGate what="your positions" intro={<PositionsIntro />} live={<LiveData what="your positions"><PositionsLive /></LiveData>} />
     </div>
   );
 }

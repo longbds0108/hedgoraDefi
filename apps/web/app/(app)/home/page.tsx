@@ -40,7 +40,7 @@ export default function HomePage() {
   return (
     <div className="page-container">
       <PageHeader title="Dashboard" sub="What you owe, how safe each loan is, and what protects it." actions={source === 'live' ? <BlockStamp /> : undefined} />
-      {source === 'disconnected' ? <Welcome /> : <SourceGate what="your loans" live={<LiveData what="your loans"><HomeLive /></LiveData>} />}
+      <SourceGate what="your loans" intro={<Welcome />} live={<LiveData what="your loans"><HomeLive /></LiveData>} />
     </div>
   );
 }

@@ -7,8 +7,9 @@ import { getAccount, getChainId, getWalletClient, switchChain } from 'wagmi/acti
 import { PageHeader } from '@/components/app-shell';
 import { wagmiConfig } from '@/lib/wallet-config';
 import { AmountField, fmtTok, parseAmount, plain } from '@/components/hedgora-ui';
-import { EmptyState, Kv, Notice, Skeleton, SkeletonText, TokenIcon } from '@/components/ui';
-import { IAlert, IArrowDown, ICheck, IWallet } from '@/components/icons';
+import { Kv, Notice, Skeleton, SkeletonText, TokenIcon } from '@/components/ui';
+import { IAlert, IArrowDown, ICheck } from '@/components/icons';
+import { TopUpIntro } from '@/components/page-intro';
 import { NetLogo } from '@/components/network-switch';
 import { reserveVaultAbi } from '@/lib/abi';
 import { useApp, shortAddr } from '@/lib/app-state';
@@ -45,16 +46,11 @@ export default function TopUpPage() {
 }
 
 function TopUp() {
-  const { net, address, hasProvider, connect, connecting, walletError } = useApp();
+  const { net, address } = useApp();
   if (net.realFunds || net.readOnly) return (
     <div className="topup"><Notice tone="neutral" title="Testnet only">This page uses Circle's testnet CCTP contracts and attestation service, so it is not available on {net.label}. Switch Hedgora to Arc Testnet in <Link className="link" href="/settings">Settings</Link>.</Notice></div>
   );
-  if (!address) return (
-    <div className="topup"><div className="card">
-      <EmptyState icon={<IWallet />} title="Connect a wallet" body={<>The wallet that holds testnet USDC on the source chain. The same address receives it on Arc.{!hasProvider && ' No browser wallet detected.'}{walletError && <span className="t-danger block mt-2">{walletError}</span>}</>}
-        action={<button className="btn btn-primary" onClick={connect} disabled={connecting || !hasProvider}><IWallet size={17} />{connecting ? 'Connecting…' : 'Connect wallet'}</button>} />
-    </div></div>
-  );
+  if (!address) return <TopUpIntro />;
   return <TopUpFlow key={address} address={address} />;
 }
 

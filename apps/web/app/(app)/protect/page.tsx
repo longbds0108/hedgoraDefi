@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { erc20Abi, type Address } from 'viem';
 import { PageHeader } from '@/components/app-shell';
+import { ProtectIntro } from '@/components/page-intro';
 import { SourceGate } from '@/components/source-gate';
 import { AmountField, BlockStamp, LiveData, NumField, TxPanel, fmtDate, fmtTok, parseAmount, plain } from '@/components/hedgora-ui';
 import { EmptyState, HealthBadge, HfValue, Kv, Notice, Pair, PolicyBadge, Skeleton, SkeletonText, Stepper } from '@/components/ui';
@@ -39,7 +40,7 @@ export default function ProtectPage() {
     <div className="page-container">
       <PageHeader title="Protect a loan" sub="Set aside a little stablecoin. If BTC falls, it repays part of the loan before the loan can be liquidated."
         actions={<BlockStamp />} />
-      <SourceGate what="your loans" live={<LiveData what="your loans"><ProtectLive /></LiveData>} />
+      <SourceGate what="your loans" intro={<ProtectIntro />} live={<LiveData what="your loans"><ProtectLive /></LiveData>} />
     </div>
   );
 }

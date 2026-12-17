@@ -6,36 +6,27 @@ import { useApp } from '@/lib/app-state';
 import { explorerAddress, notDeployedReason } from '@/lib/chain';
 import { fmtTok } from './hedgora-ui';
 import { Button, EmptyState, Kv, Notice } from './ui';
-import { IAlert, ILayers, IRefresh, IWallet } from './icons';
+import { IAlert, ILayers, IRefresh } from './icons';
 
 /**
  * Decides what a page may show: wallet connect, network mismatch, or the honest live state.
  * There is no sample data: when nothing can be read from chain, the page says so.
  */
-export function SourceGate({ live, what = 'your positions' }: { live?: ReactNode; what?: string }) {
-  const { source, connect, connecting, hasProvider, switchNetwork, net, walletNetwork, setNetwork } = useApp();
-  if (source === 'disconnected') {
-    return (
-      <div className="grid-main">
-        <div className="card">
-          <EmptyState icon={<IWallet />} title="Connect a wallet"
-            body={<>Connect a wallet on {net.label} to load {what}. Nothing is shown until real on-chain data is read.{!hasProvider && <><br />No browser wallet was detected.</>}</>}
-            action={<>
-              <button className="btn btn-primary" onClick={connect} disabled={connecting} aria-busy={connecting}><IWallet size={17} />{connecting ? 'Connecting…' : 'Connect wallet'}</button>
-              <Link className="btn btn-secondary" href="/simulator">Open simulator</Link>
-            </>} />
-        </div>
-        <DeploymentCard />
-      </div>
-    );
-  }
+export function SourceGate({ live, what = 'your positions', intro }: { live?: ReactNode; what?: string; /** Shown before a wallet is connected: the page's own introduction. */ intro: ReactNode }) {
+  const { source, chainId, switchNetwork, net, walletNetwork, setNetwork } = useApp();
+  if (source === 'disconnected') return <>{intro}</>;
   if (source === 'wrong-network') {
     return (
       <div className="card">
         <EmptyState icon={<IAlert />} tone="warning" title="Wrong network"
-          body={walletNetwork
-            ? <>Hedgora is set to {net.label}, but your wallet is on {walletNetwork.label}. Switch either side; balances are only read when both match.</>
-            : <>Hedgora is set to {net.label} (chain {net.chainId}). Switch networks in your wallet to continue. Nothing is read from other chains.</>}
+          body={<>
+            Hedgora can read {what} only when both are on the same network.
+            <span className="net-pair">
+              <span><small>Hedgora</small><b>{net.label}</b></span>
+              <span className="net-pair-x" aria-hidden>≠</span>
+              <span><small>Your wallet</small><b>{walletNetwork ? walletNetwork.label : `Chain ${chainId ?? 'unknown'}`}</b></span>
+            </span>
+          </>}
           action={<>
             <button className="btn btn-primary" onClick={switchNetwork}>Switch wallet to {net.label}</button>
             {walletNetwork && <button className="btn btn-secondary" onClick={() => setNetwork(walletNetwork.id)}>Use {walletNetwork.label} in Hedgora</button>}
@@ -44,22 +35,6 @@ export function SourceGate({ live, what = 'your positions' }: { live?: ReactNode
     );
   }
   return <>{live ?? <NotDeployed what={what} />}</>;
-}
-
-/** Where Hedgora's own contracts stand on the selected network. */
-function DeploymentCard() {
-  const { net } = useApp();
-  return (
-    <div className="card stack-sm self-start">
-      <h2 className="card-title mb-2">Hedgora on {net.label}</h2>
-      <Kv items={[
-        ['Protection Manager', net.deployment.protectionManager ? 'Configured' : 'Not deployed'],
-        ['Reserve Vault', net.deployment.reserveVault ? 'Configured' : 'Not deployed'],
-        ['Keeper', net.deployed ? 'Operator-run script · uptime not monitored' : 'None'],
-      ]} />
-      <p className="tiny muted mt-2">{net.deployed ? 'Addresses are configured; reads appear once your wallet is connected.' : notDeployedReason(net)}</p>
-    </div>
-  );
 }
 
 export function LiveWalletCard() {

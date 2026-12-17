@@ -78,6 +78,8 @@ function SystemStatus() {
   );
 }
 
+/** Pages that open with their own introduction and Connect wallet button (components/page-intro.tsx). */
+const INTRO_PAGES = new Set(['/home', '/protect', '/positions', '/reserve', '/activity']);
 /** hideWhenDisconnected: on pages whose content already offers the one Connect wallet button, the header omits its own. */
 function WalletMenu({ hideWhenDisconnected = false }: { hideWhenDisconnected?: boolean }) {
   const { address, chainId, connect, connecting, disconnect, source, switchNetwork, live, refresh, net } = useApp();
@@ -154,7 +156,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="topbar-actions">
             <NetworkSwitch />
             <ThemeToggle />
-            <WalletMenu hideWhenDisconnected={path === '/home' || path === '/protect'} />
+            <WalletMenu hideWhenDisconnected={INTRO_PAGES.has(path) || (path === '/topup' && !net.realFunds && !net.readOnly)} />
           </div>
         </header>
         {walletError && <div className="page-container pb-0"><Notice tone="danger" role="alert">{walletError}</Notice></div>}

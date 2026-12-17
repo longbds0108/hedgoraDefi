@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/app-shell';
-import { Drawer, Kv, TokenIcon, TokenLogo } from '@/components/ui';
+import { Drawer, Kv, Notice, TokenIcon, TokenLogo } from '@/components/ui';
 import { MetricCard } from '@/components/cards';
-import { IArrowDown, IArrowUp, IClock, IClose, ICoins, IDebt, IExternal, IFilter, IMarkets, IRefresh, ISearch, IVault } from '@/components/icons';
+import { IArrowDown, IArrowUp, IClock, IClose, ICoins, IDebt, IExternal, IFilter, IMarkets, IRefresh, ISearch, IShield, IVault } from '@/components/icons';
 import type { AaveV4Reserve, AaveV4Response } from '@/lib/aave-v4';
 import { ARC_MAINNET_CHAIN_ID, aaveTotals, drawnApr, hubAssetKey, hubDebtToSupplied, reserveUsd } from '@/lib/aave-v4-rows';
 import { NETWORKS, explorerAddress } from '@/lib/chain';
@@ -674,7 +674,7 @@ function setUrl(s: Source, id: string | null) {
 }
 
 export default function MarketsPage() {
-  const { net } = useApp();
+  const { source: walletSource, walletNetwork, chainId } = useApp();
   const [source, setSource] = useState<Source>('hedgora');
   const [q, setQ] = useState('');
   const [loanSel, setLoanSel] = useState<Set<string>>(new Set());
@@ -735,7 +735,12 @@ export default function MarketsPage() {
           </button>
         ))}
       </div>
-      <p className="mk-net">Data from <b>{tabInfo.net}</b>. {tabInfo.readOnly ? 'Hedgora only reads these markets; it sends no transaction to them.' : 'You can open and protect a loan here.'} Hedgora is set to <b>{net.label}</b>.</p>
+      <dl className="mk-nets">
+        <div><dt>Market data from</dt><dd><img src="/eco/arc.png" alt="" aria-hidden width={22} height={22} />{tabInfo.net}</dd></div>
+        <div><dt>Your wallet is on</dt><dd>{walletSource === 'disconnected' ? <span className="muted">Not connected</span> : walletNetwork ? <><img src="/eco/arc.png" alt="" aria-hidden width={22} height={22} />{walletNetwork.label}</> : <>Chain {chainId ?? 'unknown'}</>}</dd></div>
+        <div><dt>On this tab you can</dt><dd>{tabInfo.readOnly ? <><ISearch size={18} />Look only, no transactions</> : <><IShield size={18} />Borrow and protect</>}</dd></div>
+      </dl>
+      {!tabInfo.readOnly && walletSource !== 'disconnected' && chainId && walletNetwork?.label !== tabInfo.net && <Notice tone="warning" title={`Your wallet is not on ${tabInfo.net}`}>These markets are on {tabInfo.net}. Switch the wallet before you open a loan.</Notice>}
 
       <div className="grid-4">
         {source === 'hedgora' ? <>
