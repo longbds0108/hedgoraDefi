@@ -57,9 +57,9 @@ Exit code 0 with `--fail-medium`. Against 1.1 (35 results), two new Low `timesta
 
 | Impact | Detector | Where | Verdict |
 |---|---|---|---|
-| Low | timestamp | `ProtectionManager.nextPauseAt()`: `pausedUntil == 0` | **Intended.** The pause cooldown is a 7-day window on `block.timestamp`; `0` marks "never paused". |
+| Low | timestamp | `ProtectionManager.nextPauseAt()`: `pausedUntil == 0` | **Intended.** The pause cooldown is a 30-day window on `block.timestamp`; `0` marks "never paused". |
 | Low | timestamp | `ProtectionManager._sizeSkip`: `amount == 0`, `amount < debt && amount < minRepay(token)` | **Intended.** The minimum-repayment check compares amounts. Slither flags it because `amount` depends on the daily limit, whose UTC day comes from `block.timestamp`. |
-| Low | timestamp | `ProtectionManager.pause()`: now also `block.timestamp < nextPauseAt()` | **Intended.** Same 7-day window. |
+| Low | timestamp | `ProtectionManager.pause()`: now also `block.timestamp < nextPauseAt()` | **Intended.** Same 30-day window. |
 
 Current results:
 

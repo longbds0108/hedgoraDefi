@@ -8,7 +8,7 @@ import {MockLendingMarket} from "../src/mocks/MockLendingMarket.sol";
 import {MockLendingAdapter} from "../src/mocks/MockLendingAdapter.sol";
 
 /// FIX 4: 24-hour timelock on adapter changes and the oracle window; an admin pause that only blocks new
-/// exposure; each pause ends by itself after 7 days, and the admin can pause again.
+/// exposure; each pause ends by itself after 7 days, and the admin can pause again after 30 days.
 contract AdminTimelockTest is BaseTest {
     uint256 internal id;
     MockLendingAdapter internal extra;
@@ -288,10 +288,10 @@ contract AdminTimelockTest is BaseTest {
         manager.pause();
         vm.stopPrank();
 
-        // after it ends, a new pause is a new, visible on-chain action, PAUSE_COOLDOWN later
+        // after it ends, the next pause waits PAUSE_COOLDOWN (30 days) from the scheduled end
         vm.warp(block.timestamp + 1 days);
         assertFalse(manager.paused());
-        vm.warp(block.timestamp + 7 days);
+        vm.warp(block.timestamp + 30 days);
         vm.prank(admin);
         manager.pause();
         assertEq(manager.pausedUntil(), block.timestamp + 7 days);
@@ -311,35 +311,42 @@ contract AdminTimelockTest is BaseTest {
         assertFalse(manager.paused());
         assertEq(manager.pausedUntil(), block.timestamp, "pausedUntil records when the pause ended");
 
-        vm.warp(block.timestamp + 7 days);
+        // the cooldown still runs from the scheduled end (start + 7 days), so the next pause is at start + 37 days
+        vm.warp(block.timestamp + 36 days);
+        uint256 readyAt = manager.nextPauseAt();
+        vm.prank(admin);
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.PauseCooldown.selector, readyAt));
+        manager.pause();
+        vm.warp(block.timestamp + 1 days);
         vm.prank(admin);
         manager.pause();
+        assertTrue(manager.paused());
         vm.warp(block.timestamp + 7 days);
         vm.prank(admin);
         vm.expectRevert(ProtectionManager.ExpectedPause.selector);
         manager.unpause(); // already over
     }
 
-    /// v4 (docs/NEXT_CONTRACT_VERSION.md #2): a pause can follow another only PAUSE_COOLDOWN (7 days) after the
-    /// previous one ended, whether it ended by unpause() or by expiry. New exposure is blocked at most half the time.
+    /// v5 (docs/NEXT_CONTRACT_VERSION.md #4): a pause can follow another only PAUSE_COOLDOWN (30 days) after the
+    /// previous one was scheduled to end. An early unpause() does not shorten the wait. In any 37 days, at most 7 are paused.
     function test_Pause_NeedsCooldownAfterUnpause() public {
         uint256 start = block.timestamp;
-        assertEq(manager.PAUSE_COOLDOWN(), 7 days);
+        assertEq(manager.PAUSE_COOLDOWN(), 30 days);
         assertEq(manager.nextPauseAt(), 0, "never paused: may pause at once");
         vm.startPrank(admin);
         manager.pause();
         vm.warp(start + 6 days);
         manager.unpause();
-        assertEq(manager.nextPauseAt(), start + 13 days);
-        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.PauseCooldown.selector, start + 13 days));
+        assertEq(manager.nextPauseAt(), start + 37 days, "scheduled end (start + 7) + 30, not unpause + 30");
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.PauseCooldown.selector, start + 37 days));
         manager.pause(); // same block
-        vm.warp(start + 13 days - 1);
-        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.PauseCooldown.selector, start + 13 days));
+        vm.warp(start + 37 days - 1);
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.PauseCooldown.selector, start + 37 days));
         manager.pause();
-        vm.warp(start + 13 days);
+        vm.warp(start + 37 days);
         manager.pause(); // the moment the cooldown ends
         vm.stopPrank();
-        assertEq(manager.pausedUntil(), start + 20 days);
+        assertEq(manager.pausedUntil(), start + 44 days);
         assertTrue(manager.paused());
     }
 
@@ -349,32 +356,67 @@ contract AdminTimelockTest is BaseTest {
         manager.pause();
         vm.warp(start + 7 days);
         assertFalse(manager.paused(), "ended by itself");
-        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.PauseCooldown.selector, start + 14 days));
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.PauseCooldown.selector, start + 37 days));
         manager.pause(); // the moment it ended
-        vm.warp(start + 14 days);
+        vm.warp(start + 37 days);
         manager.pause();
         vm.stopPrank();
-        assertEq(manager.pausedUntil(), start + 21 days);
+        assertEq(manager.pausedUntil(), start + 44 days);
     }
 
-    /// Over any window, the pause is in force at most PAUSE_DURATION out of every PAUSE_DURATION + PAUSE_COOLDOWN.
-    function testFuzz_PausedAtMostHalfTheTime(uint8 rounds, uint32 seed) public {
-        rounds = uint8(bound(rounds, 1, 12));
-        uint256 start = block.timestamp;
-        uint256 pausedFor;
+    /// For any sequence of pause, unpause and waiting: in every 37-day window at most 7 days are paused.
+    /// Each pause is the interval [start, end), where end is pausedUntil after the call (unpause() moves it to now).
+    function testFuzz_AtMost7DaysPausedInAny37Days(uint32 seed, uint8 rounds) public {
+        rounds = uint8(bound(rounds, 1, 24));
+        vm.warp(block.timestamp + 1000 days); // windows before the first pause exist, so no underflow below
+        uint256[] memory ps = new uint256[](rounds);
+        uint256[] memory pe = new uint256[](rounds);
+        uint256 n;
         vm.startPrank(admin);
         for (uint256 i; i < rounds; ++i) {
-            uint256 wait = manager.nextPauseAt() > block.timestamp ? manager.nextPauseAt() - block.timestamp : 0;
-            vm.warp(block.timestamp + wait);
-            manager.pause();
-            uint256 len = 1 + (uint256(keccak256(abi.encode(seed, i))) % 7 days);
-            vm.warp(block.timestamp + len);
-            if (manager.paused()) manager.unpause();
-            pausedFor += len;
+            uint256 r = uint256(keccak256(abi.encode(seed, i)));
+            if (manager.paused()) {
+                uint256 left = manager.pausedUntil() - block.timestamp;
+                if (r % 2 == 0) {
+                    vm.warp(block.timestamp + (r >> 8) % left); // still paused, then lifted early
+                    manager.unpause();
+                } else {
+                    vm.warp(manager.pausedUntil()); // runs out by itself
+                }
+                pe[n - 1] = manager.pausedUntil();
+            } else {
+                uint256 t = block.timestamp + (r >> 8) % 40 days;
+                if (t < manager.nextPauseAt()) t = manager.nextPauseAt();
+                vm.warp(t);
+                manager.pause();
+                ps[n] = block.timestamp;
+                pe[n] = manager.pausedUntil();
+                ++n;
+            }
         }
         vm.stopPrank();
-        uint256 elapsed = block.timestamp - start;
-        assertLe(pausedFor * 2, elapsed + manager.PAUSE_COOLDOWN(), "paused at most half the time, plus one cooldown");
+
+        // the most paused time in any window is attained when a window starts or ends at a pause boundary
+        uint256 L = 37 days;
+        for (uint256 i; i < n; ++i) {
+            _assertWindowsAtMost7(ps[i], L, ps, pe, n);
+            _assertWindowsAtMost7(pe[i], L, ps, pe, n);
+            _assertWindowsAtMost7(ps[i] - L, L, ps, pe, n);
+            _assertWindowsAtMost7(pe[i] - L, L, ps, pe, n);
+        }
+    }
+
+    function _assertWindowsAtMost7(uint256 w, uint256 L, uint256[] memory ps, uint256[] memory pe, uint256 n)
+        internal
+        pure
+    {
+        uint256 total;
+        for (uint256 j; j < n; ++j) {
+            uint256 lo = ps[j] > w ? ps[j] : w;
+            uint256 hi = pe[j] < w + L ? pe[j] : w + L;
+            if (hi > lo) total += hi - lo;
+        }
+        assertLe(total, 7 days, "more than 7 days paused in a 37-day window");
     }
 
     // ------------------------------------------------------------------ free balance

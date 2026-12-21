@@ -13,7 +13,7 @@ Testnet (v2) and Arc Mainnet were built before the timelock: their admin changes
 | Disable an adapter (`queueSetAdapter(a, false)`, then `executeSetAdapter`) | 24 h after queueing, within the 14-day window | No |
 | Change the oracle freshness window (`queueSetMaxOracleAge`, then `executeSetMaxOracleAge`), bounded to 1 s – 1 day | 24 h after queueing, within the 14-day window | No |
 | Cancel a queued change (`cancel(opId)`) | Immediately | No |
-| `pause()` | Immediately; each pause ends by itself after 7 days; from v4 the next pause can start only 7 days after the previous one ended | No |
+| `pause()` | Immediately; each pause ends by itself after 7 days; from v4 the next pause can start only 7 days after the previous one ended; from v5 only 30 days after its scheduled end | No |
 | `unpause()` | Immediately | No |
 | Allowlist or remove a keeper (`setKeeper`) | Immediately | No |
 | Bind the RepayExecutor (`bindExecutor`) | Once, at deployment; cannot be changed | No |
@@ -61,14 +61,15 @@ It never blocks:
 - `revokePolicy`, `pausePolicy`, `updatePolicy` and `decreaseAllocation`.
 - `ReserveVault.withdraw` and `ReserveVault.deposit`. The vault has no pause.
 
-Each pause lasts at most 7 days, and from v4 the admin must wait 7 days after a pause ends before the next one. A pause only blocks new exposure; protection, revokes and withdrawals keep working.
+Each pause lasts at most 7 days. From v4 the admin must wait before the next one: 7 days on v4 (testnet), 30 days from v5. On v5, in any 37 days at most 7 are paused (about 19 %). A pause only blocks new exposure; protection, revokes and withdrawals keep working.
 
 In detail: a pause ends by itself `PAUSE_DURATION = 7 days` after it starts (`pausedUntil`). It cannot be extended
-while in force (`pause()` reverts `EnforcedPause`). On v4, `pause()` also reverts `PauseCooldown(nextPauseAt)` until
-`PAUSE_COOLDOWN = 7 days` after the previous pause ended, whether it expired or was lifted early with `unpause()`
-(`nextPauseAt()` = `pausedUntil + 7 days`, or 0 before the first pause). New exposure can therefore be blocked at most
-half the time (`testFuzz_PausedAtMostHalfTheTime`). Each pause is a visible on-chain transaction (`Paused(account, until)`),
-and none of them ever blocks execution or exits.
+while in force (`pause()` reverts `EnforcedPause`). From v4, `pause()` also reverts `PauseCooldown(nextPauseAt)` until
+`PAUSE_COOLDOWN` after the previous pause was scheduled to end (`pauseScheduledEnd` + `PAUSE_COOLDOWN`, or 0 before the
+first pause). `PAUSE_COOLDOWN` is 7 days on v4 and 30 days on v5. An early `unpause()` does not shorten the wait: the
+cooldown still runs from the scheduled end. On v5, any sequence of pauses, unpauses and waits keeps the paused time in
+every 37-day window at most 7 days (`testFuzz_AtMost7DaysPausedInAny37Days`). Each pause is a visible on-chain
+transaction (`Paused(account, until)`), and none of them ever blocks execution or exits.
 
 On v3 there was no cooldown: the admin could call `unpause()` and `pause()` at once, or pause again the moment a pause
 ended, so new exposure could stay blocked for longer than 7 days. v3 stays on chain with that behaviour; its policies

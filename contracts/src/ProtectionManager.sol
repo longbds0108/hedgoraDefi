@@ -36,8 +36,8 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///           enabled at deployment, before any policy can exist.
 ///           pause() blocks only what adds exposure (createPolicy*, topUpPolicy*, resumePolicy,
 ///           increaseAllocation). Each pause lasts at most PAUSE_DURATION (7 days). After a pause ends (it
-///           expires or the admin calls unpause()), the next pause is possible only PAUSE_COOLDOWN (7 days) later,
-///           so new exposure is blocked at most half of the time. It never blocks executeProtection, revokePolicy,
+///           expires or the admin calls unpause()), the next pause is possible only PAUSE_COOLDOWN (30 days) later,
+///           so in any 37 days at most 7 are paused (about 19 %). It never blocks executeProtection, revokePolicy,
 ///           decreaseAllocation or a withdrawal from the vault.
 ///
 /// Repayment amount (all in the debt token, WAD maths for ratios):
@@ -69,8 +69,10 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     uint256 public constant ADMIN_GRACE = 14 days;
     /// @notice Each admin pause ends by itself after this long. The admin can pause again afterwards.
     uint256 public constant PAUSE_DURATION = 7 days;
-    /// @notice Smallest gap between the end of a pause (expiry or unpause) and the next pause.
-    uint256 public constant PAUSE_COOLDOWN = 7 days;
+    /// @notice Smallest gap between the scheduled end of a pause and the next pause. An early unpause() does not
+    ///         shorten it: the cooldown runs from the end the pause was scheduled for. With PAUSE_DURATION, at most
+    ///         7 of every 37 days are paused.
+    uint256 public constant PAUSE_COOLDOWN = 30 days;
     /// @notice Smallest repayment, in whole units of the debt token (minRepay(token) = 2 * 10**decimals). A smaller
     ///         repayment is allowed only when it clears the whole remaining debt.
     uint256 public constant MIN_REPAY_UNITS = 2;
@@ -156,6 +158,9 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     /// @notice The admin pause is in force while block.timestamp < pausedUntil. After a pause it holds the time the
     ///         pause ended (its expiry, or the unpause() time); 0 = never paused.
     uint64 public pausedUntil;
+    /// @notice The end the last pause was scheduled for (set by pause(), not moved by unpause()). The cooldown counts
+    ///         from here. 0 = never paused.
+    uint64 public pauseScheduledEnd;
     /// @notice Queued admin change => timestamp from which it may execute (0 = not queued).
     mapping(bytes32 => uint256) public readyAt;
 
@@ -313,27 +318,29 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     }
 
     /// @notice Stops new exposure (createPolicy*, topUpPolicy*, resumePolicy, increaseAllocation) for PAUSE_DURATION
-    ///         at most. Cannot be extended while in force. The next pause is possible PAUSE_COOLDOWN after this one
-    ///         ends (expiry or unpause()). Protection, revokes, decreases and withdrawals keep working.
+    ///         at most. Cannot be extended while in force. The next pause is possible PAUSE_COOLDOWN (30 days) after
+    ///         this one ends (expiry or unpause()). Protection, revokes, decreases and withdrawals keep working.
     function pause() external onlyOwner {
         if (paused()) revert EnforcedPause();
         uint256 next = nextPauseAt();
         if (block.timestamp < next) revert PauseCooldown(next);
         pausedUntil = uint64(block.timestamp + PAUSE_DURATION);
+        pauseScheduledEnd = pausedUntil;
         emit Paused(msg.sender, pausedUntil);
     }
 
-    /// @notice Ends the pause now. The cooldown before the next pause starts now.
+    /// @notice Ends the pause now. The cooldown before the next pause still runs from the scheduled end.
     function unpause() external onlyOwner {
         if (!paused()) revert ExpectedPause();
         pausedUntil = uint64(block.timestamp);
         emit Unpaused(msg.sender);
     }
 
-    /// @notice Earliest time of the next pause (0 = never paused, so at any time).
+    /// @notice Earliest time of the next pause (0 = never paused, so at any time): PAUSE_COOLDOWN after the scheduled
+    ///         end of the last pause, whether it expired or was lifted early.
     function nextPauseAt() public view returns (uint256) {
         // slither-disable-next-line incorrect-equality (0 is the "never paused" sentinel)
-        return pausedUntil == 0 ? 0 : uint256(pausedUntil) + PAUSE_COOLDOWN;
+        return pauseScheduledEnd == 0 ? 0 : uint256(pauseScheduledEnd) + PAUSE_COOLDOWN;
     }
 
     function paused() public view returns (bool) {

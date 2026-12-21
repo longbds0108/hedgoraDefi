@@ -34,7 +34,7 @@ Scope: `ProtectionManager`, `ReserveVault`, `RepayExecutor` and the lending adap
 | T4 | Front-running an owner's policy edit | `executeProtection(id, expectedVersion)` reverts `VersionChanged` if the policy was updated after the caller's quote. The keeper reads quote and version in one block. | `test/ExpectedVersion.t.sol`, keeper e2e 17/17b |
 | T5 | Two executors race in one block | Cooldown and the daily limit are rechecked on chain; the second call reverts and nothing moves. | `test_TwoExecutorsSameBlock_SecondRevertsOnCooldown` (also with a Stork update), keeper e2e 5 |
 | T6 | Stale or manipulated price | Execution skips if the price is older than `maxOracleAge` (at most 1 day, changed only through the timelock). Morpho: freshness is the oldest of the oracle's own feeds. Signed Stork updates are verified by the Stork contract. | `test/MorphoBlueAdapter.t.sol`, `test/StorkPrice.t.sol`, `test/fork/*` |
-| T7 | Admin drains or freezes funds | The vault has no admin. Adapter and oracle-window changes wait 24 h. Each pause lasts at most 7 days; the admin can pause again. A pause only blocks new exposure; protection, revokes and withdrawals keep working. Pauses can repeat on a 7-day cycle (residual risk below). Decrease and execute are never paused either. | `test/AdminTimelock.t.sol` (`testFuzz_FreeBalanceAlwaysWithdrawable`) |
+| T7 | Admin drains or freezes funds | The vault has no admin. Adapter and oracle-window changes wait 24 h. Each pause lasts at most 7 days; the admin can pause again after 30 days (v5; 7 days on v4). A pause only blocks new exposure; protection, revokes and withdrawals keep working. On v5 at most 7 of every 37 days are paused (residual risk below). Decrease and execute are never paused either. | `test/AdminTimelock.t.sol` (`testFuzz_FreeBalanceAlwaysWithdrawable`) |
 | T8 | Admin enables a malicious adapter | 24 h notice (`AdminChangeQueued`). A policy uses only the adapter its owner chose. Damage is bounded by that policy's allocation, per-execution cap, daily cap and cooldown. | `ADMIN_AND_TRUST.md` "Residual risk" |
 | T9 | Tip too small to attract executors | A policy that offers a tip pays at least `MIN_TIP` = 0.01, about 1.38× the measured execution gas. `amount + tip ≤ budget` always holds. | `test/TipEconomics.t.sol`, `apps/web/tests/tip.test.ts` |
 | T10 | Deposit credited for more than arrived (fee-on-transfer token) | The vault credits only what actually arrived (fee-on-transfer safe). | `test_FeeOnTransferCreditsOnlyWhatArrived` in `ReserveVault.t.sol`, `test_FeeOnTransfer_*` in `FundedPolicy.t.sol` |
@@ -56,12 +56,11 @@ Scope: `ProtectionManager`, `ReserveVault`, `RepayExecutor` and the lending adap
 - **Unaudited code.**
 - **A malicious or broken adapter** can take up to one policy's caps per cooldown (T8). There is no per-policy kill
   switch; owners exit with `pausePolicy` / `revokePolicy`.
-- **Pauses can repeat on a 7-day cycle.** Each pause lasts at most 7 days, and the next one can start only 7 days after
-  the previous pause ended (`pause()` checks `pausedUntil + PAUSE_COOLDOWN`; `unpause()` starts the same 7 days). So the
-  admin can keep new exposure blocked about half of the time, indefinitely, with a visible pause on chain each time.
-  Execution and exits are never blocked. Changing this is left to the next version
-  ([NEXT_CONTRACT_VERSION.md](NEXT_CONTRACT_VERSION.md) #2; the cooldown itself is tested in `test/AdminTimelock.t.sol`,
-  `test_Pause_NeedsCooldownAfterUnpause`).
+- **Pauses can repeat, with a gap.** Each pause lasts at most 7 days. On v4 the next one could start 7 days after the
+  previous pause ended, so the admin could keep new exposure blocked about half of the time. **Fixed in v5:** the cooldown
+  is 30 days from the scheduled end of the previous pause (an early `unpause()` does not shorten it), so at most 7 of every
+  37 days are paused, about 19 %. Execution and exits are never blocked. Tests: `test_Pause_NeedsCooldownAfterUnpause`,
+  `test_Pause_NeedsCooldownAfterExpiry`, `testFuzz_AtMost7DaysPausedInAny37Days` in `test/AdminTimelock.t.sol`.
 - **Single-key admin on testnet** (by decision). A mainnet deployment should hand ownership to a Safe
   (`contracts/script/safe-handover.mjs`).
 - **Testnet mocks.** Markets and feeds on Arc Testnet are Hedgora's own mocks. They show the flow, not real market risk.
