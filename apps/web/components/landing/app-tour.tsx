@@ -107,12 +107,58 @@ const TILES: Tile[] = [
   },
 ];
 
+/* ---------- Bento layout: each tile sits in one grid area. The DOM order is the reading order (see READING). ---------- */
+const AREA: Record<string, string> = { '/positions': 'positions', '/simulator': 'simulator', '/home': 'home', '/activity': 'activity', '/assistant': 'assistant', '/settings': 'networks' };
+const READING = Object.keys(AREA);
+
+/** Decorative only (aria-hidden): rings and connected nodes. It shows no data. */
+function TileArt({ area }: { area: string }) {
+  return (
+    <svg className={`tour-art art-${area}`} viewBox="0 0 200 200" aria-hidden focusable="false">
+      {area === 'positions' && (<>
+        <circle cx="150" cy="58" r="40" /><circle cx="150" cy="58" r="74" /><circle cx="150" cy="58" r="108" />
+        <path d="M150 34 l22 8 v15 c0 14 -9 25 -22 30 c-13 -5 -22 -16 -22 -30 v-15 z" className="art-fill" />
+        <path d="M30 150 L80 118 L132 150 M80 118 L150 178" className="art-link" />
+        <circle cx="30" cy="150" r="4" className="art-node" /><circle cx="80" cy="118" r="4" className="art-node" />
+        <circle cx="132" cy="150" r="4" className="art-node" /><circle cx="150" cy="178" r="4" className="art-node" />
+      </>)}
+      {area === 'simulator' && (<>
+        <path d="M0 40H200 M0 100H200 M0 160H200" className="art-link" />
+        <path d="M0 150 L200 60" className="art-dash" />
+      </>)}
+      {area === 'home' && (<>
+        <circle cx="100" cy="100" r="34" /><circle cx="100" cy="100" r="64" /><circle cx="100" cy="100" r="94" />
+        <circle cx="100" cy="100" r="6" className="art-node" />
+        <path d="M100 100 L100 34 M100 100 L158 128 M100 100 L44 128" className="art-link" />
+        <circle cx="100" cy="34" r="4" className="art-node" /><circle cx="158" cy="128" r="4" className="art-node" /><circle cx="44" cy="128" r="4" className="art-node" />
+      </>)}
+      {area === 'activity' && (<>
+        <circle cx="100" cy="100" r="66" /><circle cx="100" cy="100" r="92" className="art-dash" />
+        <path d="M100 52 V100 L132 116" className="art-link" />
+        <path d="M30 100 H40 M160 100 H170 M100 30 V40 M100 160 V170" className="art-link" />
+      </>)}
+      {area === 'assistant' && (<>
+        <circle cx="44" cy="150" r="12" className="art-fill" /><circle cx="78" cy="118" r="8" className="art-fill" />
+        <circle cx="150" cy="60" r="30" /><circle cx="150" cy="60" r="52" className="art-dash" />
+        <path d="M150 42 l4 14 l14 4 l-14 4 l-4 14 l-4 -14 l-14 -4 l14 -4 z" className="art-fill" />
+      </>)}
+      {area === 'networks' && (<>
+        <circle cx="50" cy="100" r="30" /><circle cx="150" cy="100" r="30" />
+        <circle cx="50" cy="100" r="6" className="art-node" /><circle cx="150" cy="100" r="6" className="art-node" />
+        <path d="M80 100 H120" className="art-link" />
+        <circle cx="100" cy="100" r="60" className="art-dash" />
+      </>)}
+    </svg>
+  );
+}
+
 export function AppTour() {
   return (
     <>
-      <div className="tour-grid">
-        {TILES.map((t) => (
-          <Link key={t.href} href={t.href} className="tour-tile">
+      <div className="tour-bento">
+        {[...TILES].sort((a, b) => READING.indexOf(a.href) - READING.indexOf(b.href)).map((t) => (
+          <Link key={t.href} href={t.href} className={`tour-tile tour-area-${AREA[t.href]}`}>
+            <TileArt area={AREA[t.href]} />
             <div className="tour-head">
               <h3>{t.title}</h3>
               <span className={`tour-tag is-${t.tone}`}>{t.tag}</span>
