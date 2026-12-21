@@ -659,6 +659,10 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         return MIN_REPAY_UNITS * 10 ** IERC20Metadata(token).decimals();
     }
 
+    /// @notice What the policy may still spend in the current UTC day (dailyLimit minus today's repayments and tips).
+    /// @dev The limit resets at 00:00 UTC, not 24 hours after the last spend. So around midnight a 24-hour window can
+    ///      hold two days' limits: up to 2 x dailyLimit in less than 24 hours (test/DailyWindow.t.sol). The allocation
+    ///      is the absolute cap across all days, and cooldown and maxPerExecution limit how fast it is spent.
     function remainingDaily(uint256 id) public view returns (uint256) {
         Policy storage pol = _policies[id];
         // slither-disable-next-line incorrect-equality (UTC day index: equality is the intended same-day test)
