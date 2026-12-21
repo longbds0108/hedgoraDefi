@@ -66,6 +66,11 @@ const PRICE_SOURCE = env('MOCK_PRICE_SOURCE', 'coinbase');
 const COINBASE_URL = env('PRICE_SOURCE_BASE_URL', 'https://api.coinbase.com');
 const PYTH_URL = env('PYTH_PRO_BASE_URL', PYTH_PRO_URL);
 const PYTH_RETRY_SEC = Number(env('PYTH_RETRY_SEC', '60'));
+// Alerts go to ALERT_WEBHOOK_URL, the same receiver as the keeper's. A feed older than FEED_STALE_ALERT_SEC, or a price
+// source that failed SOURCE_FAILS_ALERT passes in a row, is reported once when it starts and once when it ends.
+const ALERT_WEBHOOK_URL = env('ALERT_WEBHOOK_URL', '');
+const FEED_STALE_ALERT_SEC = Number(env('FEED_STALE_ALERT_SEC', '1800'));
+const SOURCE_FAILS_ALERT = 3;
 export const PRICE_SOURCES = ['coinbase', 'pyth-pro'];
 
 /**
@@ -233,6 +238,29 @@ export function gasCheck(balance, txCost, low = LOW_GAS_WEI) {
 
 const SAME_BYTES = /already known|known transaction|already imported/i;
 
+// One message when a problem starts and one when it ends. The state is kept in memory: a restart reports a problem
+// again only if it is still there, and nothing is repeated every pass.
+const alertsOn = new Set();
+async function sendAlert(type, key, state, details = {}) {
+  if (!ALERT_WEBHOOK_URL) return;
+  // `text` is what Slack incoming webhooks require; other receivers ignore it.
+  const payload = { text: `Hedgora feed refresher ${type} ${state}: ${key}`, source: 'hedgora-feed-refresher', type, key, state, at: new Date().toISOString(), ...details };
+  try {
+    const response = await fetch(ALERT_WEBHOOK_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload, (_, v) => (typeof v === 'bigint' ? v.toString() : v)), signal: AbortSignal.timeout(5000) });
+    if (!response.ok) log('warn', 'alert webhook returned non-2xx', { type, status: response.status });
+  } catch (e) { log('warn', 'alert webhook delivery failed', { type, error: errText(e) }); }
+}
+function raiseAlert(type, key, details) {
+  const id = `${type}:${key}`;
+  if (alertsOn.has(id)) return;
+  alertsOn.add(id);
+  void sendAlert(type, key, 'raised', details);
+}
+function resolveAlert(type, key, details) {
+  if (!alertsOn.delete(`${type}:${key}`)) return;
+  void sendAlert(type, key, 'resolved', details);
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const cmd = argv[0] ?? 'loop';
   if (cmd === 'off') { writeFileSync(PAUSE_FILE, `paused ${new Date().toISOString()}\n`); log('info', 'feed refresher paused: no price is sent until `on`', { pauseFile: PAUSE_FILE }); return; }
@@ -287,7 +315,7 @@ export async function main(argv = process.argv.slice(2)) {
   log('info', 'feed refresher started', {
     feedOwner: account.address, feeds: FEEDS.map((f) => ({ feed: f.label, address: f.address, source: f.source, ...(PYTH ? { relay: f.relay } : {}) })),
     priceSource: `${PRICE_SOURCE} (${PYTH ? PYTH_URL : COINBASE_URL})`, ...(PYTH ? { watch: `coinbase (${COINBASE_URL}); Pyth Pro is asked only for a due feed` } : {}), minMove: `${Number(MIN_MOVE_BPS) / 100} % (FEED_DEVIATION_BPS=${MIN_MOVE_BPS})`, maxAge: `${MAX_AGE_SEC / 60} min`,
-    intervalMs: INTERVAL_MS, abnormalReading: `> ${Number(ABNORMAL_BPS) / 100} % from the last accepted reading within ${ABNORMAL_WINDOW_SEC / 60} min`,
+    intervalMs: INTERVAL_MS, alerts: ALERT_WEBHOOK_URL ? 'webhook' : 'none (set ALERT_WEBHOOK_URL)', abnormalReading: `> ${Number(ABNORMAL_BPS) / 100} % from the last accepted reading within ${ABNORMAL_WINDOW_SEC / 60} min`,
     rpc: rpcHosts(urls), paused: paused(), pausedBy: PAUSED_ENV ? 'FEED_REFRESHER_PAUSED' : existsSync(PAUSE_FILE) ? PAUSE_FILE : null,
   });
 
@@ -343,10 +371,12 @@ export async function main(argv = process.argv.slice(2)) {
     try {
       const live = await livePythPro({ token: PYTH_TOKEN });
       source.failures = 0;
+      resolveAlert('price-source', PRICE_SOURCE, {});
       return { live, watch, asked };
     } catch (e) {
       const waitSec = retryWaitSec(++source.failures, { retryAfterSec: e?.retryAfterSec ?? 0 });
       source.quietUntilMs = Date.now() + waitSec * 1000;
+      if (source.failures >= SOURCE_FAILS_ALERT) raiseAlert('price-source', PRICE_SOURCE, { failuresInARow: source.failures, nextTryInSec: waitSec, error: errText(e) });
       log('warn', 'price source failed; nothing sent', { error: errText(e), failuresInARow: source.failures, nextTryInSec: waitSec });
       return null;
     }
@@ -361,13 +391,25 @@ export async function main(argv = process.argv.slice(2)) {
         rounds.push([f, { current: rd[1], ageSec: now - Number(rd[3]) }]);
       } catch (e) { log('warn', 'feed update failed', { feed: f.label, error: errText(e) }); }
     }
+    // a feed that stays old is reported once, and once more when it is fresh again; nothing is reported while paused on purpose
+    if (!paused()) {
+      for (const [f, rd] of rounds) {
+        if (rd.ageSec > FEED_STALE_ALERT_SEC) raiseAlert('feed-stale', f.label, { ageSec: rd.ageSec, maxAgeSec: FEED_STALE_ALERT_SEC, feedPrice: rd.current });
+        else resolveAlert('feed-stale', f.label, { ageSec: rd.ageSec });
+      }
+    }
     let live, watch = {}, asked = {};
     if (PYTH) {
       const got = await readPyth(now, rounds);
       if (!got) return;
       ({ live, watch, asked } = got);
     } else {
-      try { live = await livePrices(); } catch (e) { log('warn', 'price source failed; nothing sent', { error: errText(e) }); return; }
+      try { live = await livePrices(); source.failures = 0; resolveAlert('price-source', PRICE_SOURCE, {}); } catch (e) {
+        source.failures += 1;
+        if (source.failures >= SOURCE_FAILS_ALERT) raiseAlert('price-source', PRICE_SOURCE, { failuresInARow: source.failures, error: errText(e) });
+        log('warn', 'price source failed; nothing sent', { error: errText(e), failuresInARow: source.failures });
+        return;
+      }
     }
     const seen = []; // one "price check" line per pass: what was read and decided for each feed
     for (const [f, { current, ageSec }] of rounds) {

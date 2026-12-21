@@ -86,6 +86,11 @@ const deployment = (pm?: string, rv?: string) => ({ protectionManager: (pm || ''
 
 const TESTNET_RPC = process.env.NEXT_PUBLIC_ARC_RPC_URL || 'https://rpc.testnet.arc.io';
 const MAINNET_RPC = process.env.NEXT_PUBLIC_ARC_MAINNET_RPC_URL || 'https://rpc.mainnet.arc.io';
+/** Testnet reads try the Circle endpoint first, then the three testnet endpoints listed in the Arc docs (checked 2026-12-21:
+ *  each answers eth_chainId 0x4cef52). Backups are not used when NEXT_PUBLIC_ARC_RPC_URL names a single endpoint. Mainnet
+ *  has one endpoint here: its backups are not checked yet. */
+const TESTNET_RPC_BACKUPS = ['https://rpc.drpc.testnet.arc.io', 'https://rpc.blockdaemon.testnet.arc.io', 'https://rpc.quicknode.testnet.arc.io'];
+export const TESTNET_RPCS: string[] = process.env.NEXT_PUBLIC_ARC_RPC_URL ? [TESTNET_RPC] : [TESTNET_RPC, ...TESTNET_RPC_BACKUPS];
 /** Arc Testnet deployment v4 (2026-12-10), source-verified on Blockscout (contracts/deployments/arc-testnet.json). Unaudited.
  *  Core only: the v3 test markets, feeds and adapters are reused and were enabled in the v4 constructor. Env vars override. */
 export const TESTNET_CORE = {
@@ -177,6 +182,8 @@ export const NETWORKS: Record<NetworkId, ArcNetwork> = {
   },
 };
 
+/** Read endpoints for a network, in the order they are tried. */
+export const rpcUrlsOf = (id: NetworkId): string[] => (id === 'testnet' ? TESTNET_RPCS : [NETWORKS[id].rpc]);
 export const networkByChainId = (id: number | null) => NETWORK_IDS.map((n) => NETWORKS[n]).find((n) => n.chainId === id) ?? null;
 export const explorerAddress = (net: ArcNetwork, a: string) => `${net.explorer}/address/${a}`;
 export const explorerTx = (net: ArcNetwork, h: string) => `${net.explorer}/tx/${h}`;

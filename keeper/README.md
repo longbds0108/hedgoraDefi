@@ -113,6 +113,13 @@ service uses 50 = 0.5 % since 2026-12-10) or the feed is 10 minutes old
 - the feed owner cannot pay for one transaction (`feed owner cannot pay for one transaction`, an error). Under 1 USDC it
   still sends and warns `feed owner low on gas`.
 
+Alerts go to `ALERT_WEBHOOK_URL`, the same receiver as the keeper's (JSON with `text`, `type`, `key`, `state`, `at`). One
+message when a problem starts and one when it ends, never one per pass:
+- `feed-stale` for a feed older than `FEED_STALE_ALERT_SEC` (default 1800 s), not reported while the refresher is paused on purpose;
+- `price-source` after 3 failed passes in a row (Coinbase or Pyth Pro), resolved at the next success.
+
+Without `ALERT_WEBHOOK_URL` nothing is sent; the start line says `alerts: none`.
+
 Each transaction is signed once with gas = estimate + 20 %; on an RPC error the same signed bytes are sent once more
 (through the second `KEEPER_RPC_URLS` entry when there is one), so a retry never becomes a second update.
 
@@ -199,7 +206,7 @@ Variables of the `feed-refresher` service (names only; values live in Railway):
 - `MOCK_PRICE_SOURCE=coinbase` (or `pyth-pro` with `PYTH_PRO_TOKEN`, `PYTH_RELAY_USD`, `PYTH_RELAY_EUR`; see "Pyth Pro source")
 - `FEED_DEVIATION_BPS=50` (0.5 %; a whole number from 1 to 1999, anything else stops the service at start; the older
   name `FEED_MIN_MOVE_BPS` is still read when `FEED_DEVIATION_BPS` is not set)
-- optional: `FEED_REFRESHER_PAUSED`, `FEED_MAX_AGE_SEC`, `FEED_INTERVAL_MS`; no `HEALTH_PORT`
+- optional: `FEED_REFRESHER_PAUSED`, `FEED_MAX_AGE_SEC`, `FEED_INTERVAL_MS`, `ALERT_WEBHOOK_URL`, `FEED_STALE_ALERT_SEC`; no `HEALTH_PORT`
 
 How it was set up, all with the Railway CLI (no dashboard step):
 ```bash

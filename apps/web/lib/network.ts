@@ -8,8 +8,9 @@
  * if the RPC cannot be reached the status says so.
  */
 import { useSyncExternalStore } from 'react';
-import { createPublicClient, http, type PublicClient } from 'viem';
-import { NETWORKS, NETWORK_IDS, type NetworkId } from './chain';
+import { createPublicClient, type PublicClient } from 'viem';
+import { NETWORKS, NETWORK_IDS, rpcUrlsOf, type NetworkId } from './chain';
+import { rpcTransport } from './rpc-transport';
 
 /* ---------- selected network ---------- */
 const KEY = 'hedgora:network';
@@ -37,7 +38,7 @@ export function useSelectedNetwork(): NetworkId {
 /* ---------- public clients (one per network, shared) ---------- */
 const clients = {} as Record<NetworkId, PublicClient>;
 export function publicClient(id: NetworkId): PublicClient {
-  return (clients[id] ??= createPublicClient({ chain: NETWORKS[id].chain, cacheTime: 0, transport: http(undefined, { timeout: 12_000, retryCount: 3, retryDelay: 400 }) }) as PublicClient);
+  return (clients[id] ??= createPublicClient({ chain: NETWORKS[id].chain, cacheTime: 0, transport: rpcTransport(rpcUrlsOf(id), { timeout: 12_000, retryCount: 3, retryDelay: 400 }) }) as PublicClient);
 }
 
 /* ---------- heartbeats ---------- */

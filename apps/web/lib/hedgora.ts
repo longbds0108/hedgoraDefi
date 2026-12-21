@@ -3,14 +3,15 @@
  * Nothing is estimated or filled in: a failed read is reported as an error, never replaced.
  */
 import {
-  BaseError, ChainMismatchError, ContractFunctionRevertedError, InternalRpcError, MethodNotFoundRpcError, MethodNotSupportedRpcError, ResourceUnavailableRpcError, UserRejectedRequestError, createPublicClient, decodeEventLog, erc20Abi, http,
+  BaseError, ChainMismatchError, ContractFunctionRevertedError, InternalRpcError, MethodNotFoundRpcError, MethodNotSupportedRpcError, ResourceUnavailableRpcError, UserRejectedRequestError, createPublicClient, decodeEventLog, erc20Abi,
   pad, toHex, zeroAddress, type Address, type Hex, type PublicClient,
 } from 'viem';
+import { rpcTransport } from './rpc-transport';
 import { mockAdapterAbi, mockFeedAbi, mockMarketAbi, protectionManagerAbi, reserveVaultAbi } from './abi';
 import { cacheKey, loadCache, mergeLogs, saveCache, type StoredLog } from './activity-cache';
 import { lendingAdapterAbi, morphoAbi } from './morpho-abi';
 import { morphoHealthFactor, morphoLiquidity } from './morpho-math';
-import { STABLES, type ArcNetwork, type MarketRef, type NetworkId, type Stable } from './chain';
+import { STABLES, rpcUrlsOf, type ArcNetwork, type MarketRef, type NetworkId, type Stable } from './chain';
 
 export const WAD = 10n ** 18n;
 export const MAX_UINT = 2n ** 256n - 1n;
@@ -24,7 +25,7 @@ export function readClient(net: ArcNetwork): PublicClient {
     cacheTime: 0,
     batch: { multicall: { wait: 8 } },
     // The public RPC refuses bursts (429): wait 0.5, 1, 2 and 4 s rather than give up within a second.
-    transport: http(undefined, { timeout: 15_000, retryCount: 4, retryDelay: 500 }),
+    transport: rpcTransport(rpcUrlsOf(net.id), { timeout: 15_000, retryCount: 4, retryDelay: 500 }),
   }) as PublicClient);
 }
 

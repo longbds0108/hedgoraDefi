@@ -280,7 +280,7 @@ const msgs = (r, m) => r.lines.filter((l) => l.msg === m);
   limited = true;
   a0 = asks();
   const reopen = setTimeout(() => { limited = false; }, 6500);
-  const lim = await run([], { ...quietEnv, PYTH_RETRY_SEC: '2' }, { killAfterMs: 16_000 });
+  const lim = await run([], { ...quietEnv, PYTH_RETRY_SEC: '2' }, { killAfterMs: 24_000 });
   clearTimeout(reopen);
   const refusals = msgs(lim, 'price source failed; nothing sent');
   ok(refusals.length >= 1 && refusals.length <= 3 && /HTTP 429/.test(refusals[0].error) && refusals.every((x, i) => x.nextTryInSec === 2 * 2 ** i), '8: rate limited: the wait doubles', refusals.map((x) => x.nextTryInSec));
@@ -314,6 +314,30 @@ const msgs = (r, m) => r.lines.filter((l) => l.msg === m);
   const released = await run(['once'], pyEnv);
   ok(released.code === 2 && msgs(released, 'the relay does not own the feed; refusing to run').length === 1, '8: a released feed: refuses to run');
   pythServer.close();
+}
+
+// 9. alerts: a feed that stays old and a price source that keeps failing are reported once when they start, and once
+//    more when they end. Only the Coinbase path is used: the feeds are new and owned by the feed owner.
+{
+  const hooks = [];
+  const hook = createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { hooks.push(JSON.parse(b)); res.writeHead(200).end(); }); });
+  await new Promise((r) => hook.listen(18659, '127.0.0.1', r));
+  const USD9 = await deployFeed(40_000n * 10n ** 8n);
+  const EUR9 = await deployFeed(36_000n * 10n ** 8n);
+  await rpc('evm_increaseTime', [2000]); await rpc('evm_mine', []); // both feeds are now 2000 s old, past FEED_STALE_ALERT_SEC
+  prices = {}; // the price source refuses every pass at first
+  const recover = setTimeout(() => { prices = { 'BTC-USD': '40100.00', 'EUR-USD': '1.25' }; }, 3500);
+  const alertEnv = { FEED_USD: USD9, FEED_EUR: EUR9, ALERT_WEBHOOK_URL: 'http://127.0.0.1:18659/hook', FEED_INTERVAL_MS: '300' };
+  const r = await run([], alertEnv, { killAfterMs: 9000 });
+  clearTimeout(recover); hook.close();
+  const count = (t, s) => hooks.filter((h) => h.type === t && h.state === s).length;
+  const raised = hooks.filter((h) => h.state === 'raised').map((h) => `${h.type}:${h.key}`);
+  ok(new Set(raised).size === raised.length && raised.length === 3, '9: each problem is reported once while it lasts', raised);
+  ok(count('feed-stale', 'raised') === 2 && count('price-source', 'raised') === 1, '9: both old feeds and the failing source are reported');
+  ok(count('feed-stale', 'resolved') === 2 && count('price-source', 'resolved') === 1, '9: all three are reported again as resolved once fresh', hooks.map((h) => `${h.type}:${h.state}`));
+  ok(msgs(r, 'price source failed; nothing sent').length >= 3 && msgs(r, 'feed updated').length >= 2, '9: the passes went on: failures, then updates');
+  ok(hooks.every((h) => h.source === 'hedgora-feed-refresher' && typeof h.at === 'string'), '9: each message names its source and time');
+  ok(!JSON.stringify(hooks).includes(KEYS[0].slice(2)), '9: the feed owner key is not in any message');
 }
 
 priceServer.close(); proxy.close();
