@@ -167,3 +167,5 @@ Rehearsal (2026-12-09, local anvil fork of Arc Testnet, nothing sent to a real c
 | Arc Testnet v3 (`contracts/deployments/arc-testnet-v3.json`, 2026-12-09, replaced 2026-12-10) | deployer 0xB154…28Be, single key, by decision | Yes (no pause cooldown) |
 | Arc Testnet v4 (`contracts/deployments/arc-testnet.json`, 2026-12-10) | deployer 0xB154…28Be, single key, by decision | Yes, with the 7-day pause cooldown |
 | Arc Mainnet (`contracts/deployments/arc-mainnet*.json`) | single key | No: built before this change; paused by `script/mainnet-pause.mjs` |
+
+**Arc Mainnet v1** (`contracts/deployments/arc-mainnet.json`): for integration testing only, deprecated, not for real funds. v5 will be deployed fresh after an audit. (Written in English, as the other repository docs are.)
