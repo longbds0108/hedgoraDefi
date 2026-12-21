@@ -93,3 +93,7 @@ Current results:
 The Aave V4 and Stork adapters are also exercised by the fork tests (`FORK_TESTS=true`), which coverage skips.
 
 The one ProtectionManager branch not taken is the `0` arm of `desired = debt > maxDebtAtTarget ? … : 0` in `_size`. Both callers (`_quote` and `previewPolicy`) size the repayment at an HF at or below the trigger, so it cannot be reached: it would need HF ≤ trigger < target and debt ≤ collateral × LT / target at the same time. It stays as a defensive guard.
+
+### Run for v5 1.6 part B (branch `v5/phase-1-policy-rules`): 37 results, 0 Medium or High
+
+Command as in the other runs (`contracts/`, `--fail-medium`). Exit code 0, 37 results, the same count as 1.3. Part B changed `AaveV4Adapter.repay` (balance delta), which adds no detector result, and test-only files, which are filtered out.

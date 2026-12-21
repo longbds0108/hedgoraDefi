@@ -24,7 +24,11 @@ import {IAaveV4Spoke} from "./external/IAaveV4Spoke.sol";
 /// Aave V4 only lets the borrower or an approved position manager repay on their behalf. The borrower must call
 /// Spoke.setUserPositionManager(adapter, true), and the Spoke's governance must activate the adapter as a position
 /// manager. `ready(user)` reports both.
-/// @dev Not deployed: Aave V4 has no Arc deployment (see docs/SOURCES.md).
+/// @dev EXPERIMENTAL, not deployed: Aave V4 has no Arc deployment (see docs/SOURCES.md). Not in any v5 deployment
+///      file. Reads and repays on an Aave V4 Spoke only; never used with real funds on Arc.
+/// @dev Repay returns only what this call left over, measured as a balance delta. Any USDC the adapter already held
+///      (a donation, for example) stays where it is. Forwarding the whole balance made a donation of one base unit
+///      block every later repayment with FundsLeftOver (test/AaveV4Adapter.t.sol test_DonationBeforeExecution_...).
 contract AaveV4Adapter is ILendingAdapter {
     using SafeERC20 for IERC20;
 
@@ -79,14 +83,16 @@ contract AaveV4Adapter is ILendingAdapter {
     function repay(bytes32 positionId, uint256 amount) external {
         address user = _user(positionId);
         IERC20 token = IERC20(debtToken);
+        // Balance before this call: whatever the adapter already held is not ours to forward.
+        uint256 pre = token.balanceOf(address(this));
         token.safeTransferFrom(msg.sender, address(this), amount);
         token.forceApprove(address(spoke), amount);
         // slither-disable-next-line unused-return (RepayExecutor verifies the debt drop independently)
         spoke.repay(reserveId, amount, user);
         token.forceApprove(address(spoke), 0);
-        // The Spoke may take less than `amount` if it exceeded the debt; return the rest to the caller, whose own
-        // accounting (RepayExecutor) then refuses the repayment as not exactly applied.
-        uint256 left = token.balanceOf(address(this));
+        // The Spoke may take less than `amount` if it exceeded the debt; return the rest of this call's amount to the
+        // caller, whose own accounting (RepayExecutor) then refuses the repayment as not exactly applied.
+        uint256 left = token.balanceOf(address(this)) - pre;
         if (left != 0) token.safeTransfer(msg.sender, left);
     }
 

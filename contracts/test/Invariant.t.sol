@@ -32,6 +32,9 @@ contract Handler is Test {
     uint256 public tipsAboveHalfPercent;
     /// tokens sent straight to the vault by a stranger (no owner, no policy): they stay in the vault for good
     uint256 public ghostDonated;
+    /// ERC-20 donations to the manager and the executor: nothing in the protocol ever reads or moves them
+    uint256 public ghostDonatedManager;
+    uint256 public ghostDonatedExecutor;
     address internal constant DONOR = address(0xD0D0);
 
     constructor(
@@ -145,13 +148,30 @@ contract Handler is Test {
         executions++;
     }
 
-    /// A plain token transfer into the vault. Nothing in the protocol credits it to anyone.
-    function donate(uint256 amount) external {
+    /// Strangers' plain token transfers to the vault, manager or executor. Nothing in the protocol credits them.
+    function donate(uint256 seed, uint256 amount) external {
         amount = bound(amount, 1, 1_000 * USD);
+        address to = _target(seed);
         usdc.mint(DONOR, amount);
         vm.prank(DONOR);
-        usdc.transfer(address(vault), amount);
-        ghostDonated += amount;
+        usdc.transfer(to, amount);
+        if (to == address(vault)) ghostDonated += amount;
+        else if (to == address(manager)) ghostDonatedManager += amount;
+        else ghostDonatedExecutor += amount;
+    }
+
+    /// Native value straight to the vault, manager or executor (a SELFDESTRUCT-style forced send in production).
+    /// Only the native balance moves: the ERC-20 ledger, which the invariants check, must not change.
+    /// Note: the mock token is ERC-20 only, so this exercises the ledger against native surplus, not the dual view.
+    function donateNative(uint256 seed, uint256 amount) external {
+        address to = _target(seed);
+        amount = bound(amount, 1, 1_000 * 1e18);
+        vm.deal(to, to.balance + amount);
+    }
+
+    function _target(uint256 seed) internal view returns (address) {
+        uint256 pick = seed % 3;
+        return pick == 0 ? address(vault) : pick == 1 ? address(manager) : address(manager.executor());
     }
 
     function warp(uint256 secs) external {
@@ -225,8 +245,13 @@ contract InvariantTest is BaseTest {
         assertEq(handler.tipsAboveHalfPercent(), 0, "tip above 0.5 %");
     }
 
-    /// The executor never keeps funds between calls.
-    function invariant_ExecutorHoldsNothing() public view {
-        assertEq(usdc.balanceOf(address(executor)), 0);
+    /// The executor holds only what strangers donated to it: an execution leaves nothing behind.
+    function invariant_ExecutorHoldsOnlyDonations() public view {
+        assertEq(usdc.balanceOf(address(executor)), handler.ghostDonatedExecutor());
+    }
+
+    /// The manager holds only what strangers donated to it; policies never keep funds there.
+    function invariant_ManagerHoldsOnlyDonations() public view {
+        assertEq(usdc.balanceOf(address(manager)), handler.ghostDonatedManager());
     }
 }

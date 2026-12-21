@@ -13,6 +13,13 @@ Cập nhật lần cuối: 2026-12-10 (contract v4 trên Arc Testnet; xem mục 
 
 Chủ dự án gửi hai prompt (một giám khảo kỹ thuật chấm 68 điểm; mục tiêu: lên top 3): "FIX 1–8" và phần bổ sung "ĐƠN GIẢN HÓA TRẢI NGHIỆM NGƯỜI DÙNG (UX)". Nội dung đầy đủ đã chép lại ở các mục 0.3–0.5 dưới đây, vì prompt gốc chỉ nằm trong lịch sử chat.
 
+### 0.00 Contract v5 (branch `v5/phase-1-policy-rules`, status 2026-12-21)
+
+Not deployed; testnet users must recreate policies on v5. Items and tests are in `docs/NEXT_CONTRACT_VERSION.md`.
+- Phase 1 (1.1–1.5): Morpho repay-all by shares, tip budget rule, expired policy renewal, 30-day pause cooldown, daily-limit window documented.
+- 1.6 USDC duality (`docs/ARC_USDC_DUALITY.md`): Aave adapter surplus fixed by balance delta (repro failed before, passes after). No sweep function, by owner decision. Probes `bench/arc-usdc-duality.mjs` are dry-run only; the owner runs them with `BENCH_PRIVATE_KEY` and `--execute`.
+- Not started: Part C (v5 testnet deploy scripts, needs owner's `deploy`), Part D (web/keeper on v5), Part E (docs after bench results).
+
 ### 0.0 Trạng thái mới nhất (2026-12-10): contract v4
 
 Đợt "NÂNG ĐIỂM HEDGORA LÊN ~90": chủ dự án cho agent tự làm hết, không hỏi lại. Đã xong:

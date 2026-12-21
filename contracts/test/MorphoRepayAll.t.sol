@@ -56,6 +56,20 @@ contract MorphoRepayAllTest is BaseTest {
         vm.stopPrank();
     }
 
+    /// Control, not a reproduction: a donation to the adapter before repaying the whole debt. The adapter reads no
+    /// balance on this path (Morpho pulls exactly the debt), so the repayment succeeds and the donation stays.
+    function test_DonationBeforeRepayAll_IsNotForwarded() public {
+        _borrow(alice, 0.1e8, 4_000 * USD);
+        vm.warp(block.timestamp + 45 days);
+        usdc.mint(bob, 1);
+        vm.prank(bob);
+        usdc.transfer(address(adapter), 1);
+        uint256 debt = adapter.positionState(adapter.positionIdOf(alice)).debt;
+        _repayFrom(carol, debt);
+        assertEq(morpho.borrowed(mid, alice), 0, "debt is zero");
+        assertEq(usdc.balanceOf(address(adapter)), 1, "the donation stays; the repayment did not touch it");
+    }
+
     /// Two borrowers, interest for 45 days: the share price is no longer 1 : 1e6 and the debt has fractional parts.
     function test_RepayAll_AfterInterest() public {
         _borrow(alice, 0.1e8, 4_000 * USD);

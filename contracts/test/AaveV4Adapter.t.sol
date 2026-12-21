@@ -121,6 +121,24 @@ contract AaveV4AdapterTest is BaseTest {
         assertEq(spoke.debtOf(USDC_RESERVE, alice), 0);
     }
 
+    /// Reproduction (v5 1.6 part B): one base unit of USDC is donated straight to the adapter before a repayment.
+    /// Before the fix the adapter forwards its whole balance to the executor, which then refuses the repayment with
+    /// FundsLeftOver, so every later repayment through this adapter reverts. The donation must stay where it was sent.
+    function test_DonationBeforeExecution_DoesNotBlockRepayment() public {
+        _authorise();
+        uint256 id = _policy();
+        spoke.setAccount(alice, 6_000 * USD, 0.8e18); // HF 1.2, below the 1.3 trigger
+        usdc.mint(carol, 1);
+        vm.prank(carol);
+        usdc.transfer(address(adapter), 1); // a stranger's donation, 1 base unit
+
+        uint32 ver = manager.policy(id).version;
+        vm.prank(carol);
+        assertEq(manager.executeProtection(id, ver), 1_000 * USD);
+        assertEq(spoke.debtOf(USDC_RESERVE, alice), 3_000 * USD);
+        assertEq(usdc.balanceOf(address(adapter)), 1, "the donation stays in the adapter, not forwarded");
+    }
+
     function test_NoDebtAndNoSources() public {
         spoke.setDebt(USDC_RESERVE, alice, 0);
         ILendingAdapter.PositionState memory s = adapter.positionState(adapter.positionIdOf(alice));
