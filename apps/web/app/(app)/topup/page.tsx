@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { erc20Abi, pad, parseEventLogs, zeroHash, type Abi, type Address, type Chain, type Hex, type PublicClient } from 'viem';
 import { getAccount, getChainId, getWalletClient, switchChain } from 'wagmi/actions';
@@ -8,7 +8,8 @@ import { PageHeader } from '@/components/app-shell';
 import { wagmiConfig } from '@/lib/wallet-config';
 import { AmountField, fmtTok, amountProblem, parseAmount, plain } from '@/components/hedgora-ui';
 import { Kv, Notice, Skeleton, SkeletonText, TokenIcon } from '@/components/ui';
-import { IAlert, IArrowDown, ICheck } from '@/components/icons';
+import { IAlert, IArrowDown, ICheck, IChevronDown } from '@/components/icons';
+import { useDismiss } from '@/components/use-dismiss';
 import { TopUpIntro } from '@/components/page-intro';
 import { NetLogo } from '@/components/network-switch';
 import { reserveVaultAbi } from '@/lib/abi';
@@ -279,12 +280,10 @@ function TopUpFlow({ address }: { address: Address }) {
         <section className="card stack" aria-labelledby="topup-title">
           <h2 id="topup-title" className="sr-only">New top-up</h2>
           <div className="bridge-side">
-            <div className="between"><span className="label">From</span><ChainIcon name={here.name} /></div>
+            <div className="between"><span className="label">From</span><span className="row gap-2"><ChainLogo id={here.id} /><b>{here.name}</b></span></div>
             <div className="field">
-              <label className="sr-only" htmlFor="topup-src">Source chain</label>
-              <select id="topup-src" className="form-field" value={source} onChange={(e) => { setSource(e.target.value as SourceId); setFee(null); }} disabled={!!busy}>
-                {Object.values(SOURCES).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
+              <span className="sr-only" id="topup-src-label">Source chain</span>
+              <ChainSelect value={source} onChange={(id) => { setSource(id); setFee(null); }} disabled={!!busy} />
             </div>
             <AmountField label="Amount" value={amt} onChange={setAmt} symbol="USDC" decimals={USDC_DP} max={srcBal ?? undefined} shortcuts error={formError} disabled={!!busy}
               balance={srcBal !== null ? <>Balance {fmtTok(srcBal, USDC_DP, 2)}</> : srcBalErr ? 'Balance unavailable' : <SkeletonText label="Reading the balance" />}
@@ -358,7 +357,58 @@ function TopUpFlow({ address }: { address: Address }) {
   );
 }
 
-/** The chain's initial on a neutral circle: no logo artwork for these chains is shipped, and none is invented. */
-function ChainIcon({ name }: { name: string }) {
-  return <span className="row gap-2"><span className="chain-dot" aria-hidden>{name.slice(0, 1)}</span><b>{name}</b></span>;
+/** Chain logos, from CoinGecko's asset platform images (public/chains). */
+const CHAIN_LOGO: Record<SourceId, string> = {
+  'eth-sepolia': '/chains/ethereum.png', 'base-sepolia': '/chains/base.png', 'arb-sepolia': '/chains/arbitrum.png',
+  'op-sepolia': '/chains/optimism.png', 'avax-fuji': '/chains/avalanche.png',
+};
+
+function ChainLogo({ id }: { id: SourceId }) {
+  return <img className="chain-logo" src={CHAIN_LOGO[id]} alt="" aria-hidden width={22} height={22} />;
+}
+
+/** Source chain picker with logos. A native select cannot show images, so this is a listbox:
+ *  arrows, Home, End, Enter or Space to pick, Esc or Tab to close. */
+function ChainSelect({ value, onChange, disabled }: { value: SourceId; onChange: (id: SourceId) => void; disabled?: boolean }) {
+  const ids = Object.keys(SOURCES) as SourceId[];
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const ref = useDismiss(open, () => setOpen(false));
+  const close = (focus: boolean) => { setOpen(false); if (focus) btn.current?.focus(); };
+  const show = () => { setActive(Math.max(0, ids.indexOf(value))); setOpen(true); };
+  useEffect(() => { if (open) list.current?.focus({ preventScroll: true }); }, [open]);
+  const pick = (i: number) => { onChange(ids[i]); close(true); };
+  const onListKey = (e: KeyboardEvent) => {
+    const last = ids.length - 1;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(last, a + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
+    else if (e.key === 'Home') { e.preventDefault(); setActive(0); }
+    else if (e.key === 'End') { e.preventDefault(); setActive(last); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(active); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(true); }
+    else if (e.key === 'Tab') close(false);
+  };
+  return (
+    <div className="chain-select" ref={ref}>
+      <button ref={btn} type="button" id="topup-src" className="form-field chain-select-btn" aria-haspopup="listbox" aria-expanded={open}
+        aria-labelledby="topup-src-label topup-src" disabled={disabled}
+        onClick={() => (open ? close(false) : show())}
+        onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); show(); } }}>
+        <ChainLogo id={value} /><span>{SOURCES[value].name}</span><IChevronDown size={16} />
+      </button>
+      {open && (
+        <ul ref={list} className="chain-menu" role="listbox" tabIndex={-1} aria-labelledby="topup-src-label"
+          aria-activedescendant={`topup-src-${ids[active]}`} onKeyDown={onListKey}>
+          {ids.map((id, i) => (
+            <li key={id} id={`topup-src-${id}`} role="option" aria-selected={id === value} data-active={i === active}
+              onMouseMove={() => { if (active !== i) setActive(i); }} onClick={() => pick(i)}>
+              <ChainLogo id={id} /><span>{SOURCES[id].name}</span>{id === value && <ICheck size={15} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
