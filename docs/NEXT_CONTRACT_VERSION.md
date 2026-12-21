@@ -6,12 +6,13 @@ the end.
 
 ## v5 in progress (branch `v5/phase-1-morpho-repay`, then `v5/phase-1-policy-rules`)
 
-Not deployed. Testnet users must create their policies again on v5: v4 policies are not migrated.
+Not deployed. Testnet users must create their policies again on v5: v4 policies are not migrated. A v4 policy that has expired can stay as it is; on v5 a new policy on the same position closes it.
 
 | # | Change | Why | Test |
 |---|---|---|---|
 | 1 | `MorphoBlueAdapter.repay` repays the whole debt by the borrower's shares; an amount above the debt reverts `RepayAboveDebt`. The interface is unchanged. | Repaying exactly the debt by assets underflows on Morpho (rounding). Reproduced on Arc Mainnet before the fix. See THREAT_MODEL T19. | `test/MorphoRepayAll.t.sol`, `test/fork/MorphoArcMainnetFork.t.sol` |
 | 2 | `_validate` (create, update, preview) requires `maxPerExecution − tip(maxPerExecution) ≥ minRepay(token)`. Without a tip that is `maxPerExecution ≥ minRepay`, as in v4. With the default tip the least budget is 2.01 (`minRepayBudget` in the web form). | On v4 a budget of 2.00 with a tip repays 1.99 on every execution, which `RepayTooSmall` refuses, so such a policy could be created and never run. The web form refused it; the contract did not. This is not a v4 regression: those policies never ran on v4 either. v5 refuses to create them. | `test/TipBudget.t.sol` (creation, preview and update; fuzz; the web's table). `test_MaxPerBelowTwoRejected` in `MinRepay.t.sol` keeps its no-tip case. Four fuzz tests that drew budgets under the new minimum were bounded to it. |
+| 3 | An expired policy no longer blocks its position. `createPolicy` on an expired policy's position closes that policy first (status Revoked, its allocation released to its **own owner's** free balance, same events as revoke). `topUpPolicy`, `topUpPolicyWithPermit` and `increaseAllocation` revert `InvalidParams("expired")` once `block.timestamp ≥ expiry`. `updatePolicy` may still set a new future expiry on an expired policy; top-ups work again after that. | v4 kept an expired policy as the position's live one forever: a new policy on that position was refused (`PositionAlreadyProtected`), and top-ups kept landing in a policy that could no longer execute. The allocation was not lost (it stays the owner's), but it could not be reused. | `PolicyRenewal.t.sol` (recreate after expiry, refused before expiry, refused top-ups and increases, extend-then-top-up, allocation to the old owner when the position changed hands, conservation); `Invariant.t.sol` handler re-creates expired policies and half of its policies lapse within the warp range. | Not deployed. v4 policies on testnet stay as they are and are not migrated. |
 
 ## Shipped in v4 (2026-12-10)
 

@@ -47,6 +47,10 @@ Exit code 0 with `--fail-medium`. The first draft of `MorphoBlueAdapter.repay` a
 | Medium | unused-return | `MorphoBlueAdapter.repay`: `morpho.position` (supply shares) and `morpho.repay` (returns amounts) | **Intended.** As in the other adapter calls: the market's own accounting is the check, and `RepayExecutor` verifies the debt drop. |
 | Low | timestamp | `MorphoBlueAdapter.repay`: `amount > debt`, `amount == debt` | **Intended.** The debt accrues interest on `block.timestamp`, as in the existing `_expectedBorrowTotals`. |
 
+### Run for v5 phase 1.3 (branch `v5/phase-1-policy-rules`): 37 results, 0 Medium or High
+
+Exit code 0 with `--fail-medium`. Against 1.1 (35 results), two new Low `timestamp` results, both intended: `ProtectionManager._create` (`block.timestamp < old.params.expiry`, deciding whether an expired policy may be closed) and `ProtectionManager._ownedUnexpired` (`block.timestamp >= pol.params.expiry`, refusing top-ups after expiry). The first draft of `_create` closed the old policy with `vault.release` before writing the new policy's state, which gave one Medium `reentrancy-no-eth` and one Low `reentrancy-benign`; the release now runs last, after every state write. The draft's locals (`oldLeft`, `oldOwner`, `oldToken`) gave three Medium `uninitialized-local` results; they are now initialized explicitly, as in the 1.1 cleanup.
+
 ### Third run, contract v4 (2026-12-10): 26 results, 0 Medium or High
 
 `slither` exit code 0 with `--fail-medium`. Against v3, 3 more `timestamp` results, all Low:

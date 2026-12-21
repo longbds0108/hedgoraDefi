@@ -88,7 +88,9 @@ contract Handler is Test {
     function createPolicy(uint256 seed, uint256 alloc, uint256 maxPer, uint16 tipBps, uint256 tipMax) external {
         address a = _actor(seed);
         bytes32 pos = adapter.positionIdOf(a);
-        if (manager.livePolicyOf(address(adapter), pos) != 0) return;
+        // a live policy blocks a new one; an expired one is closed by the new create (v5), so both paths are exercised
+        uint256 cur = manager.livePolicyOf(address(adapter), pos);
+        if (cur != 0 && block.timestamp < manager.policy(cur).params.expiry) return;
         uint256 free = vault.freeBalance(a, address(usdc));
         maxPer = bound(maxPer, 2 * USD, 2_000 * USD);
         ProtectionManager.Params memory p = ProtectionManager.Params({
@@ -99,7 +101,8 @@ contract Handler is Test {
             maxPerExecution: maxPer,
             dailyLimit: maxPer * 2,
             cooldown: 0,
-            expiry: uint64(block.timestamp + 365 days),
+            // half the policies lapse within the warp range (2 days max per warp), so re-protection gets exercised
+            expiry: uint64(block.timestamp + (seed % 2 == 0 ? 1 days : 365 days)),
             tipBps: uint16(bound(tipBps, 0, 50)),
             tipMax: bound(tipBps, 0, 50) > 0 ? bound(tipMax, 10_000, 50 * USD) : bound(tipMax, 0, 50 * USD),
             keeperOnly: false

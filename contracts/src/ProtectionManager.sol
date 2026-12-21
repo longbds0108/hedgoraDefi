@@ -400,8 +400,9 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
 
     /// @notice Adds funds from the caller's wallet to a policy's allocation in one transaction.
     ///         Before calling, approve the ReserveVault (not this contract) for `amount` of the policy's token.
+    ///         Reverts InvalidParams("expired") once the policy has expired: extend it with updatePolicy first.
     function topUpPolicy(uint256 id, uint256 amount) external whenNotPaused nonReentrant {
-        Policy storage pol = _ownedLive(id);
+        Policy storage pol = _ownedUnexpired(id);
         _fund(id, pol.token, amount);
     }
 
@@ -411,7 +412,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         whenNotPaused
         nonReentrant
     {
-        Policy storage pol = _ownedLive(id);
+        Policy storage pol = _ownedUnexpired(id);
         _permit(pol.token, amount, deadline, v, r, s);
         _fund(id, pol.token, amount);
     }
@@ -422,8 +423,25 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         if (s.owner != msg.sender) revert NotPositionOwner();
         if (!vault.supportedToken(s.debtToken)) revert UnsupportedToken();
         _validateAmounts(p, s.debtToken);
+
+        // An expired policy that was never revoked is closed here, as revokePolicy would close it: its allocation goes
+        // back to its own owner's free balance, never to the caller. The release is the last step, after every write.
         uint256 existing = livePolicyOf[p.adapter][p.positionId];
-        if (existing != 0) revert PositionAlreadyProtected(existing);
+        uint256 oldLeft = 0;
+        address oldOwner = address(0);
+        address oldToken = address(0);
+        if (existing != 0) {
+            // A live policy blocks a new one until it expires.
+            Policy storage old = _policies[existing];
+            if (block.timestamp < old.params.expiry) revert PositionAlreadyProtected(existing);
+            old.status = Status.Revoked;
+            delete livePolicyOf[old.params.adapter][old.params.positionId];
+            oldOwner = old.owner;
+            oldToken = old.token;
+            oldLeft = vault.allocation(existing);
+            emit PolicyStatusChanged(existing, Status.Revoked);
+            emit AllocationChanged(existing, 0);
+        }
 
         token = s.debtToken;
         id = nextPolicyId++;
@@ -437,6 +455,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         _ownerPolicies[msg.sender].push(id);
 
         emit PolicyCreated(id, msg.sender, p.adapter, p.positionId, token);
+
+        if (oldLeft > 0) vault.release(oldOwner, oldToken, existing, oldLeft);
     }
 
     /// @dev The vault pulls from msg.sender only: a caller can never fund a policy from someone else's approval.
@@ -453,6 +473,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     }
 
     /// @notice Changes limits. The adapter and position cannot change (create a new policy for that).
+    ///         An expired policy may be extended here: the new expiry must be in the future, and top-ups work again
+    ///         after this call. Until then, top-ups and increases revert InvalidParams("expired").
     function updatePolicy(uint256 id, Params calldata p) external {
         Policy storage pol = _ownedLive(id);
         if (p.adapter != pol.params.adapter || p.positionId != pol.params.positionId) {
@@ -491,8 +513,9 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         emit AllocationChanged(id, 0);
     }
 
+    /// @notice Moves free balance into a live policy's allocation. Reverts InvalidParams("expired") once it has expired.
     function increaseAllocation(uint256 id, uint256 amount) external whenNotPaused nonReentrant {
-        Policy storage pol = _ownedLive(id);
+        Policy storage pol = _ownedUnexpired(id);
         vault.allocate(pol.owner, pol.token, id, amount);
         emit AllocationChanged(id, vault.allocation(id));
     }
@@ -743,6 +766,12 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     function _owned(uint256 id) internal view returns (Policy storage pol) {
         pol = _policies[id];
         if (pol.owner != msg.sender) revert NotPolicyOwner();
+    }
+
+    /// @dev A live policy that has not expired yet: the one that may take new funds.
+    function _ownedUnexpired(uint256 id) internal view returns (Policy storage pol) {
+        pol = _ownedLive(id);
+        if (block.timestamp >= pol.params.expiry) revert InvalidParams("expired");
     }
 
     function _ownedLive(uint256 id) internal view returns (Policy storage pol) {
