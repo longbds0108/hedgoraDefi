@@ -338,6 +338,9 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
 
     /// @notice Earliest time of the next pause (0 = never paused, so at any time): PAUSE_COOLDOWN after the scheduled
     ///         end of the last pause, whether it expired or was lifted early.
+    /// @dev The cooldown counts from the scheduled end, not from unpause(), so an early unpause() does not shorten it.
+    ///      Counting from the unpause would also keep the 7-of-37-days bound, but it would let the next pause start
+    ///      sooner than the pause's own schedule allows; this choice is stricter and is what the tests check.
     function nextPauseAt() public view returns (uint256) {
         // slither-disable-next-line incorrect-equality (0 is the "never paused" sentinel)
         return pauseScheduledEnd == 0 ? 0 : uint256(pauseScheduledEnd) + PAUSE_COOLDOWN;
