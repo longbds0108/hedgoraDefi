@@ -37,6 +37,16 @@ Last run on 2026-12-10 against the contract v4 source (deployed on Arc Testnet o
 
 ### After triage (v3): 23 results, 0 Medium or High
 
+### Run for v5 phase 1.1 (branch `v5/phase-1-morpho-repay`): 35 results, 0 Medium or High
+
+Exit code 0 with `--fail-medium`. The first draft of `MorphoBlueAdapter.repay` added two Medium findings, fixed in the code with a reason at each line rather than by a blanket disable:
+
+| Impact | Detector | Where | Verdict |
+|---|---|---|---|
+| Medium | incorrect-equality | `MorphoBlueAdapter.repay`: `amount == debt` | **Intended.** Both sides are computed in the same call, in the same block; equality picks the share-based repayment of the whole debt. |
+| Medium | unused-return | `MorphoBlueAdapter.repay`: `morpho.position` (supply shares) and `morpho.repay` (returns amounts) | **Intended.** As in the other adapter calls: the market's own accounting is the check, and `RepayExecutor` verifies the debt drop. |
+| Low | timestamp | `MorphoBlueAdapter.repay`: `amount > debt`, `amount == debt` | **Intended.** The debt accrues interest on `block.timestamp`, as in the existing `_expectedBorrowTotals`. |
+
 ### Third run, contract v4 (2026-12-10): 26 results, 0 Medium or High
 
 `slither` exit code 0 with `--fail-medium`. Against v3, 3 more `timestamp` results, all Low:
@@ -51,7 +61,7 @@ Current results:
 
 | Impact | Detector | Count | Why it stays |
 |---|---|---|---|
-| Low | timestamp | 14 | Expiry, cooldown, daily limit, oracle age, timelock, pause and the pause cooldown all use `block.timestamp` by design. A validator can shift it by seconds; every window here is minutes to days. |
+| Low | timestamp | 16 | Expiry, cooldown, daily limit, oracle age, timelock, pause and the pause cooldown all use `block.timestamp` by design. A validator can shift it by seconds; every window here is minutes to days. |
 | Low | calls-loop | 2 | `_oldestFeedUpdate` / `_oldestPrice` read at most 4 feeds (Morpho) or the feeds fixed at construction (Aave). A reverting feed blocks only that adapter's execution, which is the right outcome for an unreadable price. |
 | Low | reentrancy-events | 1 | `StorkPriceAdapter.updatePrice` emits after calling the Stork contract. It is reached only through `executeProtectionWithPrice`, which is `nonReentrant`. |
 | Info | low-level-calls | 3 | Native-token refunds of unused oracle fees (`executeProtectionWithPrice`, `StorkPriceAdapter._refund`, `MorphoBlueAdapter.updatePrice`). Each checks the result and reverts `RefundFailed`. |

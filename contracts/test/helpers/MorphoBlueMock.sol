@@ -6,7 +6,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {MarketParams, MorphoMarket, IMorphoIrm, IMorphoOracle} from "../../src/adapters/external/IMorphoBlue.sol";
 
 /// @dev Test double reproducing Morpho Blue v1.0.0's accounting for one-market use: virtual shares (1e6) and assets (1),
-///      toSharesUp on borrow, toSharesDown on repay by assets, interest via borrowRate * wTaylorCompounded on every
+///      toSharesUp on borrow, toSharesDown on repay by assets, toAssetsUp on repay by shares, interest via borrowRate * wTaylorCompounded on every
 ///      action, health = collateral * price / 1e36 * lltv >= borrowed. Anyone may repay on behalf of a borrower.
 ///      The mainnet fork test runs the same adapter against the real Morpho.
 contract MorphoBlueMock {
@@ -73,15 +73,22 @@ contract MorphoBlueMock {
         IERC20(params[id].loanToken).transfer(msg.sender, assets);
     }
 
+    /// @dev Morpho's repay: exactly one of `assets` / `shares` is non-zero. By assets: shares = toSharesDown(assets).
+    ///      By shares: assets = toAssetsUp(shares). Bookkeeping as Morpho: the borrower's shares and the market totals
+    ///      drop by `shares`, the market's assets by `assets` (floored at 0). Underflow on the borrower's shares reverts.
     function repay(MarketParams memory p, uint256 assets, uint256 shares, address onBehalf, bytes memory)
         external
         returns (uint256, uint256)
     {
-        require(shares == 0, "assets only in this double");
+        require((assets == 0) != (shares == 0), "exactly one of assets, shares");
         bytes32 id = keccak256(abi.encode(p));
         _accrue(id);
         MorphoMarket storage m = mkt[id];
-        shares = Math.mulDiv(assets, m.totalBorrowShares + 1e6, m.totalBorrowAssets + 1);
+        if (assets > 0) {
+            shares = Math.mulDiv(assets, m.totalBorrowShares + 1e6, m.totalBorrowAssets + 1);
+        } else {
+            assets = Math.mulDiv(shares, m.totalBorrowAssets + 1, m.totalBorrowShares + 1e6, Math.Rounding.Ceil);
+        }
         borrowSharesOf[id][onBehalf] -= shares;
         m.totalBorrowShares -= uint128(shares);
         m.totalBorrowAssets = assets > m.totalBorrowAssets ? 0 : m.totalBorrowAssets - uint128(assets);

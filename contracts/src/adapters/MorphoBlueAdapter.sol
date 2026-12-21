@@ -56,6 +56,8 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
     error UnknownMarket();
     error BadPositionId();
     error NoPriceUpdater();
+    /// @notice `amount` is more than the borrower's debt now. Morpho would burn more shares than the borrower holds.
+    error RepayAboveDebt(uint256 amount, uint256 debt);
     /// @notice The market's oracle does not expose its feeds (not a MorphoChainlinkOracleV2), or uses none.
     error OracleFeedsUnknown(address oracle);
     /// @notice The price source passed at registration is not one of the oracle's feeds.
@@ -122,20 +124,40 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
         s = PositionState({
             owner: user,
             debtToken: loanToken,
-            debt: Math.mulDiv(borrowShares, totalBorrowAssets + VIRTUAL_ASSETS, totalBorrowShares + VIRTUAL_SHARES, Math.Rounding.Ceil),
+            debt: _debtOf(borrowShares, totalBorrowAssets, totalBorrowShares),
             collateralValue: Math.mulDiv(collateral, IMorphoOracle(oracle).price(), ORACLE_PRICE_SCALE),
             lt: lltv,
             priceUpdatedAt: updatedAt
         });
     }
 
+    /// @notice Repays `amount` of the position's debt. `amount` must not exceed the debt read now.
+    /// @dev The debt is read here, in this call, from Morpho's own state (the same maths as positionState), never
+    ///      taken from the caller. A partial repayment goes by assets. A repayment of the whole debt goes by the
+    ///      borrower's shares: Morpho converts assets to shares rounding down, so repaying exactly the debt by assets
+    ///      can burn one share too many and underflow (test/MorphoRepayAll.t.sol). Morpho then pulls toAssetsUp(shares),
+    ///      which is the debt read here, so exactly `amount` leaves the caller and the approval is exactly `amount`.
+    ///      If Morpho ever asks for more, its transferFrom reverts: the failure is safe.
     function repay(bytes32 positionId, uint256 amount) external {
         address user = _user(positionId);
+        // slither-disable-next-line unused-return (supply shares are not part of a borrower position)
+        (, uint128 borrowShares,) = morpho.position(marketId, user);
+        (uint256 totalBorrowAssets, uint256 totalBorrowShares) = _expectedBorrowTotals();
+        uint256 debt = _debtOf(borrowShares, totalBorrowAssets, totalBorrowShares);
+        // Above the debt, Morpho would burn more shares than the borrower has: refuse it with a clear error.
+        if (amount > debt) revert RepayAboveDebt(amount, debt);
+
         IERC20 token = IERC20(loanToken);
         token.safeTransferFrom(msg.sender, address(this), amount);
         token.forceApprove(address(morpho), amount);
-        // slither-disable-next-line unused-return (RepayExecutor verifies the debt drop independently)
-        morpho.repay(marketParams(), amount, 0, user, "");
+        // slither-disable-next-line incorrect-equality (both sides are computed in this call, the same block: exact by design)
+        if (amount == debt) {
+            // slither-disable-next-line unused-return (RepayExecutor verifies the debt drop independently)
+            morpho.repay(marketParams(), 0, borrowShares, user, "");
+        } else {
+            // slither-disable-next-line unused-return (RepayExecutor verifies the debt drop independently)
+            morpho.repay(marketParams(), amount, 0, user, "");
+        }
         token.forceApprove(address(morpho), 0);
     }
 
@@ -175,6 +197,15 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
             (,,, uint256 updatedAt,) = AggregatorV3Interface(f[i]).latestRoundData();
             if (updatedAt < oldest) oldest = updatedAt;
         }
+    }
+
+    /// @dev A borrower's debt in assets, rounded up: the same maths as Morpho's toAssetsUp on the borrow shares.
+    function _debtOf(uint128 borrowShares, uint256 totalBorrowAssets, uint256 totalBorrowShares)
+        internal
+        pure
+        returns (uint256)
+    {
+        return Math.mulDiv(borrowShares, totalBorrowAssets + VIRTUAL_ASSETS, totalBorrowShares + VIRTUAL_SHARES, Math.Rounding.Ceil);
     }
 
     /// @dev Morpho's accrueInterest, read-only: totalBorrowAssets grows by borrowRate compounded over the elapsed time.

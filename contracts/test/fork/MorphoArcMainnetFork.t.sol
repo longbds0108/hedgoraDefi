@@ -6,6 +6,7 @@ import {ForkBase} from "./ForkBase.sol";
 import {AggregatorV3Interface} from "../../src/interfaces/AggregatorV3Interface.sol";
 import {IPriceUpdatable} from "../../src/interfaces/IPriceUpdatable.sol";
 import {MorphoBlueAdapter} from "../../src/adapters/MorphoBlueAdapter.sol";
+import {ILendingAdapter} from "../../src/interfaces/ILendingAdapter.sol";
 import {MockERC20} from "../../src/mocks/MockERC20.sol";
 import {IMorphoBlue, IMorphoChainlinkOracleV2, MarketParams} from "../../src/adapters/external/IMorphoBlue.sol";
 import {AdminOps} from "../helpers/AdminOps.sol";
@@ -134,5 +135,54 @@ contract MorphoArcMainnetForkTest is ForkBase {
         address other = address(new MockERC20("Not a feed", "X", 8));
         vm.expectRevert(abi.encodeWithSelector(MorphoBlueAdapter.PriceSourceNotInOracle.selector, other));
         new MorphoBlueAdapter(IMorphoBlue(MORPHO), MARKET_ID, AggregatorV3Interface(other), IPriceUpdatable(address(0)));
+    }
+
+    /// @dev Whole-debt repayment through the real RepayExecutor, after 30 days of the live IRM's interest.
+    ///      Before v5 this underflowed on the real Morpho (see test/MorphoRepayAll.t.sol for the mock version).
+    function test_RepayAllAfterInterest_ThroughExecutor() public {
+        vm.warp(block.timestamp + 30 days);
+        bytes32 pid = adapter.positionIdOf(alice);
+        uint256 debt = adapter.positionState(pid).debt;
+        assertGt(debt, 20_000e6, "interest accrued on the live IRM");
+
+        deal(USDC, address(executor), debt);
+        uint256 execBefore = IERC20(USDC).balanceOf(address(executor));
+        vm.prank(address(manager));
+        uint256 debtAfter = executor.repay(ILendingAdapter(address(adapter)), pid, USDC, debt);
+
+        assertEq(debtAfter, 0, "debt is zero");
+        (, uint128 borrowShares,) = IMorphoBlue(MORPHO).position(MARKET_ID, alice);
+        assertEq(borrowShares, 0, "no borrow shares left");
+        assertEq(execBefore - IERC20(USDC).balanceOf(address(executor)), debt, "exactly the debt left the executor");
+        assertEq(IERC20(USDC).balanceOf(address(adapter)), 0, "the adapter keeps nothing");
+    }
+
+    /// @dev One unit below the debt, after interest: a partial repayment by assets, debt stays positive.
+    function test_RepayOneUnitBelowDebtAfterInterest_OnTheRealMorpho() public {
+        vm.warp(block.timestamp + 30 days);
+        bytes32 pid = adapter.positionIdOf(alice);
+        uint256 debt = adapter.positionState(pid).debt;
+        deal(USDC, carol, debt);
+        vm.startPrank(carol);
+        IERC20(USDC).approve(address(adapter), debt - 1);
+        adapter.repay(pid, debt - 1);
+        vm.stopPrank();
+        uint256 left = adapter.positionState(pid).debt;
+        assertGt(left, 0, "debt remains");
+        assertLe(left, 2, "about one unit left");
+    }
+
+    /// @dev One unit above the debt is refused on the real Morpho, before any token moves.
+    function test_RepayOneUnitAboveDebtIsRefused_OnTheRealMorpho() public {
+        vm.warp(block.timestamp + 30 days);
+        bytes32 pid = adapter.positionIdOf(alice);
+        uint256 debt = adapter.positionState(pid).debt;
+        deal(USDC, carol, debt + 1);
+        vm.startPrank(carol);
+        IERC20(USDC).approve(address(adapter), debt + 1);
+        vm.expectRevert(abi.encodeWithSelector(MorphoBlueAdapter.RepayAboveDebt.selector, debt + 1, debt));
+        adapter.repay(pid, debt + 1);
+        vm.stopPrank();
+        assertEq(IERC20(USDC).balanceOf(carol), debt + 1, "nothing moved");
     }
 }
