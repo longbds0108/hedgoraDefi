@@ -1,177 +1,182 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { NETWORKS, NETWORK_IDS } from '@/lib/chain';
-import { fmtBlock, useNetworkStatus } from '@/lib/network';
-import { compute, fmtAmt, fmtHf, hfAtPrice, toNum, w } from '@/lib/risk';
+import { useNetworkStatus } from '@/lib/network';
+import { compute, hfAtPrice, toNum, w } from '@/lib/risk';
 import { IArrowRight, IBolt, ILock, IShield, ISpark, IWallet } from '../icons';
 
-/* ---------- Simulator: the simulator's own hypothetical scenario (0.1 cirBTC at $80,000, 4,000 USDC debt, LT 80%) ---------- */
+/* ---------- The app: six cards in an asymmetric bento. Each card is one link: a large illustration on top,
+   then the title, one line and an arrow. The illustrations are drawings, not data, except the simulator
+   curve (the simulator's own hypothetical arithmetic, labelled so) and the network dots (live RPC status). ---------- */
+
+/* Simulator: the simulator's own hypothetical scenario (0.1 cirBTC at $80,000, 4,000 USDC debt, LT 80%) */
 const SIM = (() => {
   const quantity = w('0.1'), price = w('80000'), debt = w('4000'), lt = w('0.8');
   const pts = Array.from({ length: 21 }, (_, i) => toNum(hfAtPrice({ quantity, lt, debt }, (price * BigInt(100 - i * 2)) / 100n) ?? 0n));
   const shock = compute({ quantity, price: (price * 80n) / 100n, debt, lt, trigger: w('1.3'), target: w('1.6'),
     allocation: w('1500'), maxPerExecution: w('1000'), remainingDaily: w('1500') });
-  return { pts, shock };
+  return { pts, before: toNum(shock.hf ?? 0n), after: toNum(shock.postHF ?? 0n) };
 })();
 
-/** Health factor as the BTC price falls (left to right). Risk curve, trigger and liquidation lines, and the
- *  health factor after the repayment at −20 %. Hypothetical: the simulator's own arithmetic, no live data. */
-function Spark({ pts, before, after }: { pts: number[]; before: number; after: number }) {
-  const W = 320, H = 190, P = 14, lo = 0.8, hi = 1.8;
-  const x = (i: number) => P + (i / (pts.length - 1)) * (W - 2 * P);
-  const y = (v: number) => P + (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - 2 * P);
+/** Health factor as the BTC price falls (left to right): the risk curve over trigger and liquidation lines,
+ *  and the jump back up when the repayment runs at a 20 % fall. */
+function SimArt() {
+  const { pts, before, after } = SIM;
+  const W = 320, H = 400, L = 14, R = 14, T = 64, B = 40, lo = 0.8, hi = 1.8;
+  const x = (i: number) => L + (i / (pts.length - 1)) * (W - L - R);
+  const y = (v: number) => T + (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - T - B);
+  const line = pts.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   const sx = x(10); // index 10 = a 20 % fall
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="tour-spark" aria-hidden>
-      <line x1={P} x2={W - P} y1={y(1.3)} y2={y(1.3)} className="trig" />
-      <line x1={P} x2={W - P} y1={y(1)} y2={y(1)} className="liq" />
-      <text x={P} y={y(1.3) - 6} className="tour-lbl">trigger 1.30</text>
-      <text x={P} y={y(1) - 6} className="tour-lbl">liquidation 1.00</text>
-      <path d={pts.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')} className="risk" />
+    <svg viewBox={`0 0 ${W} ${H}`} className="bv-art" aria-hidden>
+      <defs>
+        <linearGradient id="tour-sim-area" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#e77e85" stopOpacity="0.28" />
+          <stop offset="1" stopColor="#e77e85" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`${line} L${x(pts.length - 1)},${H - B} L${x(0)},${H - B} Z`} className="area" />
+      <line x1={L} x2={W - R} y1={y(1.3)} y2={y(1.3)} className="trig" />
+      <line x1={L} x2={W - R} y1={y(1)} y2={y(1)} className="liq" />
+      <text x={L + 4} y={y(1.3) + 18} className="lbl">Trigger 1.30</text>
+      <text x={L + 4} y={y(1) + 18} className="lbl">Liquidation 1.00</text>
+      <path d={line} className="risk" />
       <line x1={sx} x2={sx} y1={y(before)} y2={y(after)} className="recover" />
-      <circle cx={sx} cy={y(before)} r="4" className="dot-risk" />
-      <circle cx={sx} cy={y(after)} r="4" className="dot-recover" />
-      <text x={sx} y={H - 2} textAnchor="middle" className="tour-lbl">−20 %</text>
+      <circle cx={sx} cy={y(before)} r="5" className="dot-risk" />
+      <circle cx={sx} cy={y(after)} r="11" className="halo" />
+      <circle cx={sx} cy={y(after)} r="5" className="dot-recover" />
+      <path d={`M${sx + 18} ${y(after) - 12} l-7 12 h6 l-3 10 l9 -13 h-6 l3 -9 z`} className="bolt" />
+      <text x={sx} y={H - 10} textAnchor="middle" className="lbl">BTC −20 %</text>
     </svg>
   );
 }
 
-function NetRow({ id }: { id: 'testnet' | 'mainnet' }) {
-  const st = useNetworkStatus(id);
-  const n = NETWORKS[id];
+/** Positions & markets: a shield at the centre, linked to the four things a loan is made of. */
+function PositionsArt() {
+  const pills: [string, number, number][] = [['Collateral', 82, 48], ['Debt', 378, 48], ['Health factor', 82, 202], ['Policy', 378, 202]];
   return (
-    <div className="tour-net">
-      <span className={`status-dot ${st.state === 'online' ? 'is-monitoring' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />
-      <span>{n.label}</span>
-      <span className="tour-mono">{st.state === 'online' ? `block #${fmtBlock(st.block)}` : st.state === 'offline' ? 'RPC unreachable' : ''}</span>
-    </div>
-  );
-}
-
-/** Positions: a shield at the centre, linked to the four things a loan is made of. Drawn from the labels only, no data. */
-function PositionsDiagram() {
-  const nodes: [string, number, number][] = [['Collateral', 64, 36], ['Debt', 256, 36], ['Health factor', 64, 164], ['Policy', 256, 164]];
-  return (
-    <svg viewBox="0 0 320 200" className="bv-diagram" aria-hidden>
-      <circle cx="160" cy="100" r="34" className="ring" />
-      <circle cx="160" cy="100" r="62" className="ring" />
-      <circle cx="160" cy="100" r="92" className="ring faint" />
-      <path d="M160 76 l20 7 v15 c0 14 -9 25 -20 30 c-11 -5 -20 -16 -20 -30 v-15 z" className="shield" />
-      {nodes.map(([label, nx, ny]) => (
+    <svg viewBox="0 0 460 250" className="bv-art" aria-hidden>
+      <defs>
+        <radialGradient id="tour-pos-glow"><stop offset="0" stopColor="#83aaff" stopOpacity="0.38" /><stop offset="1" stopColor="#83aaff" stopOpacity="0" /></radialGradient>
+      </defs>
+      <circle cx="230" cy="125" r="104" className="ring faint" />
+      <circle cx="230" cy="125" r="72" className="ring" />
+      <circle cx="230" cy="125" r="80" fill="url(#tour-pos-glow)" />
+      {pills.map(([, px, py]) => <line key={`${px}-${py}`} x1="230" y1="125" x2={px} y2={py} className="link" />)}
+      <circle cx="230" cy="125" r="40" className="core" />
+      <path d="M230 96 l26 9 v20 c0 18 -11 31 -26 38 c-15 -7 -26 -20 -26 -38 v-20 z" className="shield" />
+      <path d="M219 128 l8 8 l15 -16" className="check" />
+      {pills.map(([label, px, py]) => (
         <g key={label}>
-          <line x1="160" y1="100" x2={nx} y2={ny} className="link" />
-          <circle cx={nx} cy={ny} r="5" className="node" />
-          <text x={nx} y={ny < 100 ? ny - 12 : ny + 22} textAnchor="middle" className="node-label">{label}</text>
+          <rect x={px - 66} y={py - 19} width="132" height="38" rx="19" className="pill" />
+          <circle cx={px - 46} cy={py} r="4" className="pill-dot" />
+          <text x={px + 8} y={py + 5} textAnchor="middle" className="pill-text">{label}</text>
         </g>
       ))}
     </svg>
   );
 }
 
-/** Home, no wallet connected: a plain state, not a placeholder of numbers. */
-function DisconnectedWallet() {
+/** Dashboard: an abstract screen, a gauge, a few rows and a trend line. Shapes only, no numbers. */
+function DashboardArt() {
   return (
-    <div className="bv-empty">
-      <svg viewBox="0 0 160 120" className="bv-wallet" aria-hidden>
-        <circle cx="80" cy="60" r="52" className="ring" />
-        <circle cx="80" cy="60" r="36" className="ring" />
-        <rect x="54" y="42" width="52" height="36" rx="8" className="wallet" />
-        <path d="M54 52 H106" className="wallet-line" />
-        <circle cx="96" cy="66" r="3.5" className="node" />
-      </svg>
-      <p className="bv-empty-title">No wallet connected</p>
-      <p className="bv-empty-text">Collateral, the lowest health factor and your policies appear here once a wallet is connected on Arc Testnet.</p>
+    <svg viewBox="0 0 280 260" className="bv-art" aria-hidden>
+      <defs>
+        <linearGradient id="tour-dash-arc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#74d9b2" /><stop offset="1" stopColor="#83aaff" /></linearGradient>
+        <linearGradient id="tour-dash-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#b4dfff" stopOpacity="0.25" /><stop offset="1" stopColor="#b4dfff" stopOpacity="0" /></linearGradient>
+      </defs>
+      <rect x="14" y="14" width="252" height="232" rx="18" className="panel" />
+      <circle cx="34" cy="34" r="3.5" className="tdot" /><circle cx="46" cy="34" r="3.5" className="tdot" /><circle cx="58" cy="34" r="3.5" className="tdot" />
+      <circle cx="86" cy="104" r="40" className="track" />
+      <circle cx="86" cy="104" r="40" className="arc" pathLength="100" strokeDasharray="72 100" transform="rotate(-90 86 104)" />
+      <path d="M86 88 l13 5 v10 c0 9 -6 15 -13 19 c-7 -4 -13 -10 -13 -19 v-10 z" className="mini-shield" />
+      <rect x="148" y="74" width="96" height="9" rx="4.5" className="bar hi" />
+      <rect x="148" y="94" width="74" height="9" rx="4.5" className="bar" />
+      <rect x="148" y="114" width="86" height="9" rx="4.5" className="bar" />
+      <rect x="148" y="134" width="52" height="9" rx="4.5" className="bar" />
+      <path d="M34 226 L34 206 C60 200 74 186 98 190 S140 210 162 196 S206 168 246 172 L246 226 Z" className="trend-area" />
+      <path d="M34 206 C60 200 74 186 98 190 S140 210 162 196 S206 168 246 172" className="trend" />
+    </svg>
+  );
+}
+
+/** Activity: three on-chain steps joined by a moving line: deposit, policy, protection. */
+function ActivityArt() {
+  return (
+    <div className="bv-flow" aria-hidden>
+      <span className="bv-node"><IWallet size={20} /></span>
+      <i className="bv-wire" />
+      <span className="bv-node"><IShield size={20} /></span>
+      <i className="bv-wire" />
+      <span className="bv-node is-hot"><IBolt size={20} /></span>
     </div>
   );
 }
 
-type Tag = 'live' | 'works' | 'pending';
-type Tile = { href: string; title: string; text: string; tag: string; tone: Tag; cta: string };
-const LIVE = 'Live on Arc Testnet';
+/** AI assistant: a question, an answer being written, a suggested follow-up. */
+function AssistantArt() {
+  return (
+    <div className="bv-chat" aria-hidden>
+      <span className="bv-msg is-user">Explain my health factor</span>
+      <span className="bv-msg is-ai"><span className="bv-avatar"><ISpark size={14} /></span><span className="bv-lines"><i /><i /><i /></span></span>
+      <span className="bv-msg is-suggest">Draft a protection policy</span>
+    </div>
+  );
+}
 
+/** Arc networks: the dot is the live RPC status; the label keeps testnet use and the read-only mainnet apart. */
+function NetNode({ id }: { id: 'testnet' | 'mainnet' }) {
+  const st = useNetworkStatus(id);
+  return (
+    <span className="bv-net">
+      <img src="/eco/arc.png" alt="" width={22} height={22} />
+      <span>{NETWORKS[id].label}</span>
+      <span className={`status-dot ${st.state === 'online' ? 'is-monitoring' : st.state === 'offline' ? 'is-danger' : 'is-idle'}`} />
+      <span className={`bv-state ${id === 'testnet' ? 'is-live' : 'is-ro'}`}>{id === 'testnet' ? 'Live' : 'Read-only'}</span>
+    </span>
+  );
+}
+
+function NetworksArt() {
+  return (
+    <div className="bv-nets">
+      {NETWORK_IDS.map((id, i) => <Fragment key={id}>{i > 0 && <i className="bv-bridge" aria-hidden />}<NetNode id={id} /></Fragment>)}
+      <span className="sr-only">Arc Mainnet contracts are deployed for integration testing only; the app is read-only there.</span>
+    </div>
+  );
+}
+
+type Tile = { href: string; area: string; title: string; text: string; art: ReactNode };
+
+/* DOM order is the reading order: positions, simulator, dashboard, activity, assistant, networks. */
 const TILES: Tile[] = [
-  { href: '/home', title: 'Home', tag: LIVE, tone: 'live', cta: 'Open Home',
-    text: 'Every loan, its liquidation price and its protection on one screen.' },
-  { href: '/positions', title: 'Positions & markets', tag: LIVE, tone: 'live', cta: 'Open positions',
-    text: 'Collateral, debt, health factor and oracle price for each position, with its liquidation threshold.' },
-  { href: '/simulator', title: 'Risk simulator', tag: 'Works now', tone: 'works', cta: 'Try the simulator',
-    text: 'Shock the price and see the repayment before it happens.' },
-  { href: '/activity', title: 'Activity', tag: LIVE, tone: 'live', cta: 'Open activity',
-    text: 'Deposits, policy changes and every repayment, read from on-chain events.' },
-  { href: '/assistant', title: 'AI assistant', tag: 'DeepSeek · server key', tone: 'works', cta: 'Ask the assistant',
-    text: 'Explains your on-chain risk and drafts policies. Read-only: it cannot sign.' },
-  { href: '/settings', title: 'Mainnet & Testnet', tag: 'Live', tone: 'live', cta: 'Choose a network',
-    text: 'Pick a network; Hedgora reads your USDC and EURC there.' },
+  { href: '/positions', area: 'positions', title: 'Positions & Markets', text: 'Monitor your loans and manage liquidation risk.', art: <PositionsArt /> },
+  { href: '/simulator', area: 'simulator', title: 'Risk Simulator', text: 'See how protection responds to market volatility.',
+    art: <><span className="bv-pill">Illustrative scenario</span><SimArt /></> },
+  { href: '/home', area: 'home', title: 'Dashboard', text: 'Your entire position in one place.', art: <DashboardArt /> },
+  { href: '/activity', area: 'activity', title: 'Activity', text: 'Track every on-chain action.', art: <ActivityArt /> },
+  { href: '/assistant', area: 'assistant', title: 'AI Assistant', text: 'Understand risk and draft protection policies.', art: <AssistantArt /> },
+  { href: '/settings', area: 'networks', title: 'Arc Networks', text: 'Explore Arc network environments.', art: <NetworksArt /> },
 ];
-
-/* ---------- Bento layout: each tile sits in one grid area. The DOM order is the reading order (READING). ---------- */
-const AREA: Record<string, string> = { '/positions': 'positions', '/simulator': 'simulator', '/home': 'home', '/activity': 'activity', '/assistant': 'assistant', '/settings': 'networks' };
-const READING = Object.keys(AREA);
-
-const VISUAL: Record<string, ReactNode> = {
-  '/positions': (
-    <div className="bv-positions">
-      <PositionsDiagram />
-      <ul className="tour-rows">
-        {([['safe', 'Safe', 'well above trigger'], ['watch', 'Watch', 'approaching trigger'], ['risk', 'At trigger', 'keeper may repay'], ['critical', 'Critical', 'near HF 1.00']] as const).map(([t, l, d]) => (
-          <li key={t} className="tour-tier-row"><span className={`tour-tier tier-${t}`}>{l}</span><span>{d}</span></li>
-        ))}
-      </ul>
-    </div>
-  ),
-  '/simulator': (
-    <div className="bv-sim">
-      <Spark pts={SIM.pts} before={toNum(SIM.shock.hf ?? 0n)} after={toNum(SIM.shock.postHF ?? 0n)} />
-      <ul className="bv-legend">
-        <li><i className="sw sw-risk" />Without repayment</li>
-        <li><i className="sw sw-recover" />After repayment</li>
-        <li><i className="sw sw-trig" />Trigger 1.30</li>
-      </ul>
-      <div className="tour-sim-row"><span className="label">Hypothetical · −20%</span><span>HF <b>{fmtHf(SIM.shock.hf)}</b> → repay <b>{fmtAmt(SIM.shock.actualRepay)}</b> → <b className="t-success">{fmtHf(SIM.shock.postHF)}</b></span></div>
-    </div>
-  ),
-  '/home': <DisconnectedWallet />,
-  '/activity': (
-    <ol className="tour-log">
-      <li><span>policy</span>Policy created<em>tx on explorer</em></li>
-      <li><span>deposit</span>Reserve deposit<em>tx on explorer</em></li>
-      <li><span>exec</span>Protection executed<em>tx on explorer</em></li>
-    </ol>
-  ),
-  '/assistant': (
-    <div className="tour-chat">
-      <span className="tour-bubble">Explain my health factor</span>
-      <span className="tour-bubble">Draft a protection policy</span>
-      <span className="tour-bubble">Why did the keeper skip my policy?</span>
-      <span className="tour-chat-note"><ISpark size={14} />Answers come from a server-side model key, never from your wallet.</span>
-    </div>
-  ),
-  '/settings': <div className="bv-chain">{NETWORK_IDS.map((id) => <NetRow key={id} id={id} />)}</div>,
-};
 
 export function AppTour() {
   return (
-    <>
-      <div className="tour-bento">
-        {[...TILES].sort((a, b) => READING.indexOf(a.href) - READING.indexOf(b.href)).map((t) => (
-          <Link key={t.href} href={t.href} className={`tour-tile tour-area-${AREA[t.href]}`}>
-            <div className="tour-head">
+    <div className="tour-bento">
+      {TILES.map((t) => (
+        <Link key={t.href} href={t.href} className={`tour-tile tour-area-${t.area}`}>
+          <div className={`tour-visual visual-${t.area}`}>{t.art}</div>
+          <div className="tour-copy">
+            <div>
               <h3>{t.title}</h3>
-              <span className={`tour-tag is-${t.tone}`}>{t.tag}</span>
+              <p>{t.text}</p>
             </div>
-            <p>{t.text}</p>
-            <div className={`tour-visual visual-${AREA[t.href]}`}>{VISUAL[t.href]}</div>
-            <span className="tour-go">{t.cta}<IArrowRight size={14} /></span>
-          </Link>
-        ))}
-      </div>
-      <div className="tour-foot">
-        <p>Screens fill with real on-chain data once a wallet is connected on Arc Testnet. Without one they say what to connect, with no sample numbers.</p>
-        <Link href="/simulator" className="text-link">Open the simulator →</Link>
-      </div>
-    </>
+            <span className="tour-arrow" aria-hidden><IArrowRight size={16} /></span>
+          </div>
+        </Link>
+      ))}
+    </div>
   );
 }
 
