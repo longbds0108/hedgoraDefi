@@ -49,7 +49,8 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///   if amount + tip > budget: amount = budget - tip(budget), tip = tip(amount)   (tip never breaks a cap)
 ///   The tip grows with the amount, so tip(amount) <= tip(budget) and amount + tip <= budget always holds.
 ///   A repayment below minRepay(token) (2 whole units of the debt token) is refused (Skip.RepayTooSmall) unless it
-///   pays off the whole remaining debt, and maxPerExecution must be at least minRepay(token). From 2 units of a
+///   pays off the whole remaining debt. The budget must leave at least minRepay(token) after the tip is taken out:
+///   maxPerExecution - tip(maxPerExecution) >= minRepay(token) (Morpho's and the web form's rule, see _validateAmounts). From 2 units of a
 ///   6-dp stablecoin up, MIN_TIP is at most 0.5 % of the repayment, so the tip is at most MAX_TIP_BPS of any
 ///   repayment except a final payoff smaller than 2 units.
 contract ProtectionManager is Ownable2Step, ReentrancyGuard {
@@ -727,9 +728,16 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         if (p.tipBps > 0 && p.tipMax < MIN_TIP) revert InvalidParams("tipMax");
     }
 
-    /// @dev Checks that need the debt token: a repayment cap below minRepay could never execute except as a payoff.
+    /// @dev Checks that need the debt token. The budget must leave at least minRepay for the repayment once the tip
+    ///      is taken out (the contract sizes amount + tip <= budget): maxPerExecution - tip(maxPerExecution) >= minRepay.
+    ///      Without a tip this is maxPerExecution >= minRepay. A budget that fails it would repay less than minRepay
+    ///      on every execution, which RepayTooSmall refuses, so such a policy could never execute.
+    ///      The web form uses the same rule (minRepayBudget in apps/web/lib/presets.ts).
     function _validateAmounts(Params calldata p, address token) internal view {
-        if (p.maxPerExecution < minRepay(token)) revert InvalidParams("maxPerExecution");
+        // the tip is at most the budget (_tipOf caps it at the amount), so the subtraction cannot underflow
+        if (p.maxPerExecution - _tipOf(p.tipBps, p.tipMax, p.maxPerExecution) < minRepay(token)) {
+            revert InvalidParams("maxPerExecution");
+        }
     }
 
     function _owned(uint256 id) internal view returns (Policy storage pol) {

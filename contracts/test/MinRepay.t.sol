@@ -9,25 +9,7 @@ import {ReserveVault} from "../src/ReserveVault.sol";
 import {RepayExecutor} from "../src/RepayExecutor.sol";
 import {MockERC20} from "../src/mocks/MockERC20.sol";
 import {ILendingAdapter} from "../src/interfaces/ILendingAdapter.sol";
-
-/// Honest adapter whose position state the test sets directly: repay() takes the tokens and lowers the debt by
-/// exactly the amount. Used to reach a final payoff below 2 units (collateral value close to 0).
-contract SettableAdapter is ILendingAdapter {
-    PositionState internal s;
-
-    function set(PositionState memory s_) external {
-        s = s_;
-    }
-
-    function positionState(bytes32) external view returns (PositionState memory) {
-        return s;
-    }
-
-    function repay(bytes32, uint256 amount) external {
-        IERC20(s.debtToken).transferFrom(msg.sender, address(this), amount);
-        s.debt -= amount;
-    }
-}
+import {SettableAdapter} from "./helpers/SettableAdapter.sol";
 
 /// v4 (docs/NEXT_CONTRACT_VERSION.md #1 and #1b): a repayment below minRepay(token) = 2 whole units is refused with
 /// Skip.RepayTooSmall unless it clears the whole remaining debt, and maxPerExecution must be at least minRepay.
@@ -301,8 +283,8 @@ contract MinRepayTest is BaseTest {
     ) public {
         (debt, cv) = _position(debt, cv, 20 * USD);
         alloc = bound(alloc, 0, 30 * USD);
-        maxPer = bound(maxPer, 2 * USD, 25 * USD);
         bps = uint16(bound(bps, 0, 50));
+        maxPer = bound(maxPer, _minBudget(bps), 25 * USD);
         tipMax = bps > 0 ? bound(tipMax, manager.MIN_TIP(), 5 * USD) : 0;
 
         SettableAdapter a = _settable(debt, cv);
@@ -333,8 +315,8 @@ contract MinRepayTest is BaseTest {
     {
         (debt, cv) = _position(debt, cv, 50_000 * USD);
         alloc = bound(alloc, 0, 60_000 * USD);
-        maxPer = bound(maxPer, 2 * USD, 60_000 * USD);
         bps = uint16(bound(bps, 1, 50));
+        maxPer = bound(maxPer, _minBudget(bps), 60_000 * USD);
         tipMax = bound(tipMax, manager.MIN_TIP(), 1_000 * USD);
 
         SettableAdapter a = _settable(debt, cv);

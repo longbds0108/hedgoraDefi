@@ -168,10 +168,10 @@ contract TipEconomicsTest is BaseTest {
         uint256 price,
         bool tiny
     ) public {
-        maxPer = bound(maxPer, 2 * USD, 2_000 * USD);
+        bps = uint16(bound(bps, 0, 50));
+        maxPer = bound(maxPer, _minBudget(bps), 2_000 * USD);
         daily = bound(daily, maxPer, maxPer * 3);
         alloc = tiny ? bound(alloc, 0, 3 * USD) : bound(alloc, 0, 3_000 * USD);
-        bps = uint16(bound(bps, 0, 50));
         tipMax = bps > 0 ? bound(tipMax, manager.MIN_TIP(), 500 * USD) : bound(tipMax, 0, 500 * USD);
         price = bound(price, 30_000e8, 64_999e8);
 

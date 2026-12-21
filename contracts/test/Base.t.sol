@@ -108,6 +108,16 @@ abstract contract BaseTest is Test {
         });
     }
 
+    /// @dev A budget that leaves at least 2.00 for the repayment after the tip (ProtectionManager._validateAmounts).
+    ///      A sufficient bound for fuzzing, not always the smallest: 2.00 + the 0.01 tip floor, or 2.00 grossed up by the
+    ///      tip rate, whichever is larger.
+    function _minBudget(uint16 bps) internal pure returns (uint256) {
+        if (bps == 0) return 2 * USD;
+        uint256 byRate = (2 * USD * 10_000 + (10_000 - bps) - 1) / (10_000 - bps) + 1;
+        uint256 byFloor = 2 * USD + 10_000;
+        return byRate > byFloor ? byRate : byFloor;
+    }
+
     function _create(address user, ProtectionManager.Params memory p, uint256 allocation) internal returns (uint256 id) {
         vm.prank(user);
         id = manager.createPolicy(p, allocation);

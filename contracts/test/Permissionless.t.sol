@@ -253,9 +253,9 @@ contract PermissionlessTest is BaseTest {
         vm.assume(caller.code.length == 0);
         price = bound(price, 30_000e8, 64_999e8);
         alloc = bound(alloc, 0, 3_000 * USD);
-        maxPer = bound(maxPer, 2 * USD, 2_000 * USD);
-        daily = bound(daily, maxPer, 4_000 * USD);
         bps = uint16(bound(bps, 0, 50));
+        maxPer = bound(maxPer, _minBudget(bps), 2_000 * USD);
+        daily = bound(daily, maxPer, 4_000 * USD);
         tipMax = bps > 0 ? bound(tipMax, manager.MIN_TIP(), 500 * USD) : bound(tipMax, 0, 500 * USD);
 
         // reset the allocation to `alloc`
