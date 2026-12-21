@@ -30,6 +30,9 @@ contract Handler is Test {
     uint256 public smallPartialRepayments;
     /// executed repayments whose tip is above 0.5 % of the repayment, final payoffs excluded (v4: must stay 0)
     uint256 public tipsAboveHalfPercent;
+    /// tokens sent straight to the vault by a stranger (no owner, no policy): they stay in the vault for good
+    uint256 public ghostDonated;
+    address internal constant DONOR = address(0xD0D0);
 
     constructor(
         ReserveVault vault_,
@@ -142,6 +145,15 @@ contract Handler is Test {
         executions++;
     }
 
+    /// A plain token transfer into the vault. Nothing in the protocol credits it to anyone.
+    function donate(uint256 amount) external {
+        amount = bound(amount, 1, 1_000 * USD);
+        usdc.mint(DONOR, amount);
+        vm.prank(DONOR);
+        usdc.transfer(address(vault), amount);
+        ghostDonated += amount;
+    }
+
     function warp(uint256 secs) external {
         vm.warp(block.timestamp + bound(secs, 1, 2 days));
         (, int256 p,,,) = feed.latestRoundData();
@@ -166,9 +178,10 @@ contract InvariantTest is BaseTest {
         targetContract(address(handler));
     }
 
-    /// Tokens held by the vault always equal the sum of every owner's free + allocated balance.
+    /// Tokens held by the vault always equal the sum of every owner's free + allocated balance, plus what strangers
+    /// transferred in directly (ghostDonated). Exact equality, so nothing can leak out or appear unaccounted for.
     function invariant_VaultIsFullyBacked() public view {
-        uint256 sum;
+        uint256 sum = handler.ghostDonated();
         for (uint256 i; i < actors.length; ++i) {
             sum += vault.freeBalance(actors[i], address(usdc)) + vault.allocatedBalance(actors[i], address(usdc));
         }
