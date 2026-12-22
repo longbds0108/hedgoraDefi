@@ -68,7 +68,9 @@ Each feed has 8,645 bytes of code. Reads are whitelisted per caller: `latestRoun
 
 **Whitelisting.** The Chronicle SelfKisser on Arc Testnet is `0xDecd203Ef38DEce4553Fc9fD5C570c26bD34B07F` (SelfKisser_1). `selfKiss(address oracle, address who)` whitelists `who` on that feed. Hedgora calls it itself, with no API key and no Chronicle step. Sent on 2026-12-22: `selfKiss` CIRBTC/USD `0x1658ea1c0684215c68aabaf6c5ea9e8ce443365186bbc4920b0dbf7cc318a143` (block 78647132) for the USD adapter `0x2E4E1017699EecE3251503D4081FC8C52f63B9A9`, and `selfKiss` CIRBTC/EUR `0xa2c514a3f927e86c91c8325bfd53cb7c1028b23785bc606d9ca5ce1a12472753` (block 78647135) for the EUR adapter `0x3b639b5824F9aDD76B5Cbe52d150F4825f3E6Ff7`. Read back on chain at the 10:14 UTC re-check: `tolled(adapter)` is `true` on both feeds, and `false` for `0x…dEaD` (a control address). The fork tests whitelist the adapter with `vm.prank` on a local fork only.
 
-**maxOracleAge on the current testnet.** `ProtectionManager` v4 (`0x477f454357B245A74FBae66b62D9d4CC671F65b2`), read with `maxOracleAge()` on 2026-12-22: `3600` seconds, which is the 1-hour cap and not above it. The v5 deploy script uses 900 seconds.
+**maxOracleAge on the current testnet.** `ProtectionManager` v4 (`0x477f454357B245A74FBae66b62D9d4CC671F65b2`), read with `maxOracleAge()` on 2026-12-22: `3600` seconds, which is the 1-hour cap and not above it. The v5 redeploy sets 900 seconds and it is not changed; a stale price is refused, not accepted with a longer window.
+
+**Adapters after the v5 redeploy.** The two Chronicle adapters are the same build as the first v5 deploy, so they were reused and not redeployed. Their bytecode matches the artifact (immutables masked), and `source()`, `decimals()` and `description()` were read back. The `selfKiss` hashes above stay valid, and no new whitelisting was sent.
 
 **Keeper reads go through the adapter.** `ORACLE_PAIRS` (keeper) takes adapter addresses, not raw Chronicle feeds. A raw Chronicle feed reverts `NotTolled` for any caller that is not whitelisted, and the keeper's wallet is not whitelisted, so a raw feed address would show as unreadable.
 
@@ -84,6 +86,55 @@ Each feed has 8,645 bytes of code. Reads are whitelisted per caller: `latestRoun
 The maximum age the protection accepts is `maxOracleAge` = 900 s on v5. All four are about 260 times over it. Until Chronicle updates them, the Chronicle path refuses.
 
 **EUR pair (decision 2026-12-22, owner).** The EUR market uses **CIRBTC/EUR** (`Chronicle_CIRBTC_EUR_1`, `0xA86aa49C9533F87Da825A37635afcA2e53F6DF28`). EURC/USD is not used. Reasons: (1) the market's debt is EURC, so its health factor is in EUR, and the collateral is valued directly in EUR; (2) its current price feed is already `MockFeedCirBtcEur` (`0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5`), a cirBTC/EUR price, so the Chronicle pair replaces a feed of the same pair; (3) EURC/USD would need a cross rate (BTC/USD divided by EURC/USD), which adds a second conversion and a second source of error. The Chronicle feed for the EUR market is CIRBTC/EUR, and its Pyth relay reference is the same `0x629B…` feed.
+
+## v5 redeploy from the current source (2026-12-22)
+
+**Why.** The first v5 deploy (`0x7Bd6DA958c0b0479b1Eac0BCeBA386B0E6eD0109`) was built from an earlier source with the pair API, `queuePriceSources(adapter, primary, refFeed)`. The branch source uses the list API, `queuePriceSources(adapter, address[])`, and the keeper and web ABIs follow the branch source. The two did not match, so the owner chose to redeploy v5 from the current source and to accept a new 24 h timelock. Nothing from the old v5 is executed.
+
+**Current v5 (Arc Testnet, chain 5042002).** Manifest: `contracts/deployments/arc-testnet-v5.json`. Deploy block 78,693,478.
+
+| Contract | Address |
+|---|---|
+| ProtectionManager | `0xD9414Dabe1fFB447cB60449d8D7CeF820e1732a5` |
+| ReserveVault | `0xE10DF4859f00E308BfE9eE27A799791A6EC740bC` |
+| RepayExecutor | `0xbe87EfC1FD3F778Cf2D9f2E4671FbB272656eCfc` |
+| PriceSourcePicker (library, linked) | `0x856b6b5ccbd989e16d1211bf42bf360fc861f666` |
+| Chronicle adapter CIRBTC/USD (reused) | `0x2E4E1017699EecE3251503D4081FC8C52f63B9A9` |
+| Chronicle adapter CIRBTC/EUR (reused) | `0x3b639b5824F9aDD76B5Cbe52d150F4825f3E6Ff7` |
+
+Transactions (explorer `https://explorer.testnet.arc.io/tx/<hash>`; the same hashes are in the manifest `transactions`):
+
+- deploy ReserveVault `0xb3b6b1ebd65a6d7d963e8f9c4dfa1733b4904f6be036b2d0cd296c8125fe4783`
+- deploy PriceSourcePicker `0x926a2bbbaea65c4cddca06a961b403f5d4ee7f58d7da1de7c5173434a9c10146`
+- deploy ProtectionManager `0xa7e810f1d3f8628622cf16f4426c1aea01d84243cbb6e3cf5ff11c614f63538f`
+- deploy RepayExecutor `0x0c2a892349e23707ec199e8df952d89b6317692c41d0c873f786006741a53f5a`
+- bindExecutor `0x7245eee89aec2131d123b3454f300cba6676dfaa49bee05829fa2beb38b95270`
+- vault.bind `0x9cdc669a53403c079967369879acc74fdcaf1725c650dd3a967dd76c1e794934`
+- queueSetKeeper `0x4bc0402850b56c9f2bbe2bead43a963f05b340ba5569aedfc5797446d8c994b5`
+- queuePriceSources cirbtc-usdc `0x11e157dbf4cd46b92fb83397f3ba3ca801034afa69d366a0b90b727994ddc5e3`
+- queuePriceSources cirbtc-eurc `0xea5150415924560a2d6fd0024c50f2de1816e4771bf4ef687d5da5b8ed6d6867`
+- queuePriceSources mock-usdc `0xac4d67897adb082cc3a1daaaca7b5b7fab01f8793e12a8c7ccadf6fbb3b63b9b`
+- queuePriceSources mock-eurc `0xbad28f9429946d27e50a2a84d99f6c0b19151af642b4edc9e0c7abb7496c943d`
+
+**Timelock state at queue time** (24 h, all `readyAt` read back on chain and matched to the manifest):
+
+| Change | readyAt (UTC) | readyAt (Vietnam, ICT) | opId |
+|---|---|---|---|
+| executeSetKeeper(`0xeB547BF08F04bcF8911dCCD0989175513a9E0089`, true) | 2026-12-23 15:51:14 | 2026-12-23 22:51:14 | `0x0ecbfc31…702d` (the same as the first v5 deploy, see below) |
+| executePriceSources cirbtc-usdc `[Pyth CIRBTC/USD, Chronicle USD]` | 2026-12-23 15:51:17 | 2026-12-23 22:51:17 | `0x310e1429…baaf` |
+| executePriceSources cirbtc-eurc `[Pyth CIRBTC/EUR, Chronicle EUR]` | 2026-12-23 15:51:18 | 2026-12-23 22:51:18 | `0x337fa4ad…3993` |
+| executePriceSources mock-usdc `[Pyth CIRBTC/USD, Chronicle USD]` | 2026-12-23 15:51:20 | 2026-12-23 22:51:20 | `0x041bac64…8730` |
+| executePriceSources mock-eurc `[Pyth CIRBTC/EUR, Chronicle EUR]` | 2026-12-23 15:51:22 | 2026-12-23 22:51:22 | `0x942ea6dd…c81ac` |
+
+The run `contracts/script/execute-all-timelocks-testnet.mjs --execute` is ready at 22:51:22 ICT on 2026-12-23. The earliest it can send anything is 22:51:14 ICT. Until then, `isKeeper` is `false` and each market has no source list.
+
+**The source list has two entries, not three.** The list is `[primary, reference]`. The Chainlink slot is empty: the contract refuses address 0 in the list (`PriceSourcePicker.checkSources`), and no third-party source is put in that position (owner decision 2026-12-22). `MAX_PRICE_SOURCES` stays 3.
+
+**Price state at the check (2026-12-22, 15:53 UTC).** The two Chronicle reads had `updatedAt` about 957,795 s (USD) and 960,368 s (EUR) old, about 11.1 days; both stale. The Pyth Pro relays are stale as well, and Pyth Pro answered HTTP 429 at 10:25 UTC (no check was made after that, by decision). After execution, a quote with both sources stale returns `StalePrice`. That is the designed behaviour: `maxOracleAge` (900 s) is not raised to make a quote pass.
+
+**Verification.** `contracts/script/verify-testnet-v5.mjs` (read-only): 29 of 29 checks pass (code at each contract, the bindings, the owner, the four adapters enabled, the keeper queued, `maxOracleAge` 900, `maxDeviationBps` 200, both Chronicle adapters with 8 decimals and tolled, the four source lists queued, not paused, `PAUSE_COOLDOWN` 30 days, `minRepay(USDC)` 2.00). Explorer verification commands are printed by the script and not run here.
+
+**Superseded v5 (`0x7Bd6DA958c0b0479b1Eac0BCeBA386B0E6eD0109`).** Kept in `contracts/deployments/arc-testnet-v5-deprecated.json`, marked `deprecated`. Its owner is the same deployer. Its policy counter was 1 when superseded, so no user policies were created on it. Its queued keeper change (opId `0x0ecbfc31…702d`, readyAt 1,798,017,885 = 2026-12-23 09:24:45 UTC) and its four source changes (readyAt 09:24:54 to 09:25:10 UTC) are not executed and must not be. The keeper refuses it (`keeper/deployment.mjs`), and the web app no longer lists it.
 
 ## Price feed on Arc Testnet
 

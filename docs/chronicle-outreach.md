@@ -16,7 +16,7 @@ I am writing from Hedgora, a loan-protection dApp on Arc Testnet (chain 5042002)
 - Chronicle_CIRBTC_USD_1, `0x791CdfE4251B55D89081a45A1cbBEA521767097d`
 - Chronicle_CIRBTC_EUR_1, `0xA86aa49C9533F87Da825A37635afcA2e53F6DF28`
 
-As of 2026-12-22 (10:24 UTC), both report an `updatedAt` about 10.9 days old. The other two Arc Testnet feeds on the list (CIRBTC/USDC and EURC/USD) are in the same state.
+As of 2026-12-22 (15:53 UTC), both report an `updatedAt` about 11.1 days old. The other two Arc Testnet feeds on the list (CIRBTC/USDC and EURC/USD) are in the same state.
 
 **Question: what is the update schedule for these feeds on Arc Testnet? Are they still maintained, and how can we be notified when they resume updating or stop?**
 
@@ -36,7 +36,7 @@ Tôi viết từ Hedgora, một dApp bảo vệ khoản vay trên Arc Testnet (c
 - Chronicle_CIRBTC_USD_1, `0x791CdfE4251B55D89081a45A1cbBEA521767097d`
 - Chronicle_CIRBTC_EUR_1, `0xA86aa49C9533F87Da825A37635afcA2e53F6DF28`
 
-Tính đến 2026-12-22 (10:24 UTC), cả hai đều có `updatedAt` cũ khoảng 10,9 ngày. Hai feed còn lại trong danh sách Arc Testnet (CIRBTC/USDC và EURC/USD) cũng ở tình trạng tương tự.
+Tính đến 2026-12-22 (15:53 UTC), cả hai đều có `updatedAt` cũ khoảng 11,1 ngày. Hai feed còn lại trong danh sách Arc Testnet (CIRBTC/USDC và EURC/USD) cũng ở tình trạng tương tự.
 
 **Câu hỏi: lịch cập nhật của các feed này trên Arc Testnet là gì? Các feed còn được duy trì không, và có cách nào để được báo khi feed cập nhật lại hoặc ngừng cập nhật không?**
 
