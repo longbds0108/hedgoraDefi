@@ -72,7 +72,7 @@ const cargs = {
   ReserveVault: encodeAbiParameters([{ type: 'address[]' }], [[usdc, getAddress(m.tokens.EURC.address)]]),
   ProtectionManager: encodeAbiParameters(
     [{ type: 'address' }, { type: 'address' }, { type: 'uint256' }, { type: 'address[]' }],
-    [vault, admin, 3600n, adapters],
+    [vault, admin, 900n, adapters],
   ),
   RepayExecutor: encodeAbiParameters([{ type: 'address' }], [manager]),
 };

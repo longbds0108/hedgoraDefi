@@ -7,6 +7,7 @@ import {IERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/IERC2
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ILendingAdapter} from "./interfaces/ILendingAdapter.sol";
+import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {IPriceUpdatable} from "./interfaces/IPriceUpdatable.sol";
 import {ReserveVault} from "./ReserveVault.sol";
 import {RepayExecutor} from "./RepayExecutor.sol";
@@ -56,7 +57,12 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     uint256 internal constant WAD = 1e18;
     uint256 public constant MAX_TARGET = 10e18;
-    uint256 public constant MAX_ORACLE_AGE_CAP = 1 days;
+    /// @notice Largest maxOracleAge the admin may set: 1 hour (was 1 day). The deploy default is 15 minutes.
+    uint256 public constant MAX_ORACLE_AGE_CAP = 1 hours;
+    /// @notice Default largest allowed gap between the primary and reference price (two-source check): 2 %.
+    uint256 public constant DEFAULT_MAX_DEVIATION_BPS = 200;
+    /// @notice Cap on the deviation the admin may set: 10 %.
+    uint256 public constant MAX_DEVIATION_BPS_CAP = 1000;
     /// @notice Highest executor tip a policy may set: 0.5 % of the repayment.
     uint16 public constant MAX_TIP_BPS = 50;
     /// @notice Smallest tip a policy that offers one pays: 0.01 of a 6-dp stablecoin (USDC, EURC), about 1.4x the
@@ -97,7 +103,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         StalePrice,
         AboveTrigger,
         NothingToRepay,
-        RepayTooSmall
+        RepayTooSmall,
+        OracleDeviation
     }
 
     struct Params {
@@ -123,6 +130,23 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         uint64 spentDay; // UTC day index of spentToday
         uint256 spentToday;
         Params params;
+    }
+
+    /// @notice The two price sources of one lending adapter. primary: the feed the market prices with (its collateral
+    ///         value is what the adapter reports). reference: a second, independent feed for the same price.
+    struct PriceSources {
+        AggregatorV3Interface primary;
+        AggregatorV3Interface refFeed;
+    }
+
+    /// @dev Result of the two-source check (_oracle). feed = 0 for an adapter without sources.
+    struct Oracle {
+        Skip skip;
+        address feed;
+        bool referenceUsed;
+        uint256 num; // refFeed price, when referenceUsed
+        uint256 den; // primary price, when referenceUsed
+        uint256 deviationBps;
     }
 
     struct Quote {
@@ -154,6 +178,10 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     ReserveVault public immutable vault;
     RepayExecutor public executor;
     uint256 public maxOracleAge;
+    /// @notice adapter => its two price sources (see _oracle). Both zero = the adapter's own freshness only.
+    mapping(address => PriceSources) public priceSources;
+    /// @notice Largest allowed gap between primary and reference, in bps. Timelocked (ADMIN_DELAY).
+    uint256 public maxDeviationBps = DEFAULT_MAX_DEVIATION_BPS;
     uint256 public nextPolicyId = 1;
     /// @notice The admin pause is in force while block.timestamp < pausedUntil. After a pause it holds the time the
     ///         pause ended (its expiry, or the unpause() time); 0 = never paused.
@@ -175,6 +203,11 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     event KeeperSet(address indexed keeper, bool allowed);
     event AdapterSet(address indexed adapter, bool allowed);
     event MaxOracleAgeSet(uint256 maxAge);
+    event PriceSourcesSet(address indexed adapter, address primary, address refFeed);
+    event MaxDeviationSet(uint256 bps);
+    /// @notice Which feed priced an execution: feed = 0 for an adapter without sources; referenceUsed = true when the
+    ///         reference was used because the primary was stale.
+    event OracleSourceUsed(uint256 indexed id, address indexed feed, bool referenceUsed, uint256 deviationBps);
     event Paused(address indexed account, uint64 until);
     event Unpaused(address indexed account);
     /// @param action executeSetAdapter or executeSetMaxOracleAge selector; args = abi.encode of its arguments
@@ -275,6 +308,38 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         _setMaxOracleAge(maxAge);
     }
 
+    /// @notice Queues the two price sources of one lending adapter. Executable after ADMIN_DELAY.
+    ///         primary: the feed the market prices with (a ChroniclePriceAdapter). reference: an independent feed for the
+    ///         same price (the Pyth Pro relay feed). Both zero turns the check off for the adapter. Both must report the
+    ///         same decimals. Changing them is an admin change like an adapter change: queued, visible, delayed.
+    function queuePriceSources(address adapter, address primary, address refFeed) external onlyOwner returns (bytes32 opId) {
+        if (adapter == address(0)) revert InvalidParams("adapter");
+        _checkSources(primary, refFeed);
+        opId = priceSourcesOpId(adapter, primary, refFeed);
+        _queue(opId, this.executePriceSources.selector, abi.encode(adapter, primary, refFeed));
+    }
+
+    function executePriceSources(address adapter, address primary, address refFeed) external onlyOwner {
+        _consume(priceSourcesOpId(adapter, primary, refFeed));
+        _checkSources(primary, refFeed);
+        priceSources[adapter] = PriceSources(AggregatorV3Interface(primary), AggregatorV3Interface(refFeed));
+        emit PriceSourcesSet(adapter, primary, refFeed);
+    }
+
+    /// @notice Queues a new largest allowed deviation between the two sources (1 to MAX_DEVIATION_BPS_CAP bps).
+    function queueSetMaxDeviation(uint256 bps) external onlyOwner returns (bytes32 opId) {
+        _checkDeviation(bps);
+        opId = maxDeviationOpId(bps);
+        _queue(opId, this.executeSetMaxDeviation.selector, abi.encode(bps));
+    }
+
+    function executeSetMaxDeviation(uint256 bps) external onlyOwner {
+        _consume(maxDeviationOpId(bps));
+        _checkDeviation(bps);
+        maxDeviationBps = bps;
+        emit MaxDeviationSet(bps);
+    }
+
     /// @notice Drops a queued change before it executes.
     function cancel(bytes32 opId) external onlyOwner {
         if (readyAt[opId] == 0) revert NotQueued(opId);
@@ -288,6 +353,28 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
 
     function maxOracleAgeOpId(uint256 maxAge) public pure returns (bytes32) {
         return keccak256(abi.encode(this.executeSetMaxOracleAge.selector, maxAge));
+    }
+
+    function priceSourcesOpId(address adapter, address primary, address refFeed) public pure returns (bytes32) {
+        return keccak256(abi.encode(this.executePriceSources.selector, adapter, primary, refFeed));
+    }
+
+    function maxDeviationOpId(uint256 bps) public pure returns (bytes32) {
+        return keccak256(abi.encode(this.executeSetMaxDeviation.selector, bps));
+    }
+
+    function _checkSources(address primary, address refFeed) internal view {
+        if ((primary == address(0)) != (refFeed == address(0))) revert InvalidParams("price sources");
+        if (primary == address(0)) return;
+        if (primary == refFeed) revert InvalidParams("price sources");
+        if (primary.code.length == 0 || refFeed.code.length == 0) revert InvalidParams("price source");
+        if (AggregatorV3Interface(primary).decimals() != AggregatorV3Interface(refFeed).decimals()) {
+            revert InvalidParams("decimals");
+        }
+    }
+
+    function _checkDeviation(uint256 bps) internal pure {
+        if (bps == 0 || bps > MAX_DEVIATION_BPS_CAP) revert InvalidParams("deviation");
     }
 
     function _queue(bytes32 opId, bytes4 action, bytes memory args) internal {
@@ -585,6 +672,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         if (q.skip != Skip.None) revert NotExecutable(q.skip);
         amount = q.amount;
         uint256 tip = q.tip;
+        // the same source _quote used (same block, same feeds), so the HF after the repayment is on the same price
+        Oracle memory o = _oracle(pol.params.adapter);
 
         // effects: the tip counts toward the daily limit like the repayment
         uint64 today = uint64(block.timestamp / 1 days);
@@ -598,12 +687,13 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         // interactions: reserve -> executor -> adapter -> market, then verify on the market
         vault.spend(pol.owner, pol.token, id, amount);
         uint256 debtAfter = executor.repay(adapter, pol.params.positionId, pol.token, amount);
-        uint256 hfAfter = _hf(adapter.positionState(pol.params.positionId));
+        uint256 hfAfter = _hf(_applyOracle(adapter.positionState(pol.params.positionId), o));
         if (hfAfter <= q.hf) revert HfNotImproved(q.hf, hfAfter);
 
         // the tip leaves only after the repayment is verified on the market
         if (tip > 0) vault.payTip(pol.owner, pol.token, id, tip, msg.sender);
 
+        emit OracleSourceUsed(id, o.feed, o.referenceUsed, o.deviationBps);
         emit ProtectionExecuted(id, msg.sender, pol.token, amount, q.hf, hfAfter, q.debt, debtAfter, tip);
         emit AllocationChanged(id, vault.allocation(id));
     }
@@ -691,8 +781,16 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         if (s.owner != pol.owner) return _skip(q, Skip.OwnerChanged);
         if (s.debtToken != pol.token) return _skip(q, Skip.WrongToken);
         if (s.debt == 0) return _skip(q, Skip.NoDebt);
-        if (s.priceUpdatedAt > block.timestamp || block.timestamp - s.priceUpdatedAt > maxOracleAge) {
-            return _skip(q, Skip.StalePrice);
+        Oracle memory o;
+        if (priceSources[p.adapter].primary == AggregatorV3Interface(address(0))) {
+            // no sources configured: the adapter's own timestamp, as before
+            if (s.priceUpdatedAt > block.timestamp || block.timestamp - s.priceUpdatedAt > maxOracleAge) {
+                return _skip(q, Skip.StalePrice);
+            }
+        } else {
+            o = _oracle(p.adapter);
+            if (o.skip != Skip.None) return _skip(q, o.skip);
+            _applyOracle(s, o);
         }
 
         q.hf = _hf(s);
@@ -733,6 +831,79 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         }
         // slither-disable-next-line incorrect-equality (amount is computed here, not caller-supplied)
         if (amount == 0) tip = 0;
+    }
+
+    /// @dev The two-source check for one adapter. An adapter without sources is not checked here (_quote keeps its
+    ///      own timestamp rule). Otherwise, with the primary the feed the market prices with:
+    ///      - the primary cannot be read (revert, zero, future or missing timestamp): StalePrice;
+    ///      - neither source is fresh (age above maxOracleAge): StalePrice;
+    ///      - both readable and more than maxDeviationBps apart: OracleDeviation, nothing is repaid;
+    ///      - the primary is fresh: it is used as it is, whatever the reference says beyond the deviation check;
+    ///      - the primary is stale and the reference is fresh: the reference is used. It is within maxDeviationBps of the
+    ///        primary's last reading, which the deviation check already ruled on, and the collateral value is rescaled
+    ///        by reference / primary (_applyOracle) so the HF and the sizing use the fresh price.
+    function _oracle(address adapter) internal view returns (Oracle memory o) {
+        PriceSources storage src = priceSources[adapter];
+        if (address(src.primary) == address(0)) return o;
+        (bool okP, uint256 pP, uint256 tP) = _read(src.primary);
+        if (!okP) {
+            o.skip = Skip.StalePrice;
+            return o;
+        }
+        (bool okR, uint256 pR, uint256 tR) = _read(src.refFeed);
+        bool freshP = _fresh(tP);
+        bool freshR = okR && _fresh(tR);
+        if (!freshP && !freshR) {
+            o.skip = Skip.StalePrice;
+            return o;
+        }
+        if (okR) {
+            o.deviationBps = _deviationBps(pP, pR);
+            if (o.deviationBps > maxDeviationBps) {
+                o.skip = Skip.OracleDeviation;
+                return o;
+            }
+        }
+        if (freshP) {
+            o.feed = address(src.primary);
+        } else {
+            o.feed = address(src.refFeed);
+            o.referenceUsed = true;
+            o.num = pR;
+            o.den = pP;
+        }
+    }
+
+    /// @dev A reading of a price feed: ok only for a positive answer with a timestamp that is set and not in the future.
+    function _read(AggregatorV3Interface feed) internal view returns (bool ok, uint256 price, uint256 updatedAt) {
+        // slither-disable-next-line unused-return (roundId and answeredInRound are not used: freshness is updatedAt, checked here)
+        try feed.latestRoundData() returns (uint80, int256 answer, uint256, uint256 t, uint80) {
+            if (answer <= 0 || t == 0 || t > block.timestamp) return (false, 0, 0);
+            return (true, uint256(answer), t);
+        } catch {
+            return (false, 0, 0);
+        }
+    }
+
+    function _fresh(uint256 updatedAt) internal view returns (bool) {
+        return block.timestamp - updatedAt <= maxOracleAge; // updatedAt <= block.timestamp (checked in _read)
+    }
+
+    /// @dev |a - b| / min(a, b), in bps. Both prices are positive.
+    function _deviationBps(uint256 a, uint256 b) internal pure returns (uint256) {
+        uint256 diff = a > b ? a - b : b - a;
+        return (diff * 10_000) / (a < b ? a : b);
+    }
+
+    /// @dev Rescales the collateral value the market reported (priced at the primary) to the source used. A no-op unless
+    ///      the reference was used. Collateral value is linear in the price, so the ratio is exact up to rounding.
+    function _applyOracle(ILendingAdapter.PositionState memory s, Oracle memory o)
+        internal
+        pure
+        returns (ILendingAdapter.PositionState memory)
+    {
+        if (o.referenceUsed) s.collateralValue = Math.mulDiv(s.collateralValue, o.num, o.den);
+        return s;
     }
 
     function _skip(Quote memory q, Skip reason) private pure returns (Quote memory) {

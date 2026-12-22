@@ -181,21 +181,21 @@ contract AdminTimelockTest is BaseTest {
 
     function test_MaxOracleAge_BeforeDelayReverts_AfterDelayApplies() public {
         vm.prank(admin);
-        bytes32 op = manager.queueSetMaxOracleAge(2 hours);
-        assertEq(op, manager.maxOracleAgeOpId(2 hours));
+        bytes32 op = manager.queueSetMaxOracleAge(45 minutes);
+        assertEq(op, manager.maxOracleAgeOpId(45 minutes));
         assertEq(manager.maxOracleAge(), 1 hours, "unchanged while queued");
 
         vm.warp(block.timestamp + 24 hours - 1);
         vm.prank(admin);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.TooEarly.selector, op, block.timestamp + 1));
-        manager.executeSetMaxOracleAge(2 hours);
+        manager.executeSetMaxOracleAge(45 minutes);
 
         vm.warp(block.timestamp + 1);
         vm.expectEmit(address(manager));
-        emit MaxOracleAgeSet(2 hours);
+        emit MaxOracleAgeSet(45 minutes);
         vm.prank(admin);
-        manager.executeSetMaxOracleAge(2 hours);
-        assertEq(manager.maxOracleAge(), 2 hours);
+        manager.executeSetMaxOracleAge(45 minutes);
+        assertEq(manager.maxOracleAge(), 45 minutes);
     }
 
     function test_MaxOracleAge_Cancel() public {

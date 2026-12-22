@@ -2,6 +2,9 @@
 /**
  * Hedgora v5 core deployment to Arc Testnet (chain 5042002). Run `forge build` first; bytecode comes from ./out.
  *
+ * Pair note: the EUR market (cirbtc-eurc) is priced in CIRBTC/EUR. Its Chronicle pair is the one in docs/SOURCES.md
+ * (decision 2026-12-22); EURC/USD is not used. This script deploys no market.
+ *
  * Deploys ReserveVault, ProtectionManager and RepayExecutor (v5 code). Reuses the v4 testnet mocks: the four
  * MockLendingAdapters, the two lending markets, the two price feeds (owned by the Pyth Pro relays), the tokens, the
  * keeper and the feed owner. The adapters are passed to the ProtectionManager constructor, so they are enabled before
@@ -91,7 +94,7 @@ for (const a of adapters) {
 
 const plan = [
   ['deploy ReserveVault', `tokens [${tokens.join(', ')}]`],
-  ['deploy ProtectionManager', `vault, admin ${deployer?.address ?? '(deployer)'}, maxOracleAge 3600, ${adapters.length} adapters`],
+  ['deploy ProtectionManager', `vault, admin ${deployer?.address ?? '(deployer)'}, maxOracleAge 900, ${adapters.length} adapters`],
   ['deploy RepayExecutor', 'manager'],
   ['manager.bindExecutor', 'executor'],
   ['vault.bind', 'manager, executor'],
@@ -144,7 +147,7 @@ async function deploy(a, args, label) {
 const call = (c, fn, args, label) => sendRaw({ to: c.address, data: encodeFunctionData({ abi: c.abi, functionName: fn, args }) }, label ?? fn);
 
 const vault = await deploy(ARTIFACTS.vault, [tokens], 'ReserveVault');
-const manager = await deploy(ARTIFACTS.manager, [vault.address, deployer.address, 3600n, adapters], 'ProtectionManager');
+const manager = await deploy(ARTIFACTS.manager, [vault.address, deployer.address, 900n, adapters], 'ProtectionManager');
 const executor = await deploy(ARTIFACTS.executor, [manager.address], 'RepayExecutor');
 await call(manager, 'bindExecutor', [executor.address]);
 await call(vault, 'bind', [manager.address, executor.address], 'vault.bind');

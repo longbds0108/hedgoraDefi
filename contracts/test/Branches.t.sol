@@ -273,10 +273,10 @@ contract BranchesTest is BaseTest {
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.InvalidParams.selector, "oracle age"));
         manager.queueSetMaxOracleAge(0);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.InvalidParams.selector, "oracle age"));
-        manager.queueSetMaxOracleAge(1 days + 1);
+        manager.queueSetMaxOracleAge(1 hours + 1);
         vm.stopPrank();
-        AdminOps.setMaxOracleAge(manager, admin, 2 hours);
-        assertEq(manager.maxOracleAge(), 2 hours);
+        AdminOps.setMaxOracleAge(manager, admin, 1 hours);
+        assertEq(manager.maxOracleAge(), 1 hours);
     }
 
     function test_AdminFunctionsAreOwnerOnly() public {
