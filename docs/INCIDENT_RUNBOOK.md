@@ -76,7 +76,7 @@ After setting the variables, restart the keeper and check the logs for the `orac
 
 **Expected state before the sources are executed.** Until `executePriceSources` runs for a market (earliest 2026-12-23 16:24 ICT), the manager still has no active source pair. Run `node contracts/script/execute-price-sources-testnet.mjs --execute` with the owner key to execute the four queued changes in turn. Until `executeSetKeeper` runs too (earliest 2026-12-23 16:24 ICT, not automated), the keeper wallet cannot execute keeper-only policies. The keeper's `oracle` lines are informational for that period.
 
-**Pyth Pro rate limit (HTTP 429).** The feed refresher alerts `pyth-rate-limit` and waits at least 5 minutes between tries. Do not restart it in a loop to retry. Check the quota with a single request first. If the limit persists, the owner raises the Pyth Pro quota or waits for the reset. The refresher is paused by the file `keeper/.feed-refresher-paused` (`node keeper/feed-refresher.mjs on|off`) and stays paused until the owner decides otherwise.
+**Pyth Pro rate limit (HTTP 429).** The feed refresher alerts `pyth-rate-limit` and waits at least 5 minutes between tries. Do not restart it in a loop to retry. Check the quota with a single request first. On 2026-12-22 the owner chose to wait for the quota to reset rather than raise it, so the refresher stays paused until a check succeeds and the owner says so. The refresher is paused by the file `keeper/.feed-refresher-paused` (`node keeper/feed-refresher.mjs on|off`) and stays paused until the owner decides otherwise.
 
 ## After the incident
 
