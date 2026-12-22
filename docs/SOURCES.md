@@ -66,13 +66,22 @@ Source: https://docs.chroniclelabs.org/Developers/testnet, "Testnet Addresses", 
 
 Each feed has 8,645 bytes of code. Reads are whitelisted per caller: `latestRoundData()` from an address not on the feed's whitelist reverts `NotTolled(address)`. `tolled(0x…dEaD)` is `false` on all four. An unwhitelisted caller is refused.
 
-**Whitelisting.** The Chronicle SelfKisser on Arc Testnet is `0xDecd203Ef38DEce4553Fc9fD5C570c26bD34B07F` (SelfKisser_1). The feed owner (or whoever the feed admits) calls `selfKiss(address oracle, address who)` to whitelist `who` (the Hedgora adapter) on that feed; `selfKiss(address oracle)` whitelists `msg.sender`. Hedgora has not sent this transaction. The fork tests whitelist the adapter with `vm.prank` on a local fork only.
+**Whitelisting.** The Chronicle SelfKisser on Arc Testnet is `0xDecd203Ef38DEce4553Fc9fD5C570c26bD34B07F` (SelfKisser_1). `selfKiss(address oracle, address who)` whitelists `who` on that feed. Hedgora calls it itself, with no API key and no Chronicle step. Sent on 2026-12-22: `selfKiss` CIRBTC/USD `0x1658ea1c0684215c68aabaf6c5ea9e8ce443365186bbc4920b0dbf7cc318a143` (block 78647132) for the USD adapter `0x2E4E1017699EecE3251503D4081FC8C52f63B9A9`, and `selfKiss` CIRBTC/EUR `0xa2c514a3f927e86c91c8325bfd53cb7c1028b23785bc606d9ca5ce1a12472753` (block 78647135) for the EUR adapter `0x3b639b5824F9aDD76B5Cbe52d150F4825f3E6Ff7`. Read back on chain at the 10:14 UTC re-check: `tolled(adapter)` is `true` on both feeds, and `false` for `0x…dEaD` (a control address). The fork tests whitelist the adapter with `vm.prank` on a local fork only.
 
 **maxOracleAge on the current testnet.** `ProtectionManager` v4 (`0x477f454357B245A74FBae66b62D9d4CC671F65b2`), read with `maxOracleAge()` on 2026-12-22: `3600` seconds, which is the 1-hour cap and not above it. The v5 deploy script uses 900 seconds.
 
 **Keeper reads go through the adapter.** `ORACLE_PAIRS` (keeper) takes adapter addresses, not raw Chronicle feeds. A raw Chronicle feed reverts `NotTolled` for any caller that is not whitelisted, and the keeper's wallet is not whitelisted, so a raw feed address would show as unreadable.
 
-**Freshness.** On 2026-12-22 all four feeds were about 10.7 days old. A `ChroniclePriceAdapter` in front of them refuses every read (`StalePrice` in ProtectionManager) until Chronicle updates them. This is a current constraint of the testnet, not a bug in the adapter.
+**Freshness.** On 2026-12-22 all four feeds were about 10.7 days old at 06:46 UTC. A re-check at 10:14 UTC (chain block `0x4b026bf`, timestamp 1,797,934,484) gives the ages below. Each feed's answer is unchanged since its last update; only the age grows. The `ChroniclePriceAdapter` in front of them returns the same stale answers, and ProtectionManager skips them as `StalePrice`. This is a current constraint of the testnet, not a bug in the adapter.
+
+| Feed | `updatedAt` | Age at 10:14 UTC |
+|---|---|---|
+| CIRBTC/USD | 1,796,996,901 | 937,583 s (260.4 h, 10.9 days) |
+| CIRBTC/USDC | 1,796,994,808 | 939,676 s (261.0 h, 10.9 days) |
+| CIRBTC/EUR | 1,796,994,328 | 940,156 s (261.2 h, 10.9 days) |
+| EURC/USD | 1,796,996,421 | 938,063 s (260.6 h, 10.9 days) |
+
+The maximum age the protection accepts is `maxOracleAge` = 900 s on v5. All four are about 260 times over it. Until Chronicle updates them, the Chronicle path refuses.
 
 **EUR pair (decision 2026-12-22, owner).** The EUR market uses **CIRBTC/EUR** (`Chronicle_CIRBTC_EUR_1`, `0xA86aa49C9533F87Da825A37635afcA2e53F6DF28`). EURC/USD is not used. Reasons: (1) the market's debt is EURC, so its health factor is in EUR, and the collateral is valued directly in EUR; (2) its current price feed is already `MockFeedCirBtcEur` (`0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5`), a cirBTC/EUR price, so the Chronicle pair replaces a feed of the same pair; (3) EURC/USD would need a cross rate (BTC/USD divided by EURC/USD), which adds a second conversion and a second source of error. The Chronicle feed for the EUR market is CIRBTC/EUR, and its Pyth relay reference is the same `0x629B…` feed.
 
@@ -177,6 +186,10 @@ Checked, with what each showed:
 | Chainlink changelog | Data Feeds "expanded to Arc Mainnet". Nothing for Arc Testnet. |
 | Arc and Chainlink blog post | CCIP addresses only (router `0xdE4E7FED43FAC37EB21aA0643d9852f75332eab8`, ARM proxy `0xD610B8f58689de7755947C05342A2DFaC30ebD57`). No data feed. |
 | Web search | No feed address for Arc Testnet in the results. |
+| docs.chain.link (home, `llms.txt`, Data Feeds, Price Feed Addresses) | Read on 2026-12-22. No Arc network in any Data Feeds page. The Price Feed Addresses page is a pointer to an official API, with no table. `llms-full.txt` is a 404. |
+| docs.chain.link, Data Streams supported networks (`data-streams/supported-networks.md`) | Lists a Streams verifier proxy for Arc. See the Data Streams row below. |
+
+**Data Streams verifier on Arc Testnet (not a price feed).** `0x72790f9eB82db492a7DDb6d2af22A270Dcc3Db64` (Testnet), listed as the verifier proxy for all report types. An `eth_getCode` read on `https://rpc.testnet.arc.io` (chain id 5042002, checked 2026-12-22) returns 7,009 bytes of code. This is a report verifier: it checks signed Streams reports, and it does not expose `latestRoundData()`. Using it needs a Data Streams feed ID for BTC/USD or EUR/USD and a signed report fetched with Chainlink's API credentials. Neither the feed ID nor the credentials were found for Arc, so this is not a fallback source yet. The mainnet verifier (`0xcE73c8ad08CBDEaCa6078BF0627C8fe0a9a536E7`) has no code on the testnet RPC, which is expected for a mainnet address.
 
 Measured: none (price, `updatedAt`, age, heartbeat: not available, because there is no feed to read).
 
