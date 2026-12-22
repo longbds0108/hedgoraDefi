@@ -26,6 +26,8 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { fetchStorkUpdate, STORK_REST } from './stork.mjs';
 import { assertNoJump, fetchPrice, parsePairs } from './price-source.mjs';
 import { parseRpcUrls, rpcHosts } from './rpc-urls.mjs';
+import { loadDeployment, REFUSED_MANAGERS } from './deployment.mjs';
+import { sendAlert, createStreak } from './alerts.mjs';
 
 const args = new Set(process.argv.slice(2));
 const ONCE = args.has('--once');
@@ -39,7 +41,10 @@ const RPC = env('ARC_RPC_URL', 'https://rpc.testnet.arc.io');
 const { urls: URLS, fallback: RPC_FALLBACK } = parseRpcUrls(env('KEEPER_RPC_URLS', ''), RPC);
 /** Read transport: one URL as before, or a fallback over KEEPER_RPC_URLS (next URL on any error, no ranking). */
 const readTransport = (opts) => (RPC_FALLBACK ? fallback(URLS.map((u) => http(u, { ...opts, retryCount: 1 })), { rank: false }) : http(URLS[0], opts));
-const MANAGER = env('PROTECTION_MANAGER', '0x477f454357B245A74FBae66b62D9d4CC671F65b2');
+// The manager comes from the v5 deployment manifest (DEPLOYMENT_MANIFEST, default deployments/arc-testnet-v5.json).
+// PROTECTION_MANAGER is optional; if set, it must equal the manifest's manager.
+const DEPLOYMENT_PATH = env('DEPLOYMENT_MANIFEST', new URL('./deployments/arc-testnet-v5.json', import.meta.url).pathname);
+const ENV_MANAGER = env('PROTECTION_MANAGER', '');
 const INTERVAL_MS = Number(env('INTERVAL_MS', '1000')); // fallback polling only; normal mode follows new blocks
 // Minimum time between two rounds. Arc's public RPC refuses bursts of reads; 2 s keeps a round at about 10 reads.
 const ROUND_MIN_INTERVAL_MS = Number(env('ROUND_MIN_INTERVAL_MS', '2000'));
@@ -49,8 +54,16 @@ const RECEIPT_TIMEOUT_MS = Number(env('RECEIPT_TIMEOUT_MS', '60000'));
 // Optional: serve GET /health with the last successful round (503 once it is older than 4 intervals).
 const HEALTH_PORT = Number(env('HEALTH_PORT', '0'));
 const HEALTH_STALE_MS = Number(env('HEALTH_STALE_MS', '5000'));
+// Alerts: ALERT_FORMAT generic | slack | discord (ALERT_WEBHOOK_URL), or telegram (bot token + chat id). Secrets are never logged.
+const ALERT_FORMAT = env('ALERT_FORMAT', 'generic');
 const ALERT_WEBHOOK_URL = env('ALERT_WEBHOOK_URL', '');
+const ALERT_TELEGRAM_BOT_TOKEN = env('ALERT_TELEGRAM_BOT_TOKEN', '');
+const ALERT_TELEGRAM_CHAT_ID = env('ALERT_TELEGRAM_CHAT_ID', '');
+const ALERT_TELEGRAM_API_BASE = env('ALERT_TELEGRAM_API_BASE', 'https://api.telegram.org');
 const ALERT_MIN_INTERVAL_MS = Number(env('ALERT_MIN_INTERVAL_MS', '60000'));
+// Alert after this many failed rounds in a row (RPC or round errors), and after this many failed executions in a row.
+const RPC_ERROR_ALERT_AFTER = Number(env('RPC_ERROR_ALERT_AFTER', '5'));
+const REVERT_ALERT_AFTER = Number(env('REVERT_ALERT_AFTER', '3'));
 const WS_RPC = env('ARC_WS_URL', RPC.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:'));
 // Testnet only: mock feeds whose owner is this keeper are re-posted before they go stale. Real oracles are never written to.
 // By default the price is re-posted unchanged. With MOCK_PRICE_SOURCE=coinbase and MOCK_PRICE_PAIRS (feed=BTC-USD, ...),
@@ -103,13 +116,19 @@ const feedAbi = parseAbi([
 
 const log = (level, msg, extra = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), level, msg, ...extra }, (_, v) => (typeof v === 'bigint' ? v.toString() : v)));
 
-// ProtectionManager v1 was replaced on 2026-12-05 because its admin key was exposed. Never run against it.
-const DEPRECATED_V1_MANAGER = '0x9e9e5594e93eb5df6b1055ad0dca43180bd1dce8';
-if (!/^0x[0-9a-fA-F]{40}$/.test(MANAGER)) { log('error', 'PROTECTION_MANAGER is not an address', { manager: MANAGER }); process.exit(2); }
-if (MANAGER.toLowerCase() === DEPRECATED_V1_MANAGER) {
-  log('error', 'Refusing to run: PROTECTION_MANAGER is the deprecated v1 manager (exposed admin key). Use ProtectionManager v4 0x477f454357B245A74FBae66b62D9d4CC671F65b2.', { manager: MANAGER });
+// v1 (exposed admin key) and v4 (read-only) are refused by name, before the manifest is read. Only v5 runs.
+if (ENV_MANAGER && REFUSED_MANAGERS.has(ENV_MANAGER.toLowerCase())) {
+  log('error', `Refusing to run: PROTECTION_MANAGER is the deprecated ${REFUSED_MANAGERS.get(ENV_MANAGER.toLowerCase())}.`, { manager: ENV_MANAGER });
   process.exit(2);
 }
+let DEPLOY;
+try { DEPLOY = loadDeployment(DEPLOYMENT_PATH); }
+catch (e) { log('error', `Refusing to run: ${e.message}`, { manifest: DEPLOYMENT_PATH }); process.exit(2); }
+if (ENV_MANAGER && ENV_MANAGER.toLowerCase() !== DEPLOY.manager.toLowerCase()) {
+  log('error', 'Refusing to run: PROTECTION_MANAGER differs from the v5 manifest. Remove PROTECTION_MANAGER or fix the manifest.', { env: ENV_MANAGER, manifest: DEPLOY.manager });
+  process.exit(2);
+}
+const MANAGER = DEPLOY.manager;
 const hf = (x) => (x === undefined || x === null ? null : x > 10n ** 30n ? 'inf' : Number(formatUnits(x, 18)).toFixed(4));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errText = (e) => (e?.shortMessage || e?.message || String(e)).split('\n')[0];
@@ -190,7 +209,7 @@ const execArgs = (id, version, priceUpdate) => (VERSIONED
   ? (priceUpdate ? [id, version, priceUpdate] : [id, version])
   : (priceUpdate ? [id, priceUpdate] : [id]));
 log('info', 'keeper started', {
-  chainId, rpc: env('KEEPER_RPC_URLS', '') ? undefined : RPC, rpcUrls: env('KEEPER_RPC_URLS', '') ? rpcHosts(URLS) : undefined, manager: MANAGER, executeInterface: VERSIONED ? 'v3+: executeProtection(id, expectedVersion)' : 'v2: executeProtection(id)', keeper: keeperAddress, allowlisted, mode: DRY ? 'dry-run' : ONCE ? 'once' : 'loop',
+  chainId, rpc: env('KEEPER_RPC_URLS', '') ? undefined : RPC, rpcUrls: env('KEEPER_RPC_URLS', '') ? rpcHosts(URLS) : undefined, manager: MANAGER, deployment: DEPLOYMENT_PATH, executeInterface: VERSIONED ? 'v3+: executeProtection(id, expectedVersion)' : 'v2: executeProtection(id)', keeper: keeperAddress, allowlisted, mode: DRY ? 'dry-run' : ONCE ? 'once' : 'loop',
   interval: INTERVAL_MS, roundMinInterval: ROUND_MIN_INTERVAL_MS, maxTxPerRound: MAX_TX_PER_ROUND, minGasUsdc: MIN_GAS_USDC,
   priceSource: MOCK_FEEDS.length ? 'mock feeds refreshed by this keeper (testnet)' : 'external (read only)', mockFeeds: MOCK_FEEDS,
   stork: STORK_ADAPTERS.size ? { adapters: [...STORK_ADAPTERS].map(([a, s]) => `${a}:${s}`), apiKey: STORK_API_KEY ? 'set' : 'missing' } : 'off',
@@ -377,22 +396,26 @@ async function meta(token) {
 }
 const amt = (x, m) => `${formatUnits(x, m.decimals)} ${m.symbol}`;
 
-const state = { lastSuccessAt: null, lastRoundAt: null, lastBlock: null, blockSource: null, consecutiveFailures: 0, rounds: 0, executions: 0, lastError: null, lastGasUsdc: null, tipsEarned: {} };
+const state = {
+  lastSuccessAt: null, lastRoundAt: null, lastBlock: null, blockSource: null, consecutiveFailures: 0, consecutiveReverts: 0,
+  rounds: 0, executions: 0, policiesTracked: 0, lastExecution: null, lastError: null, lastGasUsdc: null, tipsEarned: {},
+};
+const revertStreak = createStreak(REVERT_ALERT_AFTER);
 const tipsRaw = {}; // per symbol, base units, since this process started
 const activeAlerts = new Map();
 const alertLastSent = new Map();
+const alertConfigured = () => Boolean(ALERT_WEBHOOK_URL || ALERT_TELEGRAM_BOT_TOKEN);
 async function alert(type, key, details = {}) {
-  if (!ALERT_WEBHOOK_URL) return;
+  if (!alertConfigured()) return;
   const id = `${type}:${key}`;
   const now = Date.now();
   if ((alertLastSent.get(id) ?? 0) + ALERT_MIN_INTERVAL_MS > now) return;
   alertLastSent.set(id, now);
-  // `text` is what Slack incoming webhooks require; other receivers ignore it.
-  const payload = { text: `Hedgora keeper ${type} (chain ${chainId}): ${key}`, source: 'hedgora-keeper', type, key, at: new Date(now).toISOString(), chainId, manager: MANAGER, keeper: keeperAddress, ...details };
-  try {
-    const response = await fetch(ALERT_WEBHOOK_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(5000) });
-    if (!response.ok) log('warn', 'alert webhook returned non-2xx', { type, status: response.status });
-  } catch (e) { log('warn', 'alert webhook delivery failed', { type, error: errText(e) }); }
+  const { summary = '', ...rest } = details;
+  const res = await sendAlert({
+    format: ALERT_FORMAT, webhookUrl: ALERT_WEBHOOK_URL, telegramToken: ALERT_TELEGRAM_BOT_TOKEN, telegramChatId: ALERT_TELEGRAM_CHAT_ID, telegramApiBase: ALERT_TELEGRAM_API_BASE,
+  }, { type, key, summary, at: new Date(now).toISOString(), chainId, manager: MANAGER, keeper: keeperAddress, details: rest });
+  if (!res.ok) log('warn', 'alert delivery failed', { type, status: res.status ?? null, error: res.error ?? null });
 }
 function clearAlert(type, key) { activeAlerts.delete(`${type}:${key}`); }
 function triggerAlert(type, key, details) { activeAlerts.set(`${type}:${key}`, true); void alert(type, key, details); }
@@ -409,6 +432,7 @@ async function round(blockNumber) {
   const feeds = MOCK_FEEDS.length ? await refreshFeeds(maxAge, now) : [];
 
   const ids = []; for (let i = 1n; i < next; i++) ids.push(i);
+  state.policiesTracked = ids.length;
   const head = blockNumber === undefined ? await pub.getBlock() : blk;
   // Read policy status together, then quote every active policy in a single Multicall3 snapshot.
   let policyRows = [];
@@ -464,7 +488,7 @@ async function round(blockNumber) {
     } catch { /* reported as null */ }
     // quote() fills hf only once it gets past the early checks (cooldown, expiry, stale price...).
     watch.push({ id: r.id, skip: r.skip, hf: r.q.hf === 0n ? null : hf(r.q.hf), debt: r.q.debt, priceAgeSec });
-    if (r.skip === 'StalePrice') triggerAlert('stale-price', `policy-${r.id}`, { policyId: r.id.toString(), priceAgeSec, maxOracleAge: Number(maxAge) });
+    if (r.skip === 'StalePrice') triggerAlert('stale-price', `policy-${r.id}`, { summary: `policy ${r.id} priced ${priceAgeSec ?? '?'}s ago, max ${Number(maxAge)}s`, policyId: r.id.toString(), priceAgeSec, maxOracleAge: Number(maxAge) });
     else clearAlert('stale-price', `policy-${r.id}`);
     if (r.skip === 'None') ready.push(r);
     else if (r.skip === 'StalePrice' && STORK_API_KEY) {
@@ -501,10 +525,10 @@ async function round(blockNumber) {
     const key = f.feed.toLowerCase();
     if (f.stale) {
       log('warn', 'price feed is stale; policies on it cannot execute', { feed: f.feed, ageSec: f.ageSec, maxOracleAge: Number(maxAge) });
-      triggerAlert('stale-price', key, { feed: f.feed, ageSec: f.ageSec, maxOracleAge: Number(maxAge) });
+      triggerAlert('stale-price', key, { summary: `feed ${f.feed} is ${f.ageSec}s old, max ${Number(maxAge)}s`, feed: f.feed, ageSec: f.ageSec, maxOracleAge: Number(maxAge) });
     } else clearAlert('stale-price', key);
   }
-  if (gasUsdc !== null && gasUsdc < MIN_GAS_USDC) triggerAlert('low-gas', keeperAddress, { gasUsdc, minGasUsdc: MIN_GAS_USDC });
+  if (gasUsdc !== null && gasUsdc < MIN_GAS_USDC) triggerAlert('low-gas', keeperAddress, { summary: `keeper gas ${gasUsdc.toFixed(4)} USDC, minimum ${MIN_GAS_USDC}`, gasUsdc, minGasUsdc: MIN_GAS_USDC });
   else if (keeperAddress) clearAlert('low-gas', keeperAddress);
   state.lastBlock = head.number.toString();
 
@@ -548,11 +572,24 @@ async function round(blockNumber) {
         hfBefore: hf(ev?.hfBefore ?? q.hf), hfAfter: hf(ev?.hfAfter), tipEarned: ev ? amt(ev.tip, m) : null,
       });
       executed++;
+      revertStreak.reset();
+      state.consecutiveReverts = 0;
+      clearAlert('revert-streak', 'keeper');
+      state.lastExecution = { policyId: id.toString(), tx: r.hash, block: rcpt.blockNumber.toString(), at: new Date().toISOString() };
       if (ev?.tip) { tipsRaw[m.symbol] = (tipsRaw[m.symbol] ?? 0n) + ev.tip; state.tipsEarned[m.symbol] = formatUnits(tipsRaw[m.symbol], m.decimals); }
     } catch (e) {
       const rv = revertOf(e);
       log('warn', 'execution failed', { id, tx: e.tx ?? null, error: errText(e), revert: rv?.name ?? null, reason: rv?.reason ?? null });
       failed++;
+      // A failed execution (on-chain revert, or an error that is not a skip) counts toward the revert streak.
+      const streakHit = revertStreak.hit();
+      state.consecutiveReverts = revertStreak.count();
+      if (streakHit) {
+        triggerAlert('revert-streak', 'keeper', {
+          summary: `${state.consecutiveReverts} executions failed in a row; last policy ${id}: ${errText(e)}`,
+          consecutiveReverts: state.consecutiveReverts, policyId: id.toString(), tx: e.tx ?? null, revert: rv?.name ?? null, reason: rv?.reason ?? null, lastError: errText(e),
+        });
+      }
     }
   }
   if (ready.length > MAX_TX_PER_ROUND) log('info', 'more executable policies left for the next round', { left: ready.length - MAX_TX_PER_ROUND });
@@ -564,11 +601,14 @@ function recordRoundFailure(e, block) {
   state.consecutiveFailures++;
   state.lastError = errText(e);
   log(state.consecutiveFailures >= 4 ? 'error' : 'warn', 'round failed', { ...(block ? { block: block.toString() } : {}), error: state.lastError, consecutiveFailures: state.consecutiveFailures, lastSuccessAt: state.lastSuccessAt });
-  triggerAlert('round-failure', 'keeper', { ...(block ? { block: block.toString() } : {}), error: state.lastError, consecutiveFailures: state.consecutiveFailures, lastSuccessAt: state.lastSuccessAt });
+  // One failed round is noise on a public RPC; alert once RPC_ERROR_ALERT_AFTER rounds fail in a row.
+  if (state.consecutiveFailures >= RPC_ERROR_ALERT_AFTER) {
+    triggerAlert('rpc-errors', 'keeper', { summary: `${state.consecutiveFailures} failed rounds in a row: ${state.lastError}`, ...(block ? { block: block.toString() } : {}), error: state.lastError, consecutiveFailures: state.consecutiveFailures, lastSuccessAt: state.lastSuccessAt });
+  }
 }
 function recordRoundSuccess() {
   if (state.consecutiveFailures) log('info', 'recovered', { afterFailedRounds: state.consecutiveFailures });
-  clearAlert('round-failure', 'keeper');
+  clearAlert('rpc-errors', 'keeper');
   state.consecutiveFailures = 0;
   state.lastError = null;
   state.lastSuccessAt = new Date().toISOString();
@@ -593,12 +633,20 @@ if (ONCE || DRY) {
 }
 
 if (HEALTH_PORT) {
+  // GET /health only. 200 while the last round succeeded within HEALTH_STALE_MS; 503 otherwise. JSON, no secrets.
   createServer((req, res) => {
+    if (req.method !== 'GET' || req.url?.split('?')[0] !== '/health') { res.writeHead(404); res.end(); return; }
     const age = state.lastSuccessAt ? Date.now() - Date.parse(state.lastSuccessAt) : Infinity;
     const ok = age < HEALTH_STALE_MS && state.consecutiveFailures === 0;
     res.writeHead(ok ? 200 : 503, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok, keeper: keeperAddress, ...state }));
-  }).listen(HEALTH_PORT, () => log('info', 'health endpoint listening', { port: HEALTH_PORT }));
+    res.end(JSON.stringify({
+      ok, chainId, manager: MANAGER, keeper: keeperAddress, deployment: 'v5',
+      lastBlock: state.lastBlock, blockSource: state.blockSource, policiesTracked: state.policiesTracked,
+      lastSuccessAt: state.lastSuccessAt, lastRoundAt: state.lastRoundAt, lastExecution: state.lastExecution,
+      executions: state.executions, consecutiveFailures: state.consecutiveFailures, consecutiveReverts: state.consecutiveReverts,
+      lastGasUsdc: state.lastGasUsdc, lastError: state.lastError,
+    }));
+  }).listen(HEALTH_PORT, () => log('info', 'health endpoint listening', { port: HEALTH_PORT, path: '/health' }));
 }
 
 let stop = false;

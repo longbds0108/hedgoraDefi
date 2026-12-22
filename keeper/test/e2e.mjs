@@ -19,11 +19,11 @@
  * Usage: node test/e2e.mjs   (needs anvil on PATH or in ~/.foundry/bin)
  */
 import { spawn } from 'node:child_process';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { createPublicClient, createWalletClient, defineChain, encodePacked, http, keccak256, parseUnits, toHex } from 'viem';
 import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
 
@@ -85,6 +85,9 @@ const adapterS = await deploy('MockLendingAdapter', [marketS.address]);
 const vault = await deploy('ReserveVault', [[usdc.address]]);
 const manager = await deploy('ProtectionManager', [vault.address, admin.address, 3600n, [adapter.address, adapterS.address]]);
 const executor = await deploy('RepayExecutor', [manager.address]);
+// The keeper takes its manager from a v5 manifest (DEPLOYMENT_MANIFEST). This test writes one for its own chain.
+const DEPLOYMENT_MANIFEST = join(mkdtempSync(join(tmpdir(), 'hedgora-e2e-')), 'arc-testnet-v5.json');
+writeFileSync(DEPLOYMENT_MANIFEST, JSON.stringify({ version: 5, chainId: 5042002, core: { ProtectionManager: manager.address, ReserveVault: vault.address, RepayExecutor: executor.address }, keeper: { address: k1.address } }));
 await tx(admin, manager, 'bindExecutor', [executor.address]);
 await tx(admin, manager, 'setKeeper', [k1.address, true]);
 await tx(admin, manager, 'setKeeper', [k2.address, true]);
@@ -119,7 +122,7 @@ const warpFresh = async (secs, price) => {
 // ------------------------------------------------------------------ keeper runner
 function runKeeper(argv, { key, rpc = RPC, envExtra = {}, timeoutMs = 60_000 } = {}) {
   const child = spawn(process.execPath, [KEEPER, ...argv], {
-    env: { PATH: process.env.PATH, ARC_RPC_URL: rpc, PROTECTION_MANAGER: manager.address, KEEPER_PRIVATE_KEY: key ?? '', INTERVAL_MS: '1000', RECEIPT_TIMEOUT_MS: '20000', ...envExtra },
+    env: { PATH: process.env.PATH, ARC_RPC_URL: rpc, DEPLOYMENT_MANIFEST, PROTECTION_MANAGER: manager.address, KEEPER_PRIVATE_KEY: key ?? '', INTERVAL_MS: '1000', RECEIPT_TIMEOUT_MS: '20000', ...envExtra },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const lines = [];
@@ -360,7 +363,7 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
   ok(!k.lines.some((l) => JSON.stringify(l).includes('test-key')), '12b the Stork key never appears in the keeper log');
 }
 
-// 13. alert hook: a webhook receives low-gas and round-failure alerts; the URL never appears in the log
+// 13. alert hook: a webhook receives low-gas and rpc-errors alerts; the URL never appears in the log
 {
   const hooks = [];
   const hookSrv = createServer(async (req, res) => {
@@ -385,21 +388,21 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
   await new Promise((r) => proxy.listen(PROXY_PORT + 4, r));
   const k = runKeeper([], {
     key: KEYS[1], rpc: `http://127.0.0.1:${PROXY_PORT + 4}`, timeoutMs: 60_000,
-    envExtra: { ALERT_WEBHOOK_URL: hookUrl, ALERT_MIN_INTERVAL_MS: '0', MIN_GAS_USDC: '1000000000' },
+    envExtra: { ALERT_WEBHOOK_URL: hookUrl, ALERT_MIN_INTERVAL_MS: '0', MIN_GAS_USDC: '1000000000', RPC_ERROR_ALERT_AFTER: '1' },
   });
   for (let i = 0; i < 100 && !k.find('round').length; i++) await sleep(200);
   for (let i = 0; i < 50 && !hooks.some((h) => h.type === 'low-gas'); i++) await sleep(200);
   failing = true;
-  for (let i = 0; i < 100 && !hooks.some((h) => h.type === 'round-failure'); i++) await sleep(200);
+  for (let i = 0; i < 100 && !hooks.some((h) => h.type === 'rpc-errors'); i++) await sleep(200);
   k.child.kill('SIGTERM');
   await k.done;
   proxy.close(); hookSrv.close();
   const low = hooks.find((h) => h.type === 'low-gas');
-  const fail = hooks.find((h) => h.type === 'round-failure');
+  const fail = hooks.find((h) => h.type === 'rpc-errors');
   ok(!!low && low.source === 'hedgora-keeper' && typeof low.gasUsdc === 'number' && low.minGasUsdc === 1000000000 && typeof low.text === 'string' && low.text.length > 0,
     '13 alert hook: low gas balance posts a low-gas alert (with Slack text field) to the webhook', { type: low?.type, gasUsdc: low?.gasUsdc, text: low?.text });
   ok(!!fail && fail.source === 'hedgora-keeper' && fail.consecutiveFailures >= 1,
-    '13b alert hook: failing RPC posts a round-failure alert', { type: fail?.type, consecutiveFailures: fail?.consecutiveFailures });
+    '13b alert hook: failing RPC posts an rpc-errors alert after RPC_ERROR_ALERT_AFTER failed rounds', { type: fail?.type, consecutiveFailures: fail?.consecutiveFailures });
   ok(!k.lines.some((l) => JSON.stringify(l).includes('secret-hook-token')), '13c the webhook URL and its token never appear in the keeper log');
 }
 

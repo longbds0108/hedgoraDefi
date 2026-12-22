@@ -34,12 +34,14 @@ The keeper is a background worker: it needs no domain and no open port, only the
    | Name | Value | Secret |
    |---|---|---|
    | `KEEPER_PRIVATE_KEY` | the keeper wallet's key | yes |
-   | `PROTECTION_MANAGER` | `0x477f454357B245A74FBae66b62D9d4CC671F65b2` (ProtectionManager v4) | no |
+   | `PROTECTION_MANAGER` | leave unset: the manager comes from `deployments/arc-testnet-v5.json` in the image. If set, it must equal that manifest; v1 and v4 are refused | no |
    | `REFRESH_MOCK_FEEDS` | empty: the mock feeds belong to a separate feed-owner wallet, not the keeper | no |
-   | `ALERT_WEBHOOK_URL` | the alert receiver's URL (it carries a token) | yes |
+   | `ALERT_WEBHOOK_URL` | the alert receiver's URL (it carries a token); Discord, Slack or generic | no |
+   | `ALERT_FORMAT` | `generic` (default), `slack`, `discord`, or `telegram` | no |
+   | `ALERT_TELEGRAM_BOT_TOKEN`, `ALERT_TELEGRAM_CHAT_ID` | for `telegram` instead of the webhook URL | no |
    | `ALERT_MIN_INTERVAL_MS` | optional, default `60000` | no |
 
-   Set `PROTECTION_MANAGER` to v4. The keeper refuses to start with the deprecated v1 address (`0x9E9E…dCe8`), and logs `keeper started` with `chainId` and `manager` on every start. Do not set `HEALTH_PORT` on Railway: the service has no inbound port.
+   The image carries `deployments/arc-testnet-v5.json` (copied by `npm run sync:deployment` after the v5 deploy, then rebuild). The keeper refuses to start without a v5 manifest, and refuses v1 (`0x9E9E…dCe8`) and v4. It logs `keeper started` with `chainId`, `manager` and `deployment` on every start. Do not set `HEALTH_PORT` on Railway: the service has no inbound port.
 4. Deploy. The JSON log lines appear under Deployments → Logs.
 
 Deploy from the CLI (from `keeper/`, a linked Railway project): `railway up --detach`.
@@ -74,7 +76,12 @@ After it starts, check for the `keeper started` line (chainId 5042002 and the v2
 | `ROUND_MIN_INTERVAL_MS` | `2000` | Minimum time between rounds. Blocks that arrive during the wait are skipped; the next round reads the newest block. Arc's public RPC refuses bursts of reads (about 10 to 20 `eth_call` a second) |
 | `MAX_TX_PER_ROUND` | `5` | Upper bound on transactions per round |
 | `MIN_GAS_USDC` | `0.5` | Warn when the keeper's USDC (gas) balance falls below this |
-| `ALERT_WEBHOOK_URL` | empty | Optional webhook receiving JSON alerts for round failures, low gas, and stale prices; never logged. The JSON includes a `text` field, so a Slack incoming webhook accepts it as is |
+| `DEPLOYMENT_MANIFEST` | `deployments/arc-testnet-v5.json` | The v5 manifest the manager address comes from. Any other version is refused |
+| `ALERT_WEBHOOK_URL` | empty | Optional webhook for alerts: `rpc-errors` (after `RPC_ERROR_ALERT_AFTER` failed rounds in a row), `revert-streak` (after `REVERT_ALERT_AFTER` failed executions in a row), `low-gas`, `stale-price`. `generic` and `slack` send `text` plus fields; `discord` sends `content`; the URL is never logged |
+| `ALERT_FORMAT` | `generic` | `generic`, `slack`, `discord`, or `telegram` (needs the two Telegram variables below) |
+| `ALERT_TELEGRAM_BOT_TOKEN` / `ALERT_TELEGRAM_CHAT_ID` | empty | Telegram bot alerts through sendMessage. The token is redacted from any error text |
+| `RPC_ERROR_ALERT_AFTER` | `5` | Alert after this many failed rounds in a row |
+| `REVERT_ALERT_AFTER` | `3` | Alert after this many failed executions in a row |
 | `ALERT_MIN_INTERVAL_MS` | `60000` | Per-alert-key webhook rate limit |
 | `HEALTH_STALE_MS` | `5000` | `/health` returns 503 if no successful block round is recent |
 | `REFRESH_MOCK_FEEDS` | empty | Testnet only, see below |
@@ -86,7 +93,7 @@ After it starts, check for the `keeper started` line (chainId 5042002 and the v2
 | `STORK_REST_URL` | `https://rest.jp.stork-oracle.network` | Stork REST endpoint |
 | `STORK_FEE_WEI` | `1` | Value sent per update (Stork's on-chain fee on Arc is 1 wei) |
 | `RECEIPT_TIMEOUT_MS` | `60000` | How long to wait for a receipt before logging the execution as failed |
-| `HEALTH_PORT` | empty | Serve `GET /health` (includes latest block/source; 503 when stale or rounds fail) |
+| `HEALTH_PORT` | empty | Serve `GET /health` as JSON: `ok`, `chainId`, `manager`, `deployment`, `lastBlock`, `policiesTracked`, `lastSuccessAt`, `lastExecution`, `consecutiveFailures`, `consecutiveReverts`. 503 when stale or rounds fail. Any other path is 404 |
 | `KEEPER_ADDRESS` | empty | Dry-run only: report the gas balance of this address without a key |
 
 No Stork-priced market is deployed on Arc Testnet (no API key; see `docs/SOURCES.md`), so the Stork variables stay empty. Pyth Pro replaced Stork as the testnet price source on 2026-12-10 ("Pyth Pro source" below).
