@@ -8,6 +8,7 @@
   "scripts": {
     "build": "forge build",
     "test": "forge test -vv",
+    "test:scripts": "node --test script/test/chronicle-scripts.test.mjs",
     "fmt": "forge fmt"
   },
   "devDependencies": {
