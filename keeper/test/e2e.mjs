@@ -62,6 +62,13 @@ async function deploy(name, args = []) {
   const r = await pub.waitForTransactionReceipt({ hash });
   return { address: r.contractAddress, abi: a.abi };
 }
+// setKeeper is timelocked (24 h): queue, wait the delay on anvil, execute.
+async function setKeeperTimelocked(acct, c, keeper, allowed) {
+  await tx(acct, c, 'queueSetKeeper', [keeper, allowed]);
+  await rpc('evm_increaseTime', [86_400]);
+  await rpc('evm_mine');
+  await tx(acct, c, 'executeSetKeeper', [keeper, allowed]);
+}
 async function tx(acct, c, fn, args = []) {
   const { request } = await pub.simulateContract({ account: acct, address: c.address, abi: c.abi, functionName: fn, args });
   const hash = await w(acct).writeContract(request);
@@ -89,8 +96,8 @@ const executor = await deploy('RepayExecutor', [manager.address]);
 const DEPLOYMENT_MANIFEST = join(mkdtempSync(join(tmpdir(), 'hedgora-e2e-')), 'arc-testnet-v5.json');
 writeFileSync(DEPLOYMENT_MANIFEST, JSON.stringify({ version: 5, chainId: 5042002, core: { ProtectionManager: manager.address, ReserveVault: vault.address, RepayExecutor: executor.address }, keeper: { address: k1.address } }));
 await tx(admin, manager, 'bindExecutor', [executor.address]);
-await tx(admin, manager, 'setKeeper', [k1.address, true]);
-await tx(admin, manager, 'setKeeper', [k2.address, true]);
+await setKeeperTimelocked(admin, manager, k1.address, true);
+await setKeeperTimelocked(admin, manager, k2.address, true);
 await tx(admin, vault, 'bind', [manager.address, executor.address]);
 await tx(admin, usdc, 'mint', [admin.address, 1_000_000n * USD]);
 await tx(admin, usdc, 'approve', [market.address, 1_000_000n * USD]);
@@ -256,7 +263,7 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
 
 // 9. a non-allowlisted address runs, but skips a policy that opted into keeperOnly
 {
-  await tx(admin, manager, 'setKeeper', [k2.address, false]);
+  await setKeeperTimelocked(admin, manager, k2.address, false);
   await tx(alice, manager, 'updatePolicy', [1n, { ...params, dailyLimit: 2_000n * USD, keeperOnly: true }]);
   await warpFresh(31, 50_000n * 10n ** 8n); // HF 4,000 / 3,300 = 1.21
   const nonce = await pub.getTransactionCount({ address: k2.address });

@@ -29,6 +29,7 @@ import { parseRpcUrls, rpcHosts } from './rpc-urls.mjs';
 import { loadDeployment, REFUSED_MANAGERS } from './deployment.mjs';
 import { sendAlert, createStreak } from './alerts.mjs';
 import { parseOraclePairs, evaluateOracle, readOracle, DEFAULT_ORACLE_ALERT_AGE_SEC } from './oracle-watch.mjs';
+import { createPolicyIndex, parseShard, ownsPolicy } from './policy-index.mjs';
 
 const args = new Set(process.argv.slice(2));
 const ONCE = args.has('--once');
@@ -88,6 +89,12 @@ const STORK_ADAPTERS = new Map(env('STORK_ADAPTERS', '').split(',').map((s) => s
 // prices are further apart than the manager's maxDeviationBps.
 const ORACLE_PAIRS = parseOraclePairs(env('ORACLE_PAIRS', ''));
 const ORACLE_ALERT_AGE_SEC = Number(env('ORACLE_ALERT_AGE_SEC', String(DEFAULT_ORACLE_ALERT_AGE_SEC)));
+// Alert only: two sources of the same price further apart than this (bps). Does not change what executes.
+const ORACLE_ALERT_DEVIATION_BPS = Number(env('ORACLE_ALERT_DEVIATION_BPS', '200'));
+// Several instances may run: instance KEEPER_SHARD_INDEX of KEEPER_SHARD_COUNT sends only for its own policy ids.
+const SHARD = parseShard(env('KEEPER_SHARD_INDEX', ''), env('KEEPER_SHARD_COUNT', ''));
+// Policy ids come from PolicyCreated events, scanned from this block (no scan of 1..nextPolicyId).
+const INDEX_FROM_BLOCK = BigInt(env('INDEX_FROM_BLOCK', '0'));
 
 const SKIP = ['None', 'NotActive', 'Expired', 'Cooldown', 'AdapterDisabled', 'OwnerChanged', 'WrongToken', 'NoDebt', 'StalePrice', 'AboveTrigger', 'NothingToRepay', 'RepayTooSmall'];
 const pmAbi = parseAbi([
@@ -97,7 +104,7 @@ const pmAbi = parseAbi([
   'function maxOracleAge() view returns (uint256)',
   'function maxDeviationBps() view returns (uint256)',
   'function quote(uint256 id) view returns ((uint8 skip, uint256 hf, uint256 debt, uint256 desired, uint256 amount, uint256 tip))',
-  'function policy(uint256 id) view returns ((address owner, address token, uint8 status, uint32 version, uint64 lastExecutedAt, uint64 spentDay, uint256 spentToday, (address adapter, bytes32 positionId, uint256 trigger, uint256 target, uint256 maxPerExecution, uint256 dailyLimit, uint32 cooldown, uint64 expiry, uint16 tipBps, uint256 tipMax, bool keeperOnly) params))',
+  'function policy(uint256 id) view returns ((address owner, address token, uint8 status, uint32 version, uint64 lastExecutedAt, uint64 spendHead, uint256 spentWindow, (address adapter, bytes32 positionId, uint256 trigger, uint256 target, uint256 maxPerExecution, uint256 dailyLimit, uint32 cooldown, uint64 expiry, uint16 tipBps, uint256 tipMax, bool keeperOnly) params))',
   'function ADMIN_DELAY() view returns (uint256)',
   // v3: the caller passes the policy version it read with its quote; v2 (live until v3 replaces it) has no version.
   'function executeProtection(uint256 id, uint32 expectedVersion) returns (uint256 amount)',
@@ -211,6 +218,7 @@ if (!DRY) {
   allowlisted = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'isKeeper', args: [keeperAddress] });
 }
 // v3 managers (timelock + expectedVersion, shipped together) expose ADMIN_DELAY(); v2 does not.
+const policyIndex = createPolicyIndex({ fromBlock: INDEX_FROM_BLOCK, address: MANAGER, getLogs: (a) => pub.getLogs(a) });
 const VERSIONED = await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'ADMIN_DELAY' }).then(() => true, () => false);
 /** Arguments for executeProtection / executeProtectionWithPrice on this manager. */
 const execArgs = (id, version, priceUpdate) => (VERSIONED
@@ -432,14 +440,13 @@ const oracleDecimals = new Map();
 /** Reads the configured price pairs at the head block and alerts on staleness or disagreement. Never throws into a round. */
 async function watchOracles(head) {
   if (!ORACLE_PAIRS.length) return;
-  const maxDev = Number(await pub.readContract({ address: MANAGER, abi: pmAbi, functionName: 'maxDeviationBps', blockNumber: head.number }));
   for (const pair of ORACLE_PAIRS) {
     const key = `${pair.primary}:${pair.reference}`;
     const readings = {
       primary: await readOracle(pub, pair.primary, head.number, oracleDecimals),
       reference: await readOracle(pub, pair.reference, head.number, oracleDecimals),
     };
-    const r = evaluateOracle({ readings, now: Number(head.timestamp), maxAgeSec: ORACLE_ALERT_AGE_SEC, maxDeviationBps: maxDev });
+    const r = evaluateOracle({ readings, now: Number(head.timestamp), maxAgeSec: ORACLE_ALERT_AGE_SEC, maxDeviationBps: ORACLE_ALERT_DEVIATION_BPS });
     log('info', 'oracle', { pair: key, primaryPrice: readings.primary?.price?.toString() ?? null, primaryAgeSec: r.primaryAgeSec ?? null, referenceAgeSec: r.referenceAgeSec ?? null, deviationBps: r.deviationBps });
     const produced = new Map(r.alerts.map((a) => [`${a.type}|${a.name ?? ''}`, a]));
     for (const [type, name] of [['oracle-stale', 'primary'], ['oracle-stale', 'reference'], ['oracle-deviation', '']]) {
@@ -462,8 +469,11 @@ async function round(blockNumber) {
   ]);
   const feeds = MOCK_FEEDS.length ? await refreshFeeds(maxAge, now) : [];
 
-  const ids = []; for (let i = 1n; i < next; i++) ids.push(i);
-  state.policiesTracked = ids.length;
+  // Index from PolicyCreated events up to this block. An RPC error here fails the round like any other read.
+  const indexed = await policyIndex.sync(blk.number);
+  if (indexed < Number(next) - 1) log('warn', 'policy index is behind nextPolicyId; it catches up on the next round', { indexed, nextPolicyId: next.toString() });
+  const ids = policyIndex.ids().filter((id) => ownsPolicy(id, SHARD));
+  state.policiesTracked = indexed;
   const head = blockNumber === undefined ? await pub.getBlock() : blk;
   // Read policy status together, then quote every active policy in a single Multicall3 snapshot.
   let policyRows = [];
@@ -546,7 +556,7 @@ async function round(blockNumber) {
     state.lastGasUsdc = gasUsdc;
   }
   log('info', 'round', {
-    block: head.number, blockTime: Number(head.timestamp), paused, maxOracleAge: Number(maxAge), policies: ids.length,
+    block: head.number, blockTime: Number(head.timestamp), paused, maxOracleAge: Number(maxAge), policies: indexed, shard: `${SHARD.index}/${SHARD.count}`, owned: ids.length,
     skips, live: watch, executable: ready.map((r) => r.id), feeds, gasUsdc,
     lastSuccessAt: state.lastSuccessAt, ms: Date.now() - t0,
   });
