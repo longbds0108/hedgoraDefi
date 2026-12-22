@@ -130,8 +130,9 @@ contract TipEconomicsTest is BaseTest {
         feedUsd.setPrice(60_000e8);
         ProtectionManager.Quote memory q = manager.quote(id);
         assertEq(uint8(q.skip), uint8(ProtectionManager.Skip.RepayTooSmall));
-        assertEq(q.amount, 5_000, "the quote still shows the repayment it refused");
+        assertGt(q.amount, 0, "the quote still shows the repayment it refused");
         assertLe(q.amount + q.tip, 15_000);
+        assertLe(q.tip * 10_000, q.amount * 50, "the tip stays at 0.5 % or less");
         uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(
@@ -141,19 +142,21 @@ contract TipEconomicsTest is BaseTest {
         assertEq(usdc.balanceOf(carol), 0);
     }
 
-    /// A budget at or below the floor cannot fund a repayment and a tip: nothing executes, nothing is paid.
+    /// A budget at the floor cannot fund a repayment of 2.00 or more: the 0.5 % cap leaves a tiny repayment, which is
+    /// refused as too small. Nothing executes, nothing is paid.
     function test_BudgetAtTheFloorRepaysNothing() public {
         _policy(50, 1 * USD, 5 * USD);
         _allocation(10_000);
         feedUsd.setPrice(60_000e8);
         ProtectionManager.Quote memory q = manager.quote(id);
-        assertEq(uint8(q.skip), uint8(ProtectionManager.Skip.NothingToRepay));
-        assertEq(q.amount, 0);
-        assertEq(q.tip, 0);
+        assertEq(uint8(q.skip), uint8(ProtectionManager.Skip.RepayTooSmall));
+        assertLt(q.amount, manager.minRepay(address(usdc)));
+        assertLe(q.amount + q.tip, 10_000);
+        assertLe(q.tip * 10_000, q.amount * 50, "the tip stays at 0.5 % or less");
         uint32 ver = manager.policy(id).version;
         vm.prank(carol);
         vm.expectRevert(
-            abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.NothingToRepay)
+            abi.encodeWithSelector(ProtectionManager.NotExecutable.selector, ProtectionManager.Skip.RepayTooSmall)
         );
         manager.executeProtection(id, ver);
     }

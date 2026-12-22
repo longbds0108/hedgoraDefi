@@ -59,7 +59,7 @@ contract DailyWindowTest is BaseTest {
         assertEq(manager.remainingDaily(id), 0, "still inside");
         vm.warp(first + 1 days); // exactly 24 hours after the first spend: it leaves the window
         assertEq(manager.remainingDaily(id), 1_000 * USD, "1,000 released");
-        assertEq(vault.allocation(id), 1_500 * USD, "the allocation (3,500) is the absolute cap: 2,000 spent");
+        assertEq(vault.allocation(id), 2_000 * USD, "the allocation (3,500) is the absolute cap: 1,500 spent in all");
     }
 
     // ------------------------------------------------------------------ release after 24 hours
@@ -67,7 +67,8 @@ contract DailyWindowTest is BaseTest {
     /// A spend made at T is released at T + 24 h, not at the next UTC midnight.
     function test_SpendOlderThan24HoursIsReleased() public {
         id = _policy(1_000 * USD, 1_000 * USD, 5_000 * USD);
-        vm.warp((block.timestamp / 1 days) * 1 days + 13 hours); // 13:00 UTC: mid-day, far from midnight
+        // 13:00 UTC of the next day: forward from setUp (warping back would make the loan's accrual negative)
+        vm.warp((block.timestamp / 1 days + 1) * 1 days + 13 hours);
         feedUsd.setPrice(6_000e8);
         uint256 t = block.timestamp;
         assertEq(_spend(id), 1_000 * USD);

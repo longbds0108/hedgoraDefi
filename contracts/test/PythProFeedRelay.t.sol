@@ -250,16 +250,16 @@ contract PythProFeedRelayTest is Test {
         vm.prank(owner);
         usd.executeReleaseFeed(owner);
         assertEq(usdFeed.owner(), owner);
-        // while released, relayed prices cannot land
+        // while released, relayed prices cannot land (a quote time now: the 24 h wait has passed the old one)
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(usd)));
-        usd.relay(_btc(T0, 47_000e8));
+        usd.relay(_btc(block.timestamp, 47_000e8));
         // the owner moves the price by hand, then gives the feed back
         vm.startPrank(owner);
         usdFeed.setPrice(30_000e8);
         usdFeed.transferOwnership(address(usd));
         vm.stopPrank();
-        vm.warp(T0 + 1);
-        usd.relay(_btc(T0 + 1, 47_000e8));
+        vm.warp(block.timestamp + 1);
+        usd.relay(_btc(block.timestamp, 47_000e8));
         (int256 a,) = _answer(usdFeed);
         assertEq(a, 47_000e8);
     }

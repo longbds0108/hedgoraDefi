@@ -300,7 +300,8 @@ contract PermissionlessTest is BaseTest {
         assertLe(q.tip, pct > floor ? pct : floor, "tipBps or the floor");
         uint256 maxPct = (q.amount * manager.MAX_TIP_BPS()) / 10_000;
         if (maxPct >= floor) assertLe(q.tip, maxPct, "0.5 % once the amount is large");
-        if (bps > 0 && q.amount >= floor) assertGe(q.tip, floor, "floor paid");
+        // the floor is paid unless 0.5 % of a small repayment is lower than the floor
+        if (bps > 0 && q.amount >= floor) assertGe(q.tip, maxPct < floor ? maxPct : floor, "floor paid, or the 0.5 % cap when lower");
         if (bps == 0) assertEq(q.tip, 0, "no tip unless offered");
     }
 

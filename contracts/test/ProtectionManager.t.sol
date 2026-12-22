@@ -75,7 +75,7 @@ contract ProtectionManagerTest is BaseTest {
         assertEq(uint8(manager.quote(id).skip), uint8(ProtectionManager.Skip.Cooldown));
     }
 
-    function test_DailyLimitAndUtcDayReset() public {
+    function test_DailyLimitRefillsAfter24Hours() public {
         vm.prank(alice);
         manager.increaseAllocation(id, 1_000 * USD); // allocation 2,500, free 0
         ProtectionManager.Params memory p = _params(adapterUsd, alice);
@@ -85,15 +85,17 @@ contract ProtectionManagerTest is BaseTest {
 
         feedUsd.setPrice(60_000e8);
         assertEq(_execute(id), 1_000 * USD); // debt 3,000
+        vm.warp(block.timestamp + 60); // cooldown
 
         feedUsd.setPrice(40_000e8); // HF 1.0667, desired 1,000
         ProtectionManager.Quote memory q = manager.quote(id);
         assertEq(q.desired, 1_000 * USD);
         assertEq(q.amount, 500 * USD, "daily limit leaves 500");
         assertEq(_execute(id), 500 * USD);
+        vm.warp(block.timestamp + 60); // cooldown
         assertEq(uint8(manager.quote(id).skip), uint8(ProtectionManager.Skip.NothingToRepay));
 
-        _warpFresh(1 days); // new UTC day
+        _warpFresh(1 days); // 24 hours after both spends: the window is empty again
         assertEq(manager.remainingDaily(id), 1_500 * USD);
         assertEq(_execute(id), 500 * USD); // reaches target: debt 2,000 at HF 1.60
         assertEq(marketUsd.debtOf(alice), 2_000 * USD);

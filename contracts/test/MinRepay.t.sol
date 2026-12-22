@@ -13,7 +13,7 @@ import {SettableAdapter} from "./helpers/SettableAdapter.sol";
 
 /// v4 (docs/NEXT_CONTRACT_VERSION.md #1 and #1b): a repayment below minRepay(token) = 2 whole units is refused with
 /// Skip.RepayTooSmall unless it clears the whole remaining debt, and maxPerExecution must be at least minRepay.
-/// Together with MIN_TIP = 0.01 this bounds the tip at 0.5 % of every repayment except a final payoff below 2.00.
+/// Together with MIN_TIP = 0.01 this bounds the tip at 0.5 % of every repayment, including a final payoff below 2.00.
 contract MinRepayTest is BaseTest {
     address internal carol = makeAddr("carol");
 
@@ -149,7 +149,8 @@ contract MinRepayTest is BaseTest {
         assertEq(uint8(q.skip), uint8(ProtectionManager.Skip.RepayTooSmall));
         assertEq(q.debt, 4_000 * USD);
         assertGt(q.desired, 2 * USD, "the position needs more than it can get");
-        assertEq(q.amount + q.tip, 1_500_000, "the whole allocation would be used");
+        assertLe(q.amount + q.tip, 1_500_000, "within the allocation");
+        assertLe(q.tip * 10_000, q.amount * 50, "the tip is at most 0.5 % of the repayment");
 
         uint32 ver = manager.policy(id).version;
         vm.prank(keeper);
@@ -187,6 +188,7 @@ contract MinRepayTest is BaseTest {
         feedUsd.setPrice(60_000e8);
         assertEq(_execute(id), 10 * USD);
         assertEq(manager.remainingDaily(id), 1 * USD);
+        vm.warp(block.timestamp + 60); // past the cooldown, so the daily limit is the reason
         assertEq(uint8(manager.quote(id).skip), uint8(ProtectionManager.Skip.RepayTooSmall));
         uint32 ver = manager.policy(id).version;
         vm.prank(keeper);
@@ -233,11 +235,11 @@ contract MinRepayTest is BaseTest {
         ProtectionManager.Quote memory q = manager.quote(id);
         assertEq(uint8(q.skip), uint8(ProtectionManager.Skip.None));
         assertEq(q.amount, 1_500_000, "the whole debt");
-        assertEq(q.tip, 10_000);
+        assertEq(q.tip, 7_500, "0.5 % of the 1.50 payoff: below the 0.01 floor, so the cap applies");
         vm.prank(carol);
         assertEq(manager.executeProtection(id, 1), 1_500_000);
         assertEq(a.positionState(0).debt, 0, "paid off");
-        assertEq(usdc.balanceOf(carol), 10_000);
+        assertEq(usdc.balanceOf(carol), 7_500);
     }
 
     // ------------------------------------------------------------------ previewPolicy

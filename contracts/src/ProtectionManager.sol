@@ -202,6 +202,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         uint64 at;
         uint192 amount;
     }
+    // slither-disable-next-line uninitialized-state (a mapping to dynamic arrays: _recordSpend pushes into it, empty is the start state)
     mapping(uint256 => SpendRecord[]) private _spends;
     /// @notice Refunds a caller could not receive when the price update was refunded (pull, see withdrawRefund).
     mapping(address => uint256) public refundOf;
@@ -903,7 +904,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         }
 
         q.hf = _hf(s);
-        if (q.hf > p.trigger) return _skip(q, Skip.AboveTrigger);
+        // Cooldown is reported ahead of AboveTrigger: an above-trigger loan has no repayment to exempt from the wait
+        if (q.hf > p.trigger) return _skip(q, coolingDown ? Skip.Cooldown : Skip.AboveTrigger);
 
         uint256 budget = _min(_min(vault.allocation(id), p.maxPerExecution), remainingDaily(id));
         (q.desired, q.amount, q.tip) =
