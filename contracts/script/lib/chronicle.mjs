@@ -44,7 +44,7 @@ export const MANAGER_ABI = parseAbi([
   'function isAdapter(address) view returns (bool)',
   'function maxOracleAge() view returns (uint256)',
   'function maxDeviationBps() view returns (uint256)',
-  'function priceSources(address) view returns (address primary, address refFeed)',
+  'function sourcesOf(address) view returns (address[])',
 ]);
 
 const short = (e) => String(e?.shortMessage || e?.message || e).split('\n')[0];
@@ -174,12 +174,12 @@ export async function buildRedeployPlan({ client, manifest, deployer, managerAdd
   if (maxAge > BigInt(MAX_FEED_AGE_SEC)) problems.push(`maxOracleAge is ${maxAge} s, above the 1-hour limit for the Chronicle path`);
   let hasSources = true;
   try {
-    await client.readContract({ address: managerAddress, abi: MANAGER_ABI, functionName: 'priceSources', args: [zeroAddress] });
+    await client.readContract({ address: managerAddress, abi: MANAGER_ABI, functionName: 'sourcesOf', args: [zeroAddress] });
   } catch {
     hasSources = false;
   }
-  if (!hasSources) problems.push('the target ProtectionManager has no priceSources (it is v4): deploy v5 before this redeploy');
-  info.push(`target ProtectionManager ${managerAddress}: old adapter enabled ${enabled}, maxOracleAge ${maxAge} s, priceSources ${hasSources ? 'present' : 'absent (v4)'}`);
+  if (!hasSources) problems.push('the target ProtectionManager has no sourcesOf (it is v4 or an older v5): deploy the current v5 before this redeploy');
+  info.push(`target ProtectionManager ${managerAddress}: old adapter enabled ${enabled}, maxOracleAge ${maxAge} s, sourcesOf ${hasSources ? 'present' : 'absent (v4 or older v5)'}`);
 
   // 3. the Chronicle feed, read as the zero address
   const cFeed = await readFeed(client, chronicle.address);
@@ -217,7 +217,7 @@ export async function buildRedeployPlan({ client, manifest, deployer, managerAdd
     `  4. whitelist the adapter on the Chronicle feed: whitelist-chronicle.mjs with ADAPTER_ADDRESS=${predicted.adapter} (selfKiss(${chronicle.address}, adapter))`,
     `  5. fund the new market with EURC liquidity, as the existing EUR market was funded (amount: owner decision)`,
     `  6. ProtectionManager.queueSetAdapter(${predicted.lendingAdapter}, true); wait ${ADMIN_DELAY_SEC / 3600} h; executeSetAdapter(${predicted.lendingAdapter}, true)`,
-    `  7. ProtectionManager.queuePriceSources(${predicted.lendingAdapter}, primary ${predicted.adapter}, refFeed ${reference}); wait ${ADMIN_DELAY_SEC / 3600} h; executePriceSources(same args)`,
+    `  7. ProtectionManager.queuePriceSources(${predicted.lendingAdapter}, [primary ${predicted.adapter}, reference ${reference}]); wait ${ADMIN_DELAY_SEC / 3600} h; executePriceSources(same args)`,
     '  8. the keeper: add "<new adapter>:<reference>" to ORACLE_PAIRS and restart it (after the owner agrees)',
     '  9. the manifest: a new version with the new market (not written by this script)',
     '',
@@ -230,7 +230,7 @@ export async function buildRedeployPlan({ client, manifest, deployer, managerAdd
     `  [ ] raw read of ${chronicle.address} from a non-whitelisted account reverts NotTolled (the whitelist is needed)`,
     `  [ ] new market: feed() = new adapter, lt() = ${lt}, collateralToken = cirBTC, debtToken = EURC`,
     `  [ ] new lending adapter: market() = new market`,
-    `  [ ] ProtectionManager: isAdapter(new lending adapter) = true; priceSources(new lending adapter) = (new adapter, ${reference})`,
+    `  [ ] ProtectionManager: isAdapter(new lending adapter) = true; sourcesOf(new lending adapter) = [new adapter, ${reference}]`,
     `  [ ] ProtectionManager: maxOracleAge() <= ${MAX_FEED_AGE_SEC} s; maxDeviationBps() = 200`,
     '  [ ] keeper log: an "oracle" line for the new pair, no oracle-stale or oracle-deviation alert',
     '  [ ] previewPolicy on the new adapter gives the same numbers as the market in the app',

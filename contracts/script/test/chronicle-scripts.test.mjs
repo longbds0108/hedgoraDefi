@@ -66,7 +66,7 @@ function mockClient({ feeds = {}, reverting = new Set(), tolled = {}, manager = 
       if (functionName === 'isAdapter') return true;
       if (functionName === 'maxOracleAge') return m.maxOracleAge;
       if (functionName === 'maxDeviationBps') return m.maxDeviationBps;
-      if (functionName === 'priceSources') {
+      if (functionName === 'sourcesOf') {
         if (!m.v5) throw new Error('execution reverted (no such function on v4)');
         return [ADAPTER, MANIFEST.testnetMocks.MockFeedCirBtcEur];
       }
@@ -190,7 +190,7 @@ test('redeploy plan on v4: names the old and expected addresses, the timelock an
   assert.match(text, /queuePriceSources/);
   assert.match(text, new RegExp(`wait ${ADMIN_DELAY_SEC / 3600} h`));
   assert.match(text, /Verify after deploy/);
-  assert.ok(problems.some((p) => /no priceSources/.test(p)), 'v4 manager is a blocker');
+  assert.ok(problems.some((p) => /no sourcesOf/.test(p)), 'v4 manager is a blocker');
   assert.match(text, /BLOCKERS/);
 });
 

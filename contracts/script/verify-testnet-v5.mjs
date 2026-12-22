@@ -90,18 +90,20 @@ if (chron) {
 
 // ---- price sources: queued per market adapter; executable 24 h after the queue transaction
 const PS_ABI = parseAbi([
-  'function priceSources(address) view returns (address primary, address refFeed)',
+  'function sourcesOf(address) view returns (address[])',
   'function readyAt(bytes32) view returns (uint256)',
 ]);
 for (const e of m.priceSources?.entries ?? []) {
   const ad = getAddress(e.adapter);
-  const [primary, refFeed] = await pub.readContract({ address: manager, abi: PS_ABI, functionName: 'priceSources', args: [ad] });
+  const list = await pub.readContract({ address: manager, abi: PS_ABI, functionName: 'sourcesOf', args: [ad] });
+  const wanted = [e.primary, e.reference].map((x) => getAddress(x));
   const ready = Number(await pub.readContract({ address: manager, abi: PS_ABI, functionName: 'readyAt', args: [e.opId] }));
   const iso = new Date(ready * 1000).toISOString();
   if (chainNow < ready) {
     check(`price sources ${e.market}: queued, executable after ${iso}`, ready > 0 && ready === e.readyAt, e.opId);
   } else {
-    check(`price sources ${e.market}: set (primary Pyth Pro, reference Chronicle)`, getAddress(primary) === getAddress(e.primary) && getAddress(refFeed) === getAddress(e.reference), `${primary} / ${refFeed}`);
+    const same = list.length === wanted.length && list.every((x, i) => getAddress(x) === wanted[i]);
+    check(`price sources ${e.market}: set in order (primary Pyth Pro, then Chronicle)`, same, list.join(' / '));
   }
 }
 check('not paused', !(await pub.readContract({ address: manager, abi: mgrAbi, functionName: 'paused' })));

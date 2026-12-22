@@ -119,6 +119,7 @@ const artifact = (name) => {
 const ARTIFACTS = {
   vault: artifact('ReserveVault'),
   manager: artifact('ProtectionManager'),
+  picker: artifact('PriceSourcePicker'),
   executor: artifact('RepayExecutor'),
   chronicle: artifact('ChroniclePriceAdapter'),
 };
@@ -140,6 +141,7 @@ if (!selfKisserCode || selfKisserCode === '0x') { console.error(`No code at Self
 
 const plan = [
   ['deploy ReserveVault', `tokens [${tokens.join(', ')}]`],
+  ['deploy PriceSourcePicker', 'library, linked into ProtectionManager before its deploy'],
   ['deploy ProtectionManager', `vault, admin ${deployer?.address ?? '(deployer)'}, maxOracleAge ${MAX_ORACLE_AGE}, ${adapters.length} adapters`],
   ['deploy RepayExecutor', 'manager'],
   ['manager.bindExecutor', 'executor'],
@@ -195,10 +197,25 @@ async function deploy(a, args, label) {
   const r = await sendRaw({ data: encodeDeployData({ abi: a.abi, bytecode: a.bytecode.object, args }) }, `deploy ${label}`);
   return { address: getAddress(r.contractAddress), abi: a.abi };
 }
+// Foundry leaves a placeholder where a linked library's address goes; linkReferences gives its byte range in the bytecode.
+function linkLibrary(a, libName, libAddress) {
+  let hex = a.bytecode.object.replace(/^0x/, '');
+  let found = 0;
+  for (const libs of Object.values(a.bytecode.linkReferences ?? {})) {
+    for (const ref of libs[libName] ?? []) {
+      hex = hex.slice(0, ref.start * 2) + libAddress.slice(2).toLowerCase() + hex.slice((ref.start + ref.length) * 2);
+      found++;
+    }
+  }
+  if (found === 0) throw new Error(`no link reference to ${libName} in ${a.abi ? 'the artifact' : 'bytecode'}`);
+  if (hex.includes('__$')) throw new Error(`unlinked library placeholder left after linking ${libName}`);
+  return { ...a, bytecode: { object: `0x${hex}` } };
+}
 const call = (c, fn, args, label) => sendRaw({ to: c.address, data: encodeFunctionData({ abi: c.abi, functionName: fn, args }) }, label ?? fn);
 
 const vault = await deploy(ARTIFACTS.vault, [tokens], 'ReserveVault');
-const manager = await deploy(ARTIFACTS.manager, [vault.address, deployer.address, MAX_ORACLE_AGE, adapters], 'ProtectionManager');
+const picker = await deploy(ARTIFACTS.picker, [], 'PriceSourcePicker');
+const manager = await deploy(linkLibrary(ARTIFACTS.manager, 'PriceSourcePicker', picker.address), [vault.address, deployer.address, MAX_ORACLE_AGE, adapters], 'ProtectionManager');
 const executor = await deploy(ARTIFACTS.executor, [manager.address], 'RepayExecutor');
 await call(manager, 'bindExecutor', [executor.address]);
 await call(vault, 'bind', [manager.address, executor.address], 'vault.bind');
@@ -235,10 +252,11 @@ for (const name of ['USD', 'EUR']) {
 const priceSources = [];
 for (const s of sourcePlan) {
   const ref = s.chron === CHRON_USD ? chronAdapter.USD : chronAdapter.EUR;
+  const list = [s.primary, ref.address]; // priority order: the primary first, then the Chronicle reference
   const opId = await pub.readContract({
-    address: manager.address, abi: manager.abi, functionName: 'priceSourcesOpId', args: [s.adapter, s.primary, ref.address],
+    address: manager.address, abi: manager.abi, functionName: 'priceSourcesOpId', args: [s.adapter, list],
   });
-  const queue = await call(manager, 'queuePriceSources', [s.adapter, s.primary, ref.address], `queuePriceSources ${s.key}`);
+  const queue = await call(manager, 'queuePriceSources', [s.adapter, list], `queuePriceSources ${s.key}`);
   const queuedAt = Number((await pub.getBlock({ blockNumber: queue.blockNumber })).timestamp);
   const readyAt = Number(await pub.readContract({ address: manager.address, abi: manager.abi, functionName: 'readyAt', args: [opId] }));
   priceSources.push({

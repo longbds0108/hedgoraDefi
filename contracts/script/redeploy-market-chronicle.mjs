@@ -10,7 +10,7 @@
  * Environment:
  *   SOURCE_MANIFEST     the manifest of the current market. Default deployments/arc-testnet.json (v4).
  *   MANAGER_ADDRESS     the ProtectionManager the new adapter would be enabled on. Default: the manifest's (v4).
- *                       The plan is a blocker until this is a v5 manager (it has priceSources).
+ *                       The plan is a blocker until this is a v5 manager (it has sourcesOf).
  *   DEPLOYER_ADDRESS    the account that would deploy. Default: the manifest's deployer. Only its address is read.
  *   ARC_RPC_URL         default https://rpc.testnet.arc.io
  */
