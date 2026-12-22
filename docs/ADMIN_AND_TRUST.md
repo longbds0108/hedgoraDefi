@@ -15,7 +15,10 @@ Testnet (v2) and Arc Mainnet were built before the timelock: their admin changes
 | Cancel a queued change (`cancel(opId)`) | Immediately | No |
 | `pause()` | Immediately; each pause ends by itself after 7 days; from v4 the next pause can start only 7 days after the previous one ended; from v5 only 30 days after its scheduled end | No |
 | `unpause()` | Immediately | No |
-| Allowlist or remove a keeper (`setKeeper`) | Immediately | No |
+| Allowlist or remove a keeper (`queueSetKeeper`, then `executeSetKeeper`) | 24 h after queueing (14-day window); cancellable | No |
+| Change the gas tip factor (`queueSetGasTipMultiplier`, then `executeSetGasTipMultiplier`), 1.0 to 3.0 | 24 h after queueing | No |
+| Release a relay's feed (`queueReleaseFeed`, then `executeReleaseFeed`), relays only | 24 h after queueing; testnet relays only | No |
+| Rescue a stray token from an adapter (`rescue`) | Immediately, by the rescuer only (set once by the deployer) | No |
 | Bind the RepayExecutor (`bindExecutor`) | Once, at deployment; cannot be changed | No |
 | Transfer ownership (`transferOwnership`, then `acceptOwnership` by the new owner) | When the new owner accepts | No |
 
@@ -93,8 +96,8 @@ Tests: `test/AdminTimelock.t.sol`, including `testFuzz_FreeBalanceAlwaysWithdraw
   policy. An adapter reports the position (owner, debt, collateral value, LT, price time), and
   `RepayExecutor` checks the repayment through that same adapter. An adapter that lies can therefore take what one
   execution may spend. The damage is bounded by the policy's own limits:
-  - per execution: `min(allocation, maxPerExecution, dailyLimit - spentToday)`, tip included;
-  - per day: `dailyLimit`;
+  - per execution: `min(allocation, maxPerExecution, dailyLimit - spent in the last 24 hours)`, tip included;
+  - per rolling 24 hours: `dailyLimit` (repayments and tips of the last 24 hours);
   - in total: the policy's allocation (the rest of the owner's reserve is not reachable);
   - in time: `cooldown` between executions.
 
@@ -108,7 +111,7 @@ Tests: `test/AdminTimelock.t.sol`, including `testFuzz_FreeBalanceAlwaysWithdraw
 - **Testnet mocks.** On Arc Testnet the lending markets and price feeds are Hedgora's own mocks. The feed owner sets
   the price, and the market owner sets the borrow rate (capped at 100 % a year). They exist to show the flow on a
   chain with no lending protocol. They are not a trust model for real markets.
-- **Keepers.** `setKeeper` is immediate. It matters only for policies that opted into `keeperOnly`. If the admin
+- **Keepers.** A keeper change takes 24 h (`queueSetKeeper`, then `executeSetKeeper`). It matters only for policies that opted into `keeperOnly`. If the admin
   removes every keeper, those policies stop executing until their owner sets `keeperOnly = false` with `updatePolicy`
   (immediate, not paused). Policies without `keeperOnly` (the default) can be executed by anyone.
 - **Ownership.** `renounceOwnership` (inherited from OpenZeppelin `Ownable`) would freeze the adapter list and the

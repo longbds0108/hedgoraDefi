@@ -184,3 +184,14 @@ Tests: `contracts/test/ChroniclePrice.t.sol`; the real feeds are read in `contra
 - Unaudited. Arc Testnet is live; Arc Mainnet is for integration testing and read-only in the app.
 - No sample data in the app: every balance, position and event is read from chain, and a failed read is shown as a failure.
 - No keys in the repository. Keys come from environment variables or a Foundry keystore.
+
+## Limits, alerts and operations (v5)
+
+- **Daily limit:** a rolling 24-hour window. Each repayment and tip counts for 24 hours from when it was made.
+- **Cooldown:** at least 60 seconds. A full payoff of the debt is never held back by the cooldown.
+- **Tip:** at least 0.01 USDC and at least the gas cost (basefee × 300,000 gas × 1.4, adjustable within 1.0 to 3.0 through a 24 h timelock), never above 0.5 % of the repayment.
+- **Admin changes:** keeper changes, feed releases and the tip factor take 24 hours. See [docs/ADMIN_AND_TRUST.md](docs/ADMIN_AND_TRUST.md).
+- **Keeper:** indexes policies from `PolicyCreated` events. Several instances can run with `KEEPER_SHARD_INDEX` and `KEEPER_SHARD_COUNT`. The watchdog (`keeper/watchdog.mjs`) alerts when a keeper has not finished a round for an hour. The keeper alerts when a feed is older than 30 minutes or the two price sources are more than 200 bps apart.
+- **Incidents:** [docs/INCIDENT_RUNBOOK.md](docs/INCIDENT_RUNBOOK.md). **Security reports:** [SECURITY.md](SECURITY.md).
+- **Threat model:** [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). Arc Mainnet contracts are deployed for integration testing only; the app is read-only there.
+
