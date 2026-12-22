@@ -1,0 +1,336 @@
+{
+  "deprecated": true,
+  "deprecatedAt": "2026-12-22",
+  "supersededBy": {
+    "file": "deployments/arc-testnet-v5.json",
+    "ProtectionManager": "0xD9414Dabe1fFB447cB60449d8D7CeF820e1732a5",
+    "ReserveVault": "0xE10DF4859f00E308BfE9eE27A799791A6EC740bC",
+    "RepayExecutor": "0xbe87EfC1FD3F778Cf2D9f2E4671FbB272656eCfc",
+    "deployBlock": 78693478
+  },
+  "reason": "Deployed from an earlier build whose price-source API was pair-based (queuePriceSources(adapter, primary, refFeed)). The source on branch v5/hardening-items-1-13 uses the list API, so keeper and web ABIs did not match it. Redeployed from the current source on 2026-12-22. Its keeper and price-source queues are not executed. Its policy counter was 1 when superseded (no user policies). It is refused by the keeper and is not used by the web app or the scripts.",
+  "notExecutable": [
+    "queueSetKeeper (opId 0x0ecbfc31\u2026, readyAt 1798017885)",
+    "queuePriceSources for cirbtc-usdc, cirbtc-eurc, mock-usdc, mock-eurc (readyAt 1798017894 to 1798017910)"
+  ],
+  "chronicleAdaptersReused": "the Chronicle adapters of this manifest are reused by the new v5 (same build, checked by bytecode)",
+  "version": 5,
+  "network": "arc-testnet",
+  "chainId": 5042002,
+  "deployedAt": "2026-12-22T09:25:12.649Z",
+  "deployBlock": 78647104,
+  "compiler": {
+    "solc": "0.8.28",
+    "optimizer": true,
+    "runs": 200,
+    "evmVersion": "cancun",
+    "tool": "forge build + script/deploy-testnet-v5.mjs"
+  },
+  "audited": false,
+  "admin": {
+    "address": null,
+    "interimOwner": "0xB154F7928c3C38b2e44AaED02b63ee47952228Be",
+    "status": "Testnet: the deployer 0xB154F7928c3C38b2e44AaED02b63ee47952228Be remains owner. A mainnet deployment would use a new multisig."
+  },
+  "deployer": {
+    "address": "0xB154F7928c3C38b2e44AaED02b63ee47952228Be",
+    "note": "v5 testnet deployer; owner only, same as v4 (deployments/arc-testnet.json)."
+  },
+  "execution": "permissionless by default; per-policy keeperOnly opt-in; optional executor tip (<= 50 bps, tipMax), paid from the policy allocation after the repayment is verified",
+  "keeper": {
+    "address": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
+    "isKeeper": false,
+    "queuedAt": 1797931485,
+    "executableAt": "2026-12-23T09:24:45.000Z",
+    "mockFeedOwner": false
+  },
+  "feedOwner": {
+    "address": "0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4",
+    "note": "owns the two Pyth Pro relays, which own the two mock price feeds since 2026-12-10 (pythProRelays); can releaseFeed for a proof run. Not the keeper.",
+    "verified": "owner() read on both feeds on 2026-12-10 after the handover to the relays",
+    "feeds": {
+      "MockFeedCirBtcUsd": "0x468998a279834cfe5c60133e471c29c4663001a9",
+      "MockFeedCirBtcEur": "0xd4c2dca97f4ee6363783fbc201b79d7a7dae46d2"
+    }
+  },
+  "contract": "v5: Morpho repay by shares; tip budget maxPerExecution - tip >= minRepay; an expired policy is closed on renewal; top-ups refused when expired; PAUSE_COOLDOWN 30 days from the scheduled end of a pause; daily window documented (2 x dailyLimit across midnight); two-source check: a stale reference is not compared, so it never blocks; ChroniclePriceAdapter reports 8 decimals (divides the 18-decimal Chronicle answer); AaveV4Adapter repays by balance change (experimental, not deployed).",
+  "core": {
+    "ProtectionManager": "0x7Bd6DA958c0b0479b1Eac0BCeBA386B0E6eD0109",
+    "ReserveVault": "0x1F3b44009eeFfa1c8272a367E7924eAAcA17a23a",
+    "RepayExecutor": "0x11f8ebE1669Db2Cc13ADA6A55c57A612eE5583c4"
+  },
+  "chronicle": {
+    "selfKisser": "0xDecd203Ef38DEce4553Fc9fD5C570c26bD34B07F",
+    "adapters": {
+      "USD": "0x2E4E1017699EecE3251503D4081FC8C52f63B9A9",
+      "EUR": "0x3b639b5824F9aDD76B5Cbe52d150F4825f3E6Ff7"
+    },
+    "feeds": {
+      "CIRBTC/USD": "0x791CdfE4251B55D89081a45A1cbBEA521767097d",
+      "CIRBTC/EUR": "0xA86aa49C9533F87Da825A37635afcA2e53F6DF28"
+    },
+    "decimals": 8,
+    "whitelisted": [
+      {
+        "pair": "CIRBTC/USD",
+        "feed": "0x791CdfE4251B55D89081a45A1cbBEA521767097d",
+        "adapter": "0x2E4E1017699EecE3251503D4081FC8C52f63B9A9",
+        "tolled": true
+      },
+      {
+        "pair": "CIRBTC/EUR",
+        "feed": "0xA86aa49C9533F87Da825A37635afcA2e53F6DF28",
+        "adapter": "0x3b639b5824F9aDD76B5Cbe52d150F4825f3E6Ff7",
+        "tolled": true
+      }
+    ],
+    "reads": {
+      "USD": {
+        "answer": "4658590000000",
+        "updatedAt": 1796996901,
+        "decimals": 8
+      },
+      "EUR": {
+        "answer": "4307659000000",
+        "updatedAt": 1796994328,
+        "decimals": 8
+      }
+    },
+    "notWhitelisted": {
+      "CIRBTC/USDC": "0xAd1C417C4bc9f037Fc61DC3fbDc999e501155960",
+      "EURC/USD": "0x4640b2AF58f6Efc32b524C61e59C99d3845aD7C1",
+      "note": "no v5 adapter reads these two feeds, so no selfKiss was sent for them"
+    },
+    "freshness": "The Chronicle answers were stale when deployed. A stale reference is not compared (ProtectionManager._oracle), so it does not block execution. When Chronicle updates again, queue the primary switch to Chronicle with queuePriceSources if wanted."
+  },
+  "priceSources": {
+    "maxDeviationBps": 200,
+    "maxOracleAgeSec": 900,
+    "primary": "Pyth Pro mock feeds (relay-owned)",
+    "reference": "ChroniclePriceAdapter",
+    "entries": [
+      {
+        "market": "cirbtc-usdc",
+        "adapter": "0xc8e46b19490712163f1F25F62902c3A79Fb49847",
+        "primary": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C",
+        "primaryPair": "CIRBTC/USD",
+        "reference": "0x2E4E1017699EecE3251503D4081FC8C52f63B9A9",
+        "referenceFeed": "0x791CdfE4251B55D89081a45A1cbBEA521767097d",
+        "opId": "0x791b32413a2df56c1eb357317f6ccea2a9188c621f7c672878165e6a197035f3",
+        "queuedAt": 1797931494,
+        "readyAt": 1798017894,
+        "readyAtIso": "2026-12-23T09:24:54.000Z"
+      },
+      {
+        "market": "cirbtc-eurc",
+        "adapter": "0xBc533482d459D28076BC4BAed5aC75B3186EdE45",
+        "primary": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5",
+        "primaryPair": "CIRBTC/EUR",
+        "reference": "0x3b639b5824F9aDD76B5Cbe52d150F4825f3E6Ff7",
+        "referenceFeed": "0xA86aa49C9533F87Da825A37635afcA2e53F6DF28",
+        "opId": "0xdc228869c6f0caa38432f564a04334aa02fdee0abd0c6e01efaeabb2e804deb3",
+        "queuedAt": 1797931496,
+        "readyAt": 1798017896,
+        "readyAtIso": "2026-12-23T09:24:56.000Z"
+      },
+      {
+        "market": "mock-usdc",
+        "adapter": "0xca8C814E0F2e63331765CF16154F7a655AD2d4CC",
+        "primary": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C",
+        "primaryPair": "CIRBTC/USD",
+        "reference": "0x2E4E1017699EecE3251503D4081FC8C52f63B9A9",
+        "referenceFeed": "0x791CdfE4251B55D89081a45A1cbBEA521767097d",
+        "opId": "0xb5c48778739fbcff764907b73046f605f9535134a154812ea9a877c20e822c94",
+        "queuedAt": 1797931498,
+        "readyAt": 1798017898,
+        "readyAtIso": "2026-12-23T09:24:58.000Z"
+      },
+      {
+        "market": "mock-eurc",
+        "adapter": "0x8fEe8884068d0DECA3D937231Bf9b41EB428A7cC",
+        "primary": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5",
+        "primaryPair": "CIRBTC/EUR",
+        "reference": "0x3b639b5824F9aDD76B5Cbe52d150F4825f3E6Ff7",
+        "referenceFeed": "0xA86aa49C9533F87Da825A37635afcA2e53F6DF28",
+        "opId": "0x53c7445c4ab9de8a30543c5f8dcddc73e3e82c105456ffb5f2a27d3927e2da34",
+        "queuedAt": 1797931510,
+        "readyAt": 1798017910,
+        "readyAtIso": "2026-12-23T09:25:10.000Z"
+      }
+    ]
+  },
+  "rescuer": {
+    "status": "none in v5: no Morpho or Aave adapter is deployed; ChroniclePriceAdapter holds no funds and has no rescuer"
+  },
+  "pythProRelays": {
+    "note": "PythProFeedRelay owns each mock feed and writes only prices signed by Pyth Pro (verified on chain by the Pyth Pro contract). Anyone may relay; keeper/feed-refresher.mjs does with MOCK_PRICE_SOURCE=pyth-pro. The owner (the feed owner wallet) can releaseFeed for a proof run.",
+    "pythPro": "0xACeA761c27A909d4D3895128EBe6370FDE2dF481",
+    "feeds": {
+      "btcUsd": "Crypto.BTC/USD (1)",
+      "eurUsd": "FX.EUR/USD (327)"
+    },
+    "maxDelaySec": 120,
+    "maxQuoteAgeSec": 259200,
+    "owner": "0x0B9559b67F06F9e04F88423c6d67F3cA715DB4c4",
+    "cirBtcUsd": "0x468998a279834cfe5c60133e471c29c4663001a9",
+    "cirBtcEur": "0xd4c2dca97f4ee6363783fbc201b79d7a7dae46d2",
+    "deployedAt": "2026-12-10T15:29:53.829Z"
+  },
+  "testnetMocks": {
+    "note": "TESTNET MOCKS: the price feeds and lending markets are Hedgora mocks, not real protocols or oracles. cirBTC markets use Circle's official testnet cirBTC as collateral; mcirBTC markets use a mintable test token (fallback).",
+    "MockCirBTC": "0xFf5049a4D872E71E4C1B47e46b22A6D07d16D9E6",
+    "MockFeedCirBtcUsd": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C",
+    "MockFeedCirBtcEur": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5",
+    "markets": [
+      {
+        "key": "cirbtc-usdc",
+        "collateral": "cirBTC",
+        "collateralAddress": "0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF",
+        "debt": "USDC",
+        "market": "0x3C278e121A4115e62D855955f99ca390FD4ECa2E",
+        "adapter": "0xc8e46b19490712163f1F25F62902c3A79Fb49847",
+        "feed": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C"
+      },
+      {
+        "key": "cirbtc-eurc",
+        "collateral": "cirBTC",
+        "collateralAddress": "0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF",
+        "debt": "EURC",
+        "market": "0xb7E3579dfc334cc1847CFDB698c05a056d998909",
+        "adapter": "0xBc533482d459D28076BC4BAed5aC75B3186EdE45",
+        "feed": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5"
+      },
+      {
+        "key": "mock-usdc",
+        "collateral": "mcirBTC",
+        "collateralAddress": "0xFf5049a4D872E71E4C1B47e46b22A6D07d16D9E6",
+        "debt": "USDC",
+        "market": "0xC1b1240B831a01648aD767f5f74e1c4e8D945544",
+        "adapter": "0xca8C814E0F2e63331765CF16154F7a655AD2d4CC",
+        "feed": "0x5B234eFa8e6A9A2De78C123B4db39c147711263C"
+      },
+      {
+        "key": "mock-eurc",
+        "collateral": "mcirBTC",
+        "collateralAddress": "0xFf5049a4D872E71E4C1B47e46b22A6D07d16D9E6",
+        "debt": "EURC",
+        "market": "0x37a1850c36A7ea6383B720c6Ad2FfcCF530169cB",
+        "adapter": "0x8fEe8884068d0DECA3D937231Bf9b41EB428A7cC",
+        "feed": "0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5"
+      }
+    ],
+    "reusedFrom": "v4 (deployments/arc-testnet.json): same tokens, markets, feeds and adapters, enabled in the v5 ProtectionManager constructor"
+  },
+  "tokens": {
+    "USDC": {
+      "address": "0x3600000000000000000000000000000000000000",
+      "decimals": 6
+    },
+    "EURC": {
+      "address": "0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a",
+      "decimals": 6
+    },
+    "cirBTC": {
+      "address": "0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF",
+      "decimals": 8,
+      "source": "Circle testnet cirBTC, docs.arc.io contract-addresses"
+    }
+  },
+  "notDeployed": {
+    "StorkPriceAdapter": "ready, not deployed: Stork BTCUSD on Arc Testnet is 166.7 days old and fresh signed updates need a Stork API key (docs/SOURCES.md)",
+    "MorphoBlueAdapter": "ready, not deployed: Morpho Blue has no Arc Testnet deployment (it is on Arc Mainnet)",
+    "AaveV4Adapter": "ready, not deployed: Aave V4 has no Arc deployment"
+  },
+  "previousCore": {
+    "version": 4,
+    "ProtectionManager": "0x477f454357B245A74FBae66b62D9d4CC671F65b2",
+    "ReserveVault": "0xfBf76f90a15229e6c1De55286067c7E5BA85C1db",
+    "RepayExecutor": "0x8c82333fa9ACbC88131a1fa09E89ac7A50e2508d",
+    "note": "still live for read, revoke and withdraw; v4 policies are not migrated"
+  },
+  "transactions": [
+    {
+      "label": "deploy ReserveVault",
+      "tx": "0x5573803f2a991cae068a7c57b20d6e6e3aa4f69a69179142eb8102788d0bc68b",
+      "block": 78647104
+    },
+    {
+      "label": "deploy ProtectionManager",
+      "tx": "0xa4e062617af71b6d825ac236f199d04d05283ab733c9e267cb407f3b83b15902",
+      "block": 78647109
+    },
+    {
+      "label": "deploy RepayExecutor",
+      "tx": "0xa044cf30f7f9018cb2f30e1d4b8dd6de5873d9fc13a080463fc9b3975cc9cbd7",
+      "block": 78647113
+    },
+    {
+      "label": "bindExecutor",
+      "tx": "0x2df4126254536156cc0c352328455927a1884147f37cf29d4beb66ee01e2ea13",
+      "block": 78647116
+    },
+    {
+      "label": "vault.bind",
+      "tx": "0x01c384fdfe5ad973059a7eadfe2cc367481c3fb527b4d770cb7acd22b52f06bc",
+      "block": 78647119
+    },
+    {
+      "label": "queueSetKeeper (keeperOnly; executeSetKeeper after ADMIN_DELAY)",
+      "tx": "0x654e8ebfb25493127650d518b822eccbf8c382c0beda0e01fad2ab1f5dcc66e9",
+      "block": 78647121
+    },
+    {
+      "label": "deploy ChroniclePriceAdapter CIRBTC/USD",
+      "tx": "0xed34df2398c7a7bf345e1e9e3a4de513deb7d0628f0244fb77e8dd3f0e027e58",
+      "block": 78647125
+    },
+    {
+      "label": "deploy ChroniclePriceAdapter CIRBTC/EUR",
+      "tx": "0xaf5901f36523f46e9a37da3b55564a4bee63b80fba43e6c87a189b37fadaee8e",
+      "block": 78647129
+    },
+    {
+      "label": "selfKiss CIRBTC/USD",
+      "tx": "0x1658ea1c0684215c68aabaf6c5ea9e8ce443365186bbc4920b0dbf7cc318a143",
+      "block": 78647132
+    },
+    {
+      "label": "selfKiss CIRBTC/EUR",
+      "tx": "0xa2c514a3f927e86c91c8325bfd53cb7c1028b23785bc606d9ca5ce1a12472753",
+      "block": 78647135
+    },
+    {
+      "label": "queuePriceSources cirbtc-usdc",
+      "tx": "0x9cca268e1f9bb9f6aa1cf12a371842a60e5d4f598b688b6b4f7094c1941e9c32",
+      "block": 78647139
+    },
+    {
+      "label": "queuePriceSources cirbtc-eurc",
+      "tx": "0xb2ef5c5ea9f9d07e16f8bdaaa714745636ba02f860b7e70f6e546aa05bfb67b4",
+      "block": 78647143
+    },
+    {
+      "label": "queuePriceSources mock-usdc",
+      "tx": "0x147b859d2154bb894c5d700cfbebb54bc5dd6d3b76f56a92301aff0e7f4a22da",
+      "block": 78647147
+    },
+    {
+      "label": "queuePriceSources mock-eurc",
+      "tx": "0x45cdb341062795879dd463237fdef9b96d37a22f6c09f734ce20e9e298b48462",
+      "block": 78647170
+    }
+  ],
+  "verification": "pending",
+  "checks": {
+    "adaptersEnabled": true,
+    "executorBound": true,
+    "vaultBound": true,
+    "pauseCooldown30d": true,
+    "minRepayUsdc2": true,
+    "keeperQueued": true,
+    "keeperAllowlisted": false,
+    "chronicleWhitelisted": true,
+    "priceSourcesQueued": true,
+    "checkedAt": "2026-12-22"
+  }
+}

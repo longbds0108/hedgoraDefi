@@ -2,8 +2,8 @@
   "version": 5,
   "network": "arc-testnet",
   "chainId": 5042002,
-  "deployedAt": "2026-12-22T09:25:12.649Z",
-  "deployBlock": 78647104,
+  "deployedAt": "2026-12-22T15:51:23.913Z",
+  "deployBlock": 78693478,
   "compiler": {
     "solc": "0.8.28",
     "optimizer": true,
@@ -25,8 +25,8 @@
   "keeper": {
     "address": "0xeB547BF08F04bcF8911dCCD0989175513a9E0089",
     "isKeeper": false,
-    "queuedAt": 1797931485,
-    "executableAt": "2026-12-23T09:24:45.000Z",
+    "queuedAt": 1797954674,
+    "executableAt": "2026-12-23T15:51:14.000Z",
     "mockFeedOwner": false
   },
   "feedOwner": {
@@ -40,9 +40,9 @@
   },
   "contract": "v5: Morpho repay by shares; tip budget maxPerExecution - tip >= minRepay; an expired policy is closed on renewal; top-ups refused when expired; PAUSE_COOLDOWN 30 days from the scheduled end of a pause; daily window documented (2 x dailyLimit across midnight); two-source check: a stale reference is not compared, so it never blocks; ChroniclePriceAdapter reports 8 decimals (divides the 18-decimal Chronicle answer); AaveV4Adapter repays by balance change (experimental, not deployed).",
   "core": {
-    "ProtectionManager": "0x7Bd6DA958c0b0479b1Eac0BCeBA386B0E6eD0109",
-    "ReserveVault": "0x1F3b44009eeFfa1c8272a367E7924eAAcA17a23a",
-    "RepayExecutor": "0x11f8ebE1669Db2Cc13ADA6A55c57A612eE5583c4"
+    "ProtectionManager": "0xD9414Dabe1fFB447cB60449d8D7CeF820e1732a5",
+    "ReserveVault": "0xE10DF4859f00E308BfE9eE27A799791A6EC740bC",
+    "RepayExecutor": "0xbe87EfC1FD3F778Cf2D9f2E4671FbB272656eCfc"
   },
   "chronicle": {
     "selfKisser": "0xDecd203Ef38DEce4553Fc9fD5C570c26bD34B07F",
@@ -55,6 +55,10 @@
       "CIRBTC/EUR": "0xA86aa49C9533F87Da825A37635afcA2e53F6DF28"
     },
     "decimals": 8,
+    "reused": {
+      "USD": true,
+      "EUR": true
+    },
     "whitelisted": [
       {
         "pair": "CIRBTC/USD",
@@ -101,10 +105,10 @@
         "primaryPair": "CIRBTC/USD",
         "reference": "0x2E4E1017699EecE3251503D4081FC8C52f63B9A9",
         "referenceFeed": "0x791CdfE4251B55D89081a45A1cbBEA521767097d",
-        "opId": "0x791b32413a2df56c1eb357317f6ccea2a9188c621f7c672878165e6a197035f3",
-        "queuedAt": 1797931494,
-        "readyAt": 1798017894,
-        "readyAtIso": "2026-12-23T09:24:54.000Z"
+        "opId": "0x310e1429d76c1e27352c51f4cc81ada20e8078bc1e8309740ebb1f512f4cbaaf",
+        "queuedAt": 1797954677,
+        "readyAt": 1798041077,
+        "readyAtIso": "2026-12-23T15:51:17.000Z"
       },
       {
         "market": "cirbtc-eurc",
@@ -113,10 +117,10 @@
         "primaryPair": "CIRBTC/EUR",
         "reference": "0x3b639b5824F9aDD76B5Cbe52d150F4825f3E6Ff7",
         "referenceFeed": "0xA86aa49C9533F87Da825A37635afcA2e53F6DF28",
-        "opId": "0xdc228869c6f0caa38432f564a04334aa02fdee0abd0c6e01efaeabb2e804deb3",
-        "queuedAt": 1797931496,
-        "readyAt": 1798017896,
-        "readyAtIso": "2026-12-23T09:24:56.000Z"
+        "opId": "0x337fa4ad474137a00ee659d23bd875200e216dcf5aa1e1128deb044c13fd993f",
+        "queuedAt": 1797954678,
+        "readyAt": 1798041078,
+        "readyAtIso": "2026-12-23T15:51:18.000Z"
       },
       {
         "market": "mock-usdc",
@@ -125,10 +129,10 @@
         "primaryPair": "CIRBTC/USD",
         "reference": "0x2E4E1017699EecE3251503D4081FC8C52f63B9A9",
         "referenceFeed": "0x791CdfE4251B55D89081a45A1cbBEA521767097d",
-        "opId": "0xb5c48778739fbcff764907b73046f605f9535134a154812ea9a877c20e822c94",
-        "queuedAt": 1797931498,
-        "readyAt": 1798017898,
-        "readyAtIso": "2026-12-23T09:24:58.000Z"
+        "opId": "0x041bac64c178a6060564652b6f045393641b63c209dc321e7aff29d28e5a8730",
+        "queuedAt": 1797954680,
+        "readyAt": 1798041080,
+        "readyAtIso": "2026-12-23T15:51:20.000Z"
       },
       {
         "market": "mock-eurc",
@@ -137,10 +141,10 @@
         "primaryPair": "CIRBTC/EUR",
         "reference": "0x3b639b5824F9aDD76B5Cbe52d150F4825f3E6Ff7",
         "referenceFeed": "0xA86aa49C9533F87Da825A37635afcA2e53F6DF28",
-        "opId": "0x53c7445c4ab9de8a30543c5f8dcddc73e3e82c105456ffb5f2a27d3927e2da34",
-        "queuedAt": 1797931510,
-        "readyAt": 1798017910,
-        "readyAtIso": "2026-12-23T09:25:10.000Z"
+        "opId": "0x942ea6ddba71f11c3006e0bcdf693c553f7ac40df6578996723238bcc25c81ac",
+        "queuedAt": 1797954682,
+        "readyAt": 1798041082,
+        "readyAtIso": "2026-12-23T15:51:22.000Z"
       }
     ]
   },
@@ -233,76 +237,78 @@
     "RepayExecutor": "0x8c82333fa9ACbC88131a1fa09E89ac7A50e2508d",
     "note": "still live for read, revoke and withdraw; v4 policies are not migrated"
   },
+  "previousV5": {
+    "version": 5,
+    "deprecated": true,
+    "deprecatedAt": "2026-12-22T15:51:23.914Z",
+    "file": "deployments/arc-testnet-v5-deprecated.json",
+    "deployedAt": "2026-12-22T09:25:12.649Z",
+    "core": {
+      "ProtectionManager": "0x7Bd6DA958c0b0479b1Eac0BCeBA386B0E6eD0109",
+      "ReserveVault": "0x1F3b44009eeFfa1c8272a367E7924eAAcA17a23a",
+      "RepayExecutor": "0x11f8ebE1669Db2Cc13ADA6A55c57A612eE5583c4"
+    },
+    "chronicleAdapters": {
+      "USD": "0x2E4E1017699EecE3251503D4081FC8C52f63B9A9",
+      "EUR": "0x3b639b5824F9aDD76B5Cbe52d150F4825f3E6Ff7"
+    },
+    "reason": "Redeployed from the current source (list-API price sources). The superseded v5 used the pair API (queuePriceSources(adapter, primary, refFeed)), which the source on the branch does not have. Not used by the keeper, the web app or the scripts."
+  },
   "transactions": [
     {
       "label": "deploy ReserveVault",
-      "tx": "0x5573803f2a991cae068a7c57b20d6e6e3aa4f69a69179142eb8102788d0bc68b",
-      "block": 78647104
+      "tx": "0xb3b6b1ebd65a6d7d963e8f9c4dfa1733b4904f6be036b2d0cd296c8125fe4783",
+      "block": 78693478
+    },
+    {
+      "label": "deploy PriceSourcePicker",
+      "tx": "0x926a2bbbaea65c4cddca06a961b403f5d4ee7f58d7da1de7c5173434a9c10146",
+      "block": 78693482
     },
     {
       "label": "deploy ProtectionManager",
-      "tx": "0xa4e062617af71b6d825ac236f199d04d05283ab733c9e267cb407f3b83b15902",
-      "block": 78647109
+      "tx": "0xa7e810f1d3f8628622cf16f4426c1aea01d84243cbb6e3cf5ff11c614f63538f",
+      "block": 78693487
     },
     {
       "label": "deploy RepayExecutor",
-      "tx": "0xa044cf30f7f9018cb2f30e1d4b8dd6de5873d9fc13a080463fc9b3975cc9cbd7",
-      "block": 78647113
+      "tx": "0x0c2a892349e23707ec199e8df952d89b6317692c41d0c873f786006741a53f5a",
+      "block": 78693490
     },
     {
       "label": "bindExecutor",
-      "tx": "0x2df4126254536156cc0c352328455927a1884147f37cf29d4beb66ee01e2ea13",
-      "block": 78647116
+      "tx": "0x7245eee89aec2131d123b3454f300cba6676dfaa49bee05829fa2beb38b95270",
+      "block": 78693493
     },
     {
       "label": "vault.bind",
-      "tx": "0x01c384fdfe5ad973059a7eadfe2cc367481c3fb527b4d770cb7acd22b52f06bc",
-      "block": 78647119
+      "tx": "0x9cdc669a53403c079967369879acc74fdcaf1725c650dd3a967dd76c1e794934",
+      "block": 78693496
     },
     {
       "label": "queueSetKeeper (keeperOnly; executeSetKeeper after ADMIN_DELAY)",
-      "tx": "0x654e8ebfb25493127650d518b822eccbf8c382c0beda0e01fad2ab1f5dcc66e9",
-      "block": 78647121
-    },
-    {
-      "label": "deploy ChroniclePriceAdapter CIRBTC/USD",
-      "tx": "0xed34df2398c7a7bf345e1e9e3a4de513deb7d0628f0244fb77e8dd3f0e027e58",
-      "block": 78647125
-    },
-    {
-      "label": "deploy ChroniclePriceAdapter CIRBTC/EUR",
-      "tx": "0xaf5901f36523f46e9a37da3b55564a4bee63b80fba43e6c87a189b37fadaee8e",
-      "block": 78647129
-    },
-    {
-      "label": "selfKiss CIRBTC/USD",
-      "tx": "0x1658ea1c0684215c68aabaf6c5ea9e8ce443365186bbc4920b0dbf7cc318a143",
-      "block": 78647132
-    },
-    {
-      "label": "selfKiss CIRBTC/EUR",
-      "tx": "0xa2c514a3f927e86c91c8325bfd53cb7c1028b23785bc606d9ca5ce1a12472753",
-      "block": 78647135
+      "tx": "0x4bc0402850b56c9f2bbe2bead43a963f05b340ba5569aedfc5797446d8c994b5",
+      "block": 78693499
     },
     {
       "label": "queuePriceSources cirbtc-usdc",
-      "tx": "0x9cca268e1f9bb9f6aa1cf12a371842a60e5d4f598b688b6b4f7094c1941e9c32",
-      "block": 78647139
+      "tx": "0x11e157dbf4cd46b92fb83397f3ba3ca801034afa69d366a0b90b727994ddc5e3",
+      "block": 78693504
     },
     {
       "label": "queuePriceSources cirbtc-eurc",
-      "tx": "0xb2ef5c5ea9f9d07e16f8bdaaa714745636ba02f860b7e70f6e546aa05bfb67b4",
-      "block": 78647143
+      "tx": "0xea5150415924560a2d6fd0024c50f2de1816e4771bf4ef687d5da5b8ed6d6867",
+      "block": 78693507
     },
     {
       "label": "queuePriceSources mock-usdc",
-      "tx": "0x147b859d2154bb894c5d700cfbebb54bc5dd6d3b76f56a92301aff0e7f4a22da",
-      "block": 78647147
+      "tx": "0xac4d67897adb082cc3a1daaaca7b5b7fab01f8793e12a8c7ccadf6fbb3b63b9b",
+      "block": 78693510
     },
     {
       "label": "queuePriceSources mock-eurc",
-      "tx": "0x45cdb341062795879dd463237fdef9b96d37a22f6c09f734ce20e9e298b48462",
-      "block": 78647170
+      "tx": "0xbad28f9429946d27e50a2a84d99f6c0b19151af642b4edc9e0c7abb7496c943d",
+      "block": 78693514
     }
   ],
   "verification": "pending",

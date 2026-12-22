@@ -36,10 +36,7 @@ function fakeChain({ now, readyAt = {}, sendStatus = 'success', dropEffect = fal
         case 'priceSourcesOpId': return opIdOf('executePriceSources', args);
         case 'readyAt': return state.readyAt[args[0]] ?? 0;
         case 'isKeeper': return state.isKeeper[getAddress(args[0])] === true;
-        case 'priceSources': {
-          const s = state.sources[getAddress(args[0])];
-          return s ?? [ZERO, ZERO];
-        }
+        case 'sourcesOf': return state.sources[getAddress(args[0])] ?? [];
         default: throw new Error(`fake: unexpected read ${fn}`);
       }
     },
@@ -48,7 +45,7 @@ function fakeChain({ now, readyAt = {}, sendStatus = 'success', dropEffect = fal
       if (state.sendStatus !== 'success') return { hash: '0xdead', status: state.sendStatus, blockNumber: 1 };
       if (!state.dropEffect) {
         if (fn === 'executeSetKeeper') state.isKeeper[getAddress(args[0])] = args[1];
-        if (fn === 'executePriceSources') state.sources[getAddress(args[0])] = [args[1], args[2]];
+        if (fn === 'executePriceSources') state.sources[getAddress(args[0])] = args[1].map((a) => getAddress(a));
       }
       return { hash: `0x${String(state.sent.length).padStart(64, '0')}`, status: 'success', blockNumber: 100 + state.sent.length };
     },

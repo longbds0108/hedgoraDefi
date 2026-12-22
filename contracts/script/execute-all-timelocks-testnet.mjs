@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /**
  * One command for every queued v5 timelock on Arc Testnet (chain 5042002), after the last of them is ready:
- *   1. executeSetKeeper(keeper, true)           the keeper wallet becomes a keeper (readyAt 16:24:45 Vietnam time)
- *   2. executePriceSources for cirbtc-usdc, cirbtc-eurc, mock-usdc, mock-eurc (readyAt 16:24:54 to 16:25:10 Vietnam time)
- * All readyAt times are in the manifest. The run is all or nothing: it first checks every item on chain, and if any is not
- * ready yet it sends nothing and prints the plan with the time it can run. The last item is ready at 16:25:10 Vietnam
- * time on 23/12/2026, so run it at or after that time.
+ *   1. executeSetKeeper(keeper, true)           the keeper wallet becomes a keeper (readyAt 22:51:14 Vietnam time)
+ *   2. executePriceSources for cirbtc-usdc, cirbtc-eurc, mock-usdc, mock-eurc (readyAt 22:51:17 to 22:51:22 Vietnam time)
+ * All readyAt times are in the manifest (deployments/arc-testnet-v5.json). The run is all or nothing: it first checks every
+ * item on chain, and if any is not ready yet it sends nothing and prints the plan with the time it can run. The last item
+ * is ready at 22:51:22 Vietnam time on 23/12/2026, so run it at or after that time.
  *
  * Dry-run is the default. It prints the plan and the state of each item.
  *   node script/execute-all-timelocks-testnet.mjs            plan only
  *   node script/execute-all-timelocks-testnet.mjs --execute  sends the five transactions, in order, if all are ready
  *
- * After each transaction the on-chain effect is read back (isKeeper true; priceSources equal to the queued pair). The
+ * After each transaction the on-chain effect is read back (isKeeper true; sourcesOf equal to the queued list). The
  * transaction hashes are printed. Environment as in execute-set-keeper-testnet.mjs. The key is never printed.
  */
 import { dirname, join } from 'node:path';
@@ -63,7 +63,7 @@ console.log('');
 for (const r of out.results) console.log(`executed ${r.label}: tx ${r.hash} (block ${r.blockNumber})`);
 console.log(`isKeeper(${getAddress(manifest.keeper.address)}): ${await client.read('isKeeper', [manifest.keeper.address])}`);
 for (const e of manifest.priceSources.entries) {
-  const [p, rf] = await client.read('priceSources', [e.adapter]);
-  console.log(`priceSources ${e.market}: ${getAddress(p)} / ${getAddress(rf)}`);
+  const list = await client.read('sourcesOf', [e.adapter]);
+  console.log(`sourcesOf ${e.market}: [${list.map((a) => getAddress(a)).join(', ')}]`);
 }
 console.log('\nAll timelocks executed and read back.');

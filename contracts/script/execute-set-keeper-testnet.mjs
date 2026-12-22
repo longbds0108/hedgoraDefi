@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Executes the queued keeper change of the v5 deploy: executeSetKeeper(keeper, true) on the ProtectionManager, Arc Testnet
- * (chain 5042002). The change is executable from its readyAt (16:24:45 Vietnam time, 23/12/2026; see the manifest).
+ * (chain 5042002). The change is executable from its readyAt (22:51:14 Vietnam time, 23/12/2026; see the manifest).
  *
  * Dry-run is the default. It reads the chain and prints the state, the readyAt in UTC and Vietnam time, and the current
  * isKeeper. Nothing is signed or sent.

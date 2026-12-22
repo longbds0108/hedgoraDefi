@@ -20,15 +20,15 @@ export const MANAGER_ABI = parseAbi([
   'function executeSetKeeper(address keeper, bool allowed)',
   'function setKeeperOpId(address keeper, bool allowed) pure returns (bytes32)',
   'function isKeeper(address) view returns (bool)',
-  'function executePriceSources(address adapter, address primary, address refFeed)',
-  'function priceSourcesOpId(address adapter, address primary, address refFeed) pure returns (bytes32)',
-  'function priceSources(address adapter) view returns (address primary, address refFeed)',
+  'function executePriceSources(address adapter, address[] sources)',
+  'function priceSourcesOpId(address adapter, address[] sources) pure returns (bytes32)',
+  'function sourcesOf(address adapter) view returns (address[])',
   'function readyAt(bytes32 opId) view returns (uint256)',
   'function ADMIN_GRACE() view returns (uint256)',
   'function owner() view returns (address)',
 ]);
 
-/** "2026-12-23 16:24:54 ICT". Vietnam time is UTC+7 all year. */
+/** "2026-12-23 22:51:17 ICT". Vietnam time is UTC+7 all year. */
 export function ictText(sec) {
   return new Date((sec + ICT_OFFSET_SEC) * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' ICT';
 }
@@ -57,9 +57,13 @@ export function keeperItem(keeper) {
   return { kind: 'keeper', label: `executeSetKeeper ${args[0]}`, fn: 'executeSetKeeper', args, opFn: 'setKeeperOpId', opArgs: args };
 }
 
-/** One price-source change: executePriceSources(adapter, primary, reference), with the opId and the expected readyAt. */
+/**
+ * One price-source change: executePriceSources(adapter, [primary, reference]), the list API of the v5 source. The Chainlink
+ * slot is not in the list (checkSources rejects address 0). Carries the opId and the readyAt the manifest recorded.
+ */
 export function priceSourceItem(entry) {
-  const args = [getAddress(entry.adapter), getAddress(entry.primary), getAddress(entry.reference)];
+  const sources = [getAddress(entry.primary), getAddress(entry.reference)];
+  const args = [getAddress(entry.adapter), sources];
   return {
     kind: 'priceSources', label: `executePriceSources ${entry.market}`, fn: 'executePriceSources', args,
     opFn: 'priceSourcesOpId', opArgs: args, expectedOpId: entry.opId, expectedReadyAt: entry.readyAt,
@@ -93,8 +97,9 @@ export async function verifyItem(client, item) {
   if (item.kind === 'keeper') {
     return (await client.read('isKeeper', [item.args[0]])) === true;
   }
-  const [primary, refFeed] = await client.read('priceSources', [item.args[0]]);
-  return getAddress(primary) === item.args[1] && getAddress(refFeed) === item.args[2];
+  const list = await client.read('sourcesOf', [item.args[0]]);
+  const want = item.args[1];
+  return list.length === want.length && list.every((a, i) => getAddress(a) === want[i]);
 }
 
 /**

@@ -139,6 +139,50 @@ for (const f of chronPairs) {
 const selfKisserCode = await pub.getCode({ address: SELF_KISSER });
 if (!selfKisserCode || selfKisserCode === '0x') { console.error(`No code at SelfKisser ${SELF_KISSER}. Stopping.`); process.exit(2); }
 
+// ---- Chronicle adapters: reused when the adapter of the superseded v5 manifest is the same build (its runtime code matches
+// the artifact with the immutables masked) and reads the right feed. A reused adapter is not redeployed; it is selfKiss'd
+// only if it is not tolled yet. Otherwise it is deployed and whitelisted as before.
+const PREV_PATH = resolve(process.env.REUSE_CHRONICLE_FROM || join(CONTRACTS, 'deployments', 'arc-testnet-v5-deprecated.json'));
+const prev = existsSync(PREV_PATH) ? JSON.parse(readFileSync(PREV_PATH, 'utf8')) : null;
+const ADAPTER_VIEW_ABI = parseAbi([
+  'function source() view returns (address)',
+  'function decimals() view returns (uint8)',
+  'function description() view returns (string)',
+]);
+async function adapterMatches(address, feed, name) {
+  const code = await pub.getCode({ address });
+  if (!code || code === '0x') return false;
+  const art = ARTIFACTS.chronicle.deployedBytecode;
+  const want = art.object.slice(2).toLowerCase();
+  const got = code.slice(2).toLowerCase();
+  if (got.length !== want.length) return false;
+  const masked = new Set();
+  for (const refs of Object.values(art.immutableReferences ?? {})) {
+    for (const r of refs) for (let i = r.start; i < r.start + r.length; i++) masked.add(i);
+  }
+  for (let i = 0; i < want.length / 2; i++) {
+    if (masked.has(i)) continue;
+    if (got.slice(2 * i, 2 * i + 2) !== want.slice(2 * i, 2 * i + 2)) return false;
+  }
+  const [s, d, desc] = await Promise.all(['source', 'decimals', 'description'].map((functionName) => pub.readContract({ address, abi: ADAPTER_VIEW_ABI, functionName })));
+  const f = name === 'USD' ? CHRON_USD : CHRON_EUR;
+  return getAddress(s) === getAddress(f.address) && d === ADAPTER_DECIMALS && desc === `${f.name} (Chronicle)`;
+}
+const reuse = { USD: null, EUR: null };
+const prevAdapters = prev?.chronicle?.adapters ?? {};
+for (const name of ['USD', 'EUR']) {
+  if (prevAdapters[name] && await adapterMatches(getAddress(prevAdapters[name]), name === 'USD' ? CHRON_USD : CHRON_EUR, name)) {
+    reuse[name] = getAddress(prevAdapters[name]);
+  }
+}
+const chronPlan = ['USD', 'EUR'].flatMap((name) => {
+  const f = name === 'USD' ? CHRON_USD : CHRON_EUR;
+  return reuse[name]
+    ? [['reuse ChroniclePriceAdapter', `${name} ${reuse[name]}: same build, reads ${f.name}; selfKiss only if not tolled`]]
+    : [['deploy ChroniclePriceAdapter', `${f.name} feed ${f.address}, ${ADAPTER_DECIMALS} decimals`],
+      ['SelfKisser.selfKiss', `feed ${f.name}, who = the new ${name} adapter`]];
+});
+
 const plan = [
   ['deploy ReserveVault', `tokens [${tokens.join(', ')}]`],
   ['deploy PriceSourcePicker', 'library, linked into ProtectionManager before its deploy'],
@@ -147,10 +191,7 @@ const plan = [
   ['manager.bindExecutor', 'executor'],
   ['vault.bind', 'manager, executor'],
   ['manager.queueSetKeeper', `keeper ${keeper}, allowed after the 24 h timelock (executeSetKeeper)`],
-  ['deploy ChroniclePriceAdapter', `CIRBTC/USD feed ${CHRON_USD.address}, ${ADAPTER_DECIMALS} decimals`],
-  ['deploy ChroniclePriceAdapter', `CIRBTC/EUR feed ${CHRON_EUR.address}, ${ADAPTER_DECIMALS} decimals`],
-  ['SelfKisser.selfKiss', 'feed CIRBTC/USD, who = the USD adapter'],
-  ['SelfKisser.selfKiss', 'feed CIRBTC/EUR, who = the EUR adapter'],
+  ...chronPlan,
   ...sourcePlan.map((s) => ['manager.queuePriceSources', `${s.key}: primary ${s.primary} (Pyth Pro ${s.pair}), reference the Chronicle adapter, executable after 24 h`]),
 ];
 
@@ -226,6 +267,11 @@ const keeperQueuedAt = Number((await pub.getBlock({ blockNumber: keeperQueue.blo
 const chronAdapter = {};
 for (const f of chronPairs) {
   const name = f === CHRON_USD ? 'USD' : 'EUR';
+  if (reuse[name]) {
+    chronAdapter[name] = { address: reuse[name], abi: ARTIFACTS.chronicle.abi };
+    console.log(`reused ChroniclePriceAdapter ${f.name} at ${reuse[name]} (same build, no deploy)`);
+    continue;
+  }
   chronAdapter[name] = await deploy(ARTIFACTS.chronicle, [f.address, `${f.name} (Chronicle)`, ADAPTER_DECIMALS], `ChroniclePriceAdapter ${f.name}`);
 }
 
@@ -235,7 +281,9 @@ const ADAPTER_READ_ABI = parseAbi(['function latestRoundData() view returns (uin
 const whitelisted = [];
 for (const [name, f] of [['USD', CHRON_USD], ['EUR', CHRON_EUR]]) {
   const who = chronAdapter[name].address;
-  await sendRaw({ to: SELF_KISSER, data: encodeFunctionData({ abi: SELF_KISSER_ABI, functionName: 'selfKiss', args: [f.address, who] }) }, `selfKiss ${f.name}`);
+  const alreadyTolled = await pub.readContract({ address: f.address, abi: TOLLED_ABI, functionName: 'tolled', args: [who] });
+  if (alreadyTolled === true) console.log(`${name} adapter ${who} is already tolled on ${f.name}: no selfKiss sent`);
+  else await sendRaw({ to: SELF_KISSER, data: encodeFunctionData({ abi: SELF_KISSER_ABI, functionName: 'selfKiss', args: [f.address, who] }) }, `selfKiss ${f.name}`);
   const tolled = await pub.readContract({ address: f.address, abi: TOLLED_ABI, functionName: 'tolled', args: [who] });
   if (tolled !== true) throw new Error(`selfKiss did not whitelist ${who} on ${f.name} (tolled is ${tolled})`);
   whitelisted.push({ pair: f.name, feed: f.address, adapter: who, tolled });
@@ -252,7 +300,9 @@ for (const name of ['USD', 'EUR']) {
 const priceSources = [];
 for (const s of sourcePlan) {
   const ref = s.chron === CHRON_USD ? chronAdapter.USD : chronAdapter.EUR;
-  const list = [s.primary, ref.address]; // priority order: the primary first, then the Chronicle reference
+  // Priority order: the primary first, then the Chronicle reference. The Chainlink slot is left out: checkSources rejects
+  // address 0, and no third-party source is added (owner decision 2026-12-22).
+  const list = [s.primary, ref.address];
   const opId = await pub.readContract({
     address: manager.address, abi: manager.abi, functionName: 'priceSourcesOpId', args: [s.adapter, list],
   });
@@ -306,6 +356,7 @@ const manifest = {
     adapters: { USD: chronAdapter.USD.address, EUR: chronAdapter.EUR.address },
     feeds: { 'CIRBTC/USD': CHRON_USD.address, 'CIRBTC/EUR': CHRON_EUR.address },
     decimals: ADAPTER_DECIMALS,
+    reused: { USD: reuse.USD !== null, EUR: reuse.EUR !== null },
     whitelisted,
     reads: adapterReads,
     notWhitelisted: {
@@ -322,6 +373,16 @@ const manifest = {
   tokens: src.tokens,
   notDeployed: src.notDeployed,
   previousCore: { version: 4, ...src.core, note: 'still live for read, revoke and withdraw; v4 policies are not migrated' },
+  previousV5: prev ? {
+    version: 5,
+    deprecated: true,
+    deprecatedAt: new Date().toISOString(),
+    file: 'deployments/arc-testnet-v5-deprecated.json',
+    deployedAt: prev.deployedAt,
+    core: prev.core,
+    chronicleAdapters: prev.chronicle?.adapters ?? null,
+    reason: 'Redeployed from the current source (list-API price sources). The superseded v5 used the pair API (queuePriceSources(adapter, primary, refFeed)), which the source on the branch does not have. Not used by the keeper, the web app or the scripts.',
+  } : null,
   transactions: txs,
   verification: 'pending',
   checks: {

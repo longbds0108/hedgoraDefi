@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * Executes the four price-source changes queued by the v5 deploy (Arc Testnet, chain 5042002), one per market, each as
- * soon as its readyAt has passed. The configuration is the one queued on chain: primary = the market's Pyth Pro relay feed,
- * reference = the Chronicle adapter of the same pair, maxDeviationBps 200, maxOracleAge 900 s. Nothing is queued again and
- * the order of the sources is not changed.
+ * soon as its readyAt has passed. The configuration is the one queued on chain: the list [primary, reference], primary =
+ * the market's Pyth Pro relay feed, reference = the Chronicle adapter of the same pair, maxDeviationBps 200, maxOracleAge
+ * 900 s. Nothing is queued again and the order of the sources is not changed.
  *
- * The deployed ProtectionManager v5 has the two-argument-pair API (executePriceSources(adapter, primary, refFeed)), not
- * the list API in the current source. The calls below use the deployed signature; the opIds are checked against the
- * manifest before anything is sent.
+ * The ProtectionManager of this manifest uses the list API, executePriceSources(adapter, address[] sources), the same as the
+ * source on the branch. The opIds are checked against the manifest before anything is sent. scripts/execute-all-timelocks-
+ * testnet.mjs runs this and the keeper change in one command; this script is the same work for the four sources alone.
  *
  * Dry-run is the default. It reads the chain and prints, per market, the readyAt (UTC and Vietnam time), the chain time and
  * the state. Nothing is signed or sent.
@@ -33,9 +33,9 @@ const CHAIN_ID = 5042002;
 const MANIFEST = join(CONTRACTS, 'deployments', 'arc-testnet-v5.json');
 
 const ABI = parseAbi([
-  'function executePriceSources(address adapter, address primary, address refFeed)',
-  'function priceSourcesOpId(address adapter, address primary, address refFeed) view returns (bytes32)',
-  'function priceSources(address adapter) view returns (address primary, address refFeed)',
+  'function executePriceSources(address adapter, address[] sources)',
+  'function priceSourcesOpId(address adapter, address[] sources) pure returns (bytes32)',
+  'function sourcesOf(address adapter) view returns (address[])',
   'function readyAt(bytes32 opId) view returns (uint256)',
   'function owner() view returns (address)',
   'function maxOracleAge() view returns (uint256)',
@@ -51,8 +51,8 @@ function fromEnvFile(file, name) {
   return '';
 }
 const hex = (k) => (k.startsWith('0x') ? k : `0x${k}`);
-const ICT = (sec) => new Date(sec * 1000).toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' ICT';
-const UTC = (sec) => new Date(sec * 1000).toISOString().replace('T', ' ').replace('.000Z', ' UTC');
+const ICT = (sec) => new Date((sec + 7 * 3600) * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' ICT';
+const UTC = (sec) => new Date(sec * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const deployed = JSON.parse(readFileSync(MANIFEST, 'utf8'));
@@ -71,15 +71,16 @@ async function chainTime() {
 const plan = [];
 for (const e of entries) {
   const adapter = getAddress(e.adapter), primary = getAddress(e.primary), reference = getAddress(e.reference);
-  const opId = await pub.readContract({ address: manager, abi: ABI, functionName: 'priceSourcesOpId', args: [adapter, primary, reference] });
+  const sources = [primary, reference];
+  const opId = await pub.readContract({ address: manager, abi: ABI, functionName: 'priceSourcesOpId', args: [adapter, sources] });
   if (opId.toLowerCase() !== e.opId.toLowerCase()) throw new Error(`${e.market}: opId on chain ${opId} differs from the manifest ${e.opId}`);
   const readyAt = Number(await pub.readContract({ address: manager, abi: ABI, functionName: 'readyAt', args: [opId] }));
   if (readyAt !== e.readyAt) throw new Error(`${e.market}: readyAt on chain ${readyAt} differs from the manifest ${e.readyAt}`);
   const now = await chainTime();
-  const current = await pub.readContract({ address: manager, abi: ABI, functionName: 'priceSources', args: [adapter] });
-  plan.push({ market: e.market, adapter, primary, reference, opId, readyAt, current });
+  const current = await pub.readContract({ address: manager, abi: ABI, functionName: 'sourcesOf', args: [adapter] });
+  plan.push({ market: e.market, adapter, sources, opId, readyAt });
   const state = now >= readyAt ? 'READY' : `waits ${readyAt - now} s`;
-  console.log(`${e.market.padEnd(12)} readyAt ${UTC(readyAt)} = ${ICT(readyAt)} | ${state} | priceSources now: ${current[0]} / ${current[1]}`);
+  console.log(`${e.market.padEnd(12)} readyAt ${UTC(readyAt)} = ${ICT(readyAt)} | ${state} | sources now: [${current.join(', ') || 'none'}]`);
 }
 const now0 = await chainTime();
 console.log(`chain time now ${UTC(now0)} = ${ICT(now0)}`);
@@ -115,7 +116,7 @@ for (const p of plan) {
     console.log(`${p.market}: waiting ${wait} s more (until ${UTC(p.readyAt)})`);
     await sleep(Math.min(wait, 60) * 1000);
   }
-  const args = [p.adapter, p.primary, p.reference];
+  const args = [p.adapter, p.sources];
   // simulate first: a revert (for example TooEarly or a changed opId) stops before anything is signed
   await pub.call({ account: account.address, to: manager, data: encodeFunctionData({ abi: ABI, functionName: 'executePriceSources', args }) })
     .catch((e) => { throw new Error(`${p.market}: executePriceSources would revert: ${(e.shortMessage || e.message).split('\n')[0]}`); });
@@ -124,9 +125,9 @@ for (const p of plan) {
   const hash = await wal.sendTransaction(prep);
   const r = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
   if (r.status !== 'success') throw new Error(`${p.market}: executePriceSources reverted: ${hash}`);
-  const after = await pub.readContract({ address: manager, abi: ABI, functionName: 'priceSources', args: [p.adapter] });
-  const ok = getAddress(after[0]) === p.primary && getAddress(after[1]) === p.reference;
-  console.log(`${p.market.padEnd(12)} executed ${explorer}${hash} (block ${r.blockNumber}) | priceSources: ${after[0]} / ${after[1]} | ${ok ? 'OK' : 'MISMATCH'}`);
-  if (!ok) throw new Error(`${p.market}: priceSources after execute do not match the queued pair`);
+  const after = (await pub.readContract({ address: manager, abi: ABI, functionName: 'sourcesOf', args: [p.adapter] })).map((a) => getAddress(a));
+  const ok = after.length === p.sources.length && after.every((a, i) => a === p.sources[i]);
+  console.log(`${p.market.padEnd(12)} executed ${explorer}${hash} (block ${r.blockNumber}) | sources: [${after.join(', ')}] | ${ok ? 'OK' : 'MISMATCH'}`);
+  if (!ok) throw new Error(`${p.market}: sources after execute do not match the queued list`);
 }
 console.log('All four price-source changes are executed.');
