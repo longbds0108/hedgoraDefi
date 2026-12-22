@@ -274,17 +274,16 @@ const msgs = (r, m) => r.lines.filter((l) => l.msg === m);
   const edge = await run([], quietEnv, { killAfterMs: 4000 });
   ok(msgs(edge, 'price check').length >= 4 && asks() === a0 + 1 && await nonce() === n2, '8: the two sources disagree about the threshold: asked once, not every pass', { passes: msgs(edge, 'price check').length, asked: asks() - a0 });
 
-  // rate limited: one request per try, and the wait between tries doubles; it recovers by itself
+  // rate limited (HTTP 429): one request, no retry in the same pass, and at least 5 minutes before the next try
   prices = { 'BTC-USD': '54010.00', 'EUR-USD': '1.25' };
   pyth = { ...pyth, btc: 5_400_000_000_000n };
   limited = true;
   a0 = asks();
-  const reopen = setTimeout(() => { limited = false; }, 6500);
-  const lim = await run([], { ...quietEnv, PYTH_RETRY_SEC: '2' }, { killAfterMs: 24_000 });
-  clearTimeout(reopen);
-  const refusals = msgs(lim, 'price source failed; nothing sent');
-  ok(refusals.length >= 1 && refusals.length <= 3 && /HTTP 429/.test(refusals[0].error) && refusals.every((x, i) => x.nextTryInSec === 2 * 2 ** i), '8: rate limited: the wait doubles', refusals.map((x) => x.nextTryInSec));
-  ok(asks() === a0 + refusals.length + 1 && await priceOf(USD2) === 5_400_000_000_000n && await priceOf(EUR2) === 4_320_000_000_000n && await nonce() === n2 + 2, '8: reopened: one request updates both feeds', { asked: asks() - a0 });
+  const lim = await run([], quietEnv, { killAfterMs: 24_000 });
+  limited = false;
+  const refusals = msgs(lim, 'Pyth Pro rate limit (429); backing off, nothing sent');
+  ok(refusals.length === 1 && refusals[0].nextTryInSec >= 300 && asks() === a0 + 1, '8: rate limited: one request, then at least 5 minutes before the next try', { refusals: refusals.length, asks: asks() - a0, nextTryInSec: refusals[0]?.nextTryInSec ?? null });
+  ok(await nonce() === n2, '8: nothing is sent while the source is rate limited', { nonce: (await nonce()).toString() });
 
   // the free price cannot be read: the age of the feeds still counts
   const keep = prices;

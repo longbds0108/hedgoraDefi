@@ -66,6 +66,8 @@ const PRICE_SOURCE = env('MOCK_PRICE_SOURCE', 'coinbase');
 const COINBASE_URL = env('PRICE_SOURCE_BASE_URL', 'https://api.coinbase.com');
 const PYTH_URL = env('PYTH_PRO_BASE_URL', PYTH_PRO_URL);
 const PYTH_RETRY_SEC = Number(env('PYTH_RETRY_SEC', '60'));
+// After a Pyth Pro rate limit (HTTP 429) the source is left alone for at least this long; never less than 5 minutes.
+const PYTH_RATE_LIMIT_BACKOFF_SEC = Math.max(300, Number(env('PYTH_RATE_LIMIT_BACKOFF_SEC', '300')));
 // Alerts go to ALERT_WEBHOOK_URL, the same receiver as the keeper's. A feed older than FEED_STALE_ALERT_SEC, or a price
 // source that failed SOURCE_FAILS_ALERT passes in a row, is reported once when it starts and once when it ends.
 const ALERT_WEBHOOK_URL = env('ALERT_WEBHOOK_URL', '');
@@ -372,12 +374,22 @@ export async function main(argv = process.argv.slice(2)) {
       const live = await livePythPro({ token: PYTH_TOKEN });
       source.failures = 0;
       resolveAlert('price-source', PRICE_SOURCE, {});
+      resolveAlert('pyth-rate-limit', PRICE_SOURCE, {});
       return { live, watch, asked };
     } catch (e) {
-      const waitSec = retryWaitSec(++source.failures, { retryAfterSec: e?.retryAfterSec ?? 0 });
+      const text = errText(e);
+      let waitSec = retryWaitSec(++source.failures, { retryAfterSec: e?.retryAfterSec ?? 0 });
+      if (/HTTP 429/.test(text)) {
+        // a rate limit is its own alert, separate from the general price-source alert, and waits at least 5 minutes
+        waitSec = Math.max(waitSec, PYTH_RATE_LIMIT_BACKOFF_SEC);
+        source.quietUntilMs = Date.now() + waitSec * 1000;
+        raiseAlert('pyth-rate-limit', PRICE_SOURCE, { nextTryInSec: waitSec, failuresInARow: source.failures, error: text });
+        log('warn', 'Pyth Pro rate limit (429); backing off, nothing sent', { nextTryInSec: waitSec, failuresInARow: source.failures });
+        return null;
+      }
       source.quietUntilMs = Date.now() + waitSec * 1000;
-      if (source.failures >= SOURCE_FAILS_ALERT) raiseAlert('price-source', PRICE_SOURCE, { failuresInARow: source.failures, nextTryInSec: waitSec, error: errText(e) });
-      log('warn', 'price source failed; nothing sent', { error: errText(e), failuresInARow: source.failures, nextTryInSec: waitSec });
+      if (source.failures >= SOURCE_FAILS_ALERT) raiseAlert('price-source', PRICE_SOURCE, { failuresInARow: source.failures, nextTryInSec: waitSec, error: text });
+      log('warn', 'price source failed; nothing sent', { error: text, failuresInARow: source.failures, nextTryInSec: waitSec });
       return null;
     }
   };

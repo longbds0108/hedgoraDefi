@@ -1,10 +1,14 @@
 /**
- * Watches the two price sources of a market (ProtectionManager.priceSources): the primary (Chronicle) and the reference
- * (Pyth Pro relay). It only reads and alerts. It never changes what the keeper executes.
+ * Watches the price sources of each market (ProtectionManager.sourcesOf), in priority order: the primary (Pyth Pro relay),
+ * then Chainlink (the fallback), then Chronicle (the cross-check). It only reads and alerts. It never changes what executes.
  *
- * Alerts:
- *  - oracle-stale: a feed's latest update is older than ORACLE_ALERT_AGE_SEC (default 30 minutes), or it cannot be read
- *  - oracle-deviation: the two prices are further apart than the manager's maxDeviationBps
+ * The contract uses the first source that is fresh (younger than maxOracleAge), and compares every pair of fresh sources.
+ * This module reports the same rules:
+ *  - oracle-stale: the primary is older than ORACLE_ALERT_AGE_SEC (default 30 minutes) or cannot be read
+ *  - oracle-fallback: the primary is not fresh, so a fallback is the source in use
+ *  - oracle-none: no source is fresh, so nothing can execute
+ *  - oracle-deviation: two fresh sources are further apart than the manager's maxDeviationBps (default 200)
+ * A stale Chronicle or Chainlink feed alone raises no alert: it does not block anything.
  */
 import { parseAbi } from 'viem';
 
@@ -15,18 +19,21 @@ export const ORACLE_ABI = parseAbi([
 
 export const DEFAULT_ORACLE_ALERT_AGE_SEC = 1800;
 
-/** "primary:reference,primary:reference" -> [{ primary, reference }] with lower-case addresses. */
-export function parseOraclePairs(raw) {
+export const MAX_SOURCES = 3;
+const ADDRESS = /^0x[0-9a-f]{40}$/;
+
+/** "a:b:c,d:e" -> [{ sources: [a, b, c] }, { sources: [d, e] }], lower-case, in priority order (the primary first). */
+export function parseOracleGroups(raw) {
   return String(raw ?? '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
     .map((s) => {
-      const [primary, reference] = s.split(':').map((x) => (x ?? '').trim().toLowerCase());
-      if (!/^0x[0-9a-f]{40}$/.test(primary) || !/^0x[0-9a-f]{40}$/.test(reference)) {
-        throw new Error(`ORACLE_PAIRS entry must be primary:reference addresses, got "${s}"`);
+      const sources = s.split(':').map((x) => (x ?? '').trim().toLowerCase());
+      if (sources.length > MAX_SOURCES || !sources.every((a) => ADDRESS.test(a))) {
+        throw new Error(`ORACLE_PAIRS entry must be 1 to ${MAX_SOURCES} addresses separated by ':', primary first, got "${s}"`);
       }
-      return { primary, reference };
+      return { sources };
     });
 }
 
@@ -41,27 +48,47 @@ export function deviationBps(a, aDec, b, bDec) {
   return Number((diff * 10_000n) / min);
 }
 
-/**
- * Pure: the readings and the alerts they produce.
- * readings: { primary, reference } where each is { price: bigint, decimals: number, updatedAt: number } or null (unreadable).
- */
-export function evaluateOracle({ readings, now, maxAgeSec, maxDeviationBps }) {
-  const alerts = [];
-  const out = { primaryAgeSec: null, referenceAgeSec: null, deviationBps: null, alerts };
-  for (const [name, r] of [['primary', readings.primary], ['reference', readings.reference]]) {
-    if (!r) {
-      alerts.push({ type: 'oracle-stale', name, summary: `${name} feed cannot be read` });
-      continue;
+/** The largest |a - b| / min(a, b) in bps over every pair of the given readings (each { price, decimals }). */
+function widestDeviationBps(list) {
+  let widest = 0;
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      widest = Math.max(widest, deviationBps(list[i].price, list[i].decimals, list[j].price, list[j].decimals));
     }
-    const age = now - r.updatedAt;
-    out[`${name}AgeSec`] = age;
-    if (age > maxAgeSec) alerts.push({ type: 'oracle-stale', name, summary: `${name} feed is ${age}s old, the alert limit is ${maxAgeSec}s`, ageSec: age });
   }
-  const { primary, reference } = readings;
-  if (primary && reference) {
-    out.deviationBps = deviationBps(primary.price, primary.decimals, reference.price, reference.decimals);
+  return widest;
+}
+
+/**
+ * Pure: the readings and the alerts they produce, for one market's sources in priority order.
+ * readings: array, index 0 = primary; each entry { price: bigint, decimals, updatedAt } or null (unreadable).
+ * now: chain time. maxAgeSec: the primary's alert age (ORACLE_ALERT_AGE_SEC). useAgeSec: the contract's maxOracleAge, the
+ * age under which a source counts as fresh (the contract uses it; the watch follows it). maxDeviationBps: the contract's limit.
+ */
+export function evaluateOracle({ readings, now, maxAgeSec, useAgeSec, maxDeviationBps }) {
+  const alerts = [];
+  const ages = readings.map((r) => (r ? now - r.updatedAt : null));
+  const fresh = [];
+  readings.forEach((r, i) => {
+    if (r && ages[i] >= 0 && ages[i] <= useAgeSec) fresh.push(i);
+  });
+  const inUse = fresh.length ? fresh[0] : -1;
+  const out = { ages, inUse, deviationBps: null, alerts };
+
+  if (!readings[0] || ages[0] > maxAgeSec) {
+    const summary = readings[0] ? `primary feed is ${ages[0]}s old, the alert limit is ${maxAgeSec}s` : 'primary feed cannot be read';
+    alerts.push({ type: 'oracle-stale', summary, ageSec: ages[0] });
+  }
+  if (inUse > 0) {
+    alerts.push({ type: 'oracle-fallback', summary: `the primary is not fresh: source ${inUse + 1} is in use`, index: inUse });
+  }
+  if (inUse < 0) {
+    alerts.push({ type: 'oracle-none', summary: 'no price source is fresh: nothing can execute until one updates' });
+  }
+  if (fresh.length > 1) {
+    out.deviationBps = widestDeviationBps(fresh.map((i) => readings[i]));
     if (out.deviationBps > maxDeviationBps) {
-      alerts.push({ type: 'oracle-deviation', summary: `the two prices are ${out.deviationBps} bps apart, the limit is ${maxDeviationBps} bps`, deviationBps: out.deviationBps });
+      alerts.push({ type: 'oracle-deviation', summary: `two fresh price sources are ${out.deviationBps} bps apart, the limit is ${maxDeviationBps} bps`, deviationBps: out.deviationBps });
     }
   }
   return out;

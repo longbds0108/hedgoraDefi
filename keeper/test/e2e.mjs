@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { homedir, tmpdir } from 'node:os';
 import { createPublicClient, createWalletClient, defineChain, encodePacked, http, keccak256, parseUnits, toHex } from 'viem';
 import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
+import { libraryNames, linkBytecode } from './link-library.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const OUT = join(here, '..', '..', 'contracts', 'out');
@@ -58,7 +59,9 @@ const rpc = (method, params = []) => pub.request({ method, params });
 
 async function deploy(name, args = []) {
   const a = art(name);
-  const hash = await w(admin).deployContract({ abi: a.abi, bytecode: a.bytecode.object, args });
+  const libs = {};
+  for (const lib of libraryNames(a)) libs[lib] = (await deploy(lib)).address;
+  const hash = await w(admin).deployContract({ abi: a.abi, bytecode: linkBytecode(a, libs), args });
   const r = await pub.waitForTransactionReceipt({ hash });
   return { address: r.contractAddress, abi: a.abi };
 }

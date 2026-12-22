@@ -28,7 +28,7 @@ import { assertNoJump, fetchPrice, parsePairs } from './price-source.mjs';
 import { parseRpcUrls, rpcHosts } from './rpc-urls.mjs';
 import { loadDeployment, REFUSED_MANAGERS } from './deployment.mjs';
 import { sendAlert, createStreak } from './alerts.mjs';
-import { parseOraclePairs, evaluateOracle, readOracle, DEFAULT_ORACLE_ALERT_AGE_SEC } from './oracle-watch.mjs';
+import { parseOracleGroups, evaluateOracle, readOracle, DEFAULT_ORACLE_ALERT_AGE_SEC } from './oracle-watch.mjs';
 import { createPolicyIndex, parseShard, ownsPolicy } from './policy-index.mjs';
 
 const args = new Set(process.argv.slice(2));
@@ -83,11 +83,11 @@ const STORK_REST_URL = env('STORK_REST_URL', STORK_REST);
 const STORK_FEE_WEI = BigInt(env('STORK_FEE_WEI', '1')); // Stork singleUpdateFeeInWei on Arc Testnet (read on chain)
 const STORK_ADAPTERS = new Map(env('STORK_ADAPTERS', '').split(',').map((s) => s.trim()).filter(Boolean)
   .map((s) => { const [a, asset] = s.split(':'); return [a.toLowerCase(), asset]; }));
-// Optional: Chronicle (primary) and Pyth relay (reference) per market, as primary:reference pairs. The primary is the
-// ChroniclePriceAdapter address, not the raw Chronicle feed: the raw feed refuses non-whitelisted callers (NotTolled). Read and alert only:
-// execution does not depend on these readings. Alert when a feed is older than ORACLE_ALERT_AGE_SEC (30 min) or the two
-// prices are further apart than the manager's maxDeviationBps.
-const ORACLE_PAIRS = parseOraclePairs(env('ORACLE_PAIRS', ''));
+// Optional: the price sources per market, as addresses separated by ':' in priority order, groups separated by ','
+// (primary, then the fallbacks: Chainlink, Chronicle). A Chronicle entry is the ChroniclePriceAdapter address, not the raw
+// Chronicle feed: the raw feed refuses non-whitelisted callers (NotTolled). Read and alert only: execution does not depend
+// on these readings (oracle-watch.mjs states the rules).
+const ORACLE_GROUPS = parseOracleGroups(env('ORACLE_PAIRS', ''));
 const ORACLE_ALERT_AGE_SEC = Number(env('ORACLE_ALERT_AGE_SEC', String(DEFAULT_ORACLE_ALERT_AGE_SEC)));
 // Alert only: two sources of the same price further apart than this (bps). Does not change what executes.
 const ORACLE_ALERT_DEVIATION_BPS = Number(env('ORACLE_ALERT_DEVIATION_BPS', '200'));
@@ -437,23 +437,22 @@ function clearAlert(type, key) { activeAlerts.delete(`${type}:${key}`); }
 function triggerAlert(type, key, details) { activeAlerts.set(`${type}:${key}`, true); void alert(type, key, details); }
 
 const oracleDecimals = new Map();
-/** Reads the configured price pairs at the head block and alerts on staleness or disagreement. Never throws into a round. */
-async function watchOracles(head) {
-  if (!ORACLE_PAIRS.length) return;
-  for (const pair of ORACLE_PAIRS) {
-    const key = `${pair.primary}:${pair.reference}`;
-    const readings = {
-      primary: await readOracle(pub, pair.primary, head.number, oracleDecimals),
-      reference: await readOracle(pub, pair.reference, head.number, oracleDecimals),
-    };
-    const r = evaluateOracle({ readings, now: Number(head.timestamp), maxAgeSec: ORACLE_ALERT_AGE_SEC, maxDeviationBps: ORACLE_ALERT_DEVIATION_BPS });
-    log('info', 'oracle', { pair: key, primaryPrice: readings.primary?.price?.toString() ?? null, primaryAgeSec: r.primaryAgeSec ?? null, referenceAgeSec: r.referenceAgeSec ?? null, deviationBps: r.deviationBps });
-    const produced = new Map(r.alerts.map((a) => [`${a.type}|${a.name ?? ''}`, a]));
-    for (const [type, name] of [['oracle-stale', 'primary'], ['oracle-stale', 'reference'], ['oracle-deviation', '']]) {
-      const k = name ? `${key}:${name}` : key;
-      const a = produced.get(`${type}|${name}`);
-      if (a) { log('warn', a.summary, { pair: key, type }); triggerAlert(type, k, { summary: a.summary, pair: key }); }
-      else clearAlert(type, k);
+/** Reads the configured price sources at the head block and alerts. useAgeSec: the manager's maxOracleAge. Never throws into a round. */
+async function watchOracles(head, useAgeSec) {
+  if (!ORACLE_GROUPS.length) return;
+  for (const group of ORACLE_GROUPS) {
+    const key = group.sources.join(':');
+    const readings = [];
+    for (const feed of group.sources) readings.push(await readOracle(pub, feed, head.number, oracleDecimals));
+    const r = evaluateOracle({
+      readings, now: Number(head.timestamp), maxAgeSec: ORACLE_ALERT_AGE_SEC, useAgeSec, maxDeviationBps: ORACLE_ALERT_DEVIATION_BPS,
+    });
+    log('info', 'oracle', { sources: key, inUse: r.inUse, agesSec: r.ages, deviationBps: r.deviationBps, primaryPrice: readings[0]?.price?.toString() ?? null });
+    const produced = new Map(r.alerts.map((a) => [a.type, a]));
+    for (const type of ['oracle-stale', 'oracle-fallback', 'oracle-none', 'oracle-deviation']) {
+      const a = produced.get(type);
+      if (a) { log('warn', a.summary, { sources: key, type }); triggerAlert(type, key, { summary: a.summary, sources: key }); }
+      else clearAlert(type, key);
     }
   }
 }
@@ -569,7 +568,7 @@ async function round(blockNumber) {
       triggerAlert('stale-price', key, { summary: `feed ${f.feed} is ${f.ageSec}s old, max ${Number(maxAge)}s`, feed: f.feed, ageSec: f.ageSec, maxOracleAge: Number(maxAge) });
     } else clearAlert('stale-price', key);
   }
-  try { await watchOracles(head); } catch (e) { log('warn', 'oracle watch failed; execution is not affected', { error: e?.shortMessage ?? e?.message }); }
+  try { await watchOracles(head, Number(maxAge)); } catch (e) { log('warn', 'oracle watch failed; execution is not affected', { error: e?.shortMessage ?? e?.message }); }
   if (gasUsdc !== null && gasUsdc < MIN_GAS_USDC) triggerAlert('low-gas', keeperAddress, { summary: `keeper gas ${gasUsdc.toFixed(4)} USDC, minimum ${MIN_GAS_USDC}`, gasUsdc, minGasUsdc: MIN_GAS_USDC });
   else if (keeperAddress) clearAlert('low-gas', keeperAddress);
   state.lastBlock = head.number.toString();

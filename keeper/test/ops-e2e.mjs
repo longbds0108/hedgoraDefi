@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPublicClient, createWalletClient, defineChain, encodeDeployData, http, getAddress } from 'viem';
 import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
+import { libraryNames, linkBytecode } from './link-library.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const OUT = join(here, '..', '..', 'contracts', 'out');
@@ -45,7 +46,9 @@ const w = createWalletClient({ account: admin, chain, transport: http(RPC) });
 
 async function deploy(name, args = []) {
   const a = art(name);
-  const hash = await w.sendTransaction({ data: encodeDeployData({ abi: a.abi, bytecode: a.bytecode.object, args }) });
+  const libs = {};
+  for (const lib of libraryNames(a)) libs[lib] = await deploy(lib);
+  const hash = await w.sendTransaction({ data: encodeDeployData({ abi: a.abi, bytecode: linkBytecode(a, libs), args }) });
   const r = await pub.waitForTransactionReceipt({ hash });
   if (r.status !== 'success') throw new Error(`deploy ${name} reverted`);
   return getAddress(r.contractAddress);

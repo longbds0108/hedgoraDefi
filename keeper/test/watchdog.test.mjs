@@ -36,15 +36,15 @@ test('checkKeepers: a 503 body is read, a network error alerts, no throw', async
 test('feed older than 30 minutes alerts; 200 bps two-source deviation alerts', () => {
   const fresh = { price: 100_000_000n, decimals: 8, updatedAt: NOW / 1000 - 60 };
   const stale = { price: 100_000_000n, decimals: 8, updatedAt: NOW / 1000 - 1801 };
-  const r = evaluateOracle({ readings: { primary: stale, reference: fresh }, now: NOW / 1000, maxAgeSec: 1800, maxDeviationBps: 200 });
-  assert.ok(r.alerts.some((a) => a.type === 'oracle-stale' && a.name === 'primary'));
+  const r = evaluateOracle({ readings: [stale, fresh], now: NOW / 1000, maxAgeSec: 1800, useAgeSec: 900, maxDeviationBps: 200 });
+  assert.ok(r.alerts.some((a) => a.type === 'oracle-stale'));
 
   // 2.00 % apart is exactly 200 bps: not above the limit; 2.01 % is
   const ref = { price: 100_000_000n, decimals: 8, updatedAt: NOW / 1000 };
   const at200 = { price: 102_000_000n, decimals: 8, updatedAt: NOW / 1000 };
   const at201 = { price: 102_010_000n, decimals: 8, updatedAt: NOW / 1000 };
-  const d200 = evaluateOracle({ readings: { primary: at200, reference: ref }, now: NOW / 1000, maxAgeSec: 1800, maxDeviationBps: 200 });
-  const d201 = evaluateOracle({ readings: { primary: at201, reference: ref }, now: NOW / 1000, maxAgeSec: 1800, maxDeviationBps: 200 });
+  const d200 = evaluateOracle({ readings: [at200, ref], now: NOW / 1000, maxAgeSec: 1800, useAgeSec: 900, maxDeviationBps: 200 });
+  const d201 = evaluateOracle({ readings: [at201, ref], now: NOW / 1000, maxAgeSec: 1800, useAgeSec: 900, maxDeviationBps: 200 });
   assert.equal(d200.alerts.filter((a) => a.type === 'oracle-deviation').length, 0, `${d200.deviationBps} bps is not above 200`);
   assert.equal(d201.alerts.filter((a) => a.type === 'oracle-deviation').length, 1, `${d201.deviationBps} bps is above 200`);
   assert.equal(deviationBps(102_000_000n, 8, 100_000_000n, 8), 200);
