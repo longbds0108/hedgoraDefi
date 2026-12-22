@@ -41,7 +41,7 @@ test('minutes: at least one minute, rounded', () => {
 
 test('spread: |a - b| / min in bps, across decimals', () => {
   assert.equal(spreadBps(102_000_000n, 8, 100_000_000n, 8), 200);
-  assert.equal(spreadBps(102_000_000n, 8, 1_020_000_000_000n, 10), 0, 'same price at different decimals');
+  assert.equal(spreadBps(102_000_000n, 8, 10_200_000_000n, 10), 0, '1.02 at 8 and at 10 decimals is the same price');
   assert.equal(spreadBps(0n, 8, 100n, 8), Number.MAX_SAFE_INTEGER, 'a zero price is never called close');
 });
 

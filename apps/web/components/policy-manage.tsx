@@ -250,7 +250,7 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
             The health factor is {fmtHf(pos.hf)} now, not above {fmtHf(trigger)}. {priceOld ? 'When the price updates' : 'Once you save'}, about {fmtMoney(repaysNow, stable, d, 2)} of the loan is repaid from the protection funds.
           </Notice>
         )}
-        {running && noneToday && <DailyLimitNotice pos={pos} left={leftToday} limit={daily!} blockTime={now} action="To be covered before then, raise “Most per day”." />}
+        {running && noneToday && <DailyLimitNotice pos={pos} left={leftToday} limit={daily!} action="Raise “Most per 24 hours”, or wait for older repayments to pass 24 hours." />}
         {reach && trigger && <SmallRepayNotice reach={reach} pos={pos} trigger={trigger}
           action={better !== null ? <button type="button" className="link" onClick={() => set('target')(plain(better, 18))}>Repay up to {fmtHf(better)} instead</button> : undefined} />}
         {reach?.tooSmall === 'funds' && <Notice tone="warning" role="status" title="Funds or limits are too low">They allow a repayment under {MIN_MAX_PER_EXECUTION_DISPLAY}, which the contract does not send. Raise the limits here, or top up the protection funds.</Notice>}
