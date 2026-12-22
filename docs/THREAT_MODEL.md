@@ -79,7 +79,7 @@ Scope: `ProtectionManager`, `ReserveVault`, `RepayExecutor` and the lending adap
   registrar ([SOURCES.md](SOURCES.md)).
 - **Oracle liveness.** If every price goes stale, nothing executes (by design). The position then has only the
   lending market's own protection.
-- **Chronicle feeds on Arc Testnet** were about 10.7 days old on 2026-12-22 ([SOURCES.md](SOURCES.md#chronicle-feeds-on-arc-testnet-2026-12-22)). Until they update, the Chronicle path refuses; only the Pyth relay is then left, and a market with one source keeps the old behaviour. The Pyth relay is run by Hedgora's keeper wallet, so it is not an independent second source.
+- **Chronicle feeds on Arc Testnet** were about 10.9 days old at 10:14 UTC on 2026-12-22 ([SOURCES.md](SOURCES.md#chronicle-feeds-on-arc-testnet-2026-12-22)). Until they update, the Chronicle path refuses. The v5 queued price sources are not active before `executePriceSources` runs (not before 2026-12-23 09:24 UTC), so until then the markets use the Pyth relay alone. The Pyth relay is run by Hedgora's keeper wallet, so it is not an independent second source.
 
 ## Out of scope
 

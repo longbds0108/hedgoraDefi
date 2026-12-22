@@ -18,7 +18,7 @@ We read the Chronicle feeds you list for Arc Testnet (docs.chroniclelabs.org/Dev
 - Chronicle_CIRBTC_EUR_1 `0xA86aa49C9533F87Da825A37635afcA2e53F6DF28`
 - Chronicle_EURC_USD_1 `0x4640b2AF58f6Efc32b524C61e59C99d3845aD7C1`
 
-As of 2026-12-22 all four report an `updatedAt` about 10.7 days old. Our adapter does not use a stale reference to block anything, so the integration keeps running on our primary feed, but the reference is out of date until the feeds update.
+As of 2026-12-22 (10:14 UTC) all four report an `updatedAt` about 10.9 days old. Our adapter does not use a stale reference to block anything, so the integration keeps running on our primary feed, but the reference is out of date until the feeds update.
 
 **Feed maintenance on Arc Testnet.** What is the update schedule for these feeds on testnet? Are they still maintained? Is there a way for us to be notified when a feed resumes updating, or when it stops?
 
@@ -35,7 +35,7 @@ Chào đội Chronicle,
 
 Tôi thuộc nhóm Hedgora, một dApp bảo vệ khoản vay trên Arc Testnet (chain 5042002). Hedgora cho người vay đặt một policy để tự động trả bớt một phần khoản vay khi health factor xuống dưới ngưỡng. Chúng tôi dùng Chronicle làm nguồn giá đối chứng cho cirBTC (tài sản thế chấp) so với USDC và EURC (tài sản nợ), bên cạnh feed giá chính của chúng tôi. Adapter của chúng tôi đọc các feed Chronicle và quy đổi đáp số 18 decimals xuống 8 decimals.
 
-Chúng tôi đã đọc các feed Chronicle trên Arc Testnet (danh sách và địa chỉ ở trên). Tính đến 2026-12-22, cả bốn đều có `updatedAt` cũ khoảng 10,7 ngày. Adapter không dùng nguồn đối chứng cũ để chặn bất kỳ giao dịch nào, nên việc tích hợp vẫn chạy trên feed chính, nhưng nguồn đối chứng đang cũ cho tới khi feed cập nhật lại.
+Chúng tôi đã đọc các feed Chronicle trên Arc Testnet (danh sách và địa chỉ ở trên). Tính đến 2026-12-22 (10:14 UTC), cả bốn đều có `updatedAt` cũ khoảng 10,9 ngày. Adapter không dùng nguồn đối chứng cũ để chặn bất kỳ giao dịch nào, nên việc tích hợp vẫn chạy trên feed chính, nhưng nguồn đối chứng đang cũ cho tới khi feed cập nhật lại.
 
 **Duy trì feed trên Arc Testnet.** Lịch cập nhật của các feed này trên testnet là gì? Các feed còn được duy trì không? Có cách nào để được báo khi feed cập nhật lại, hoặc khi feed ngừng cập nhật không?
 
