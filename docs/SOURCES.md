@@ -161,6 +161,34 @@ On-chain figures matched Aave's app on 2026-12-10. For example, the Main Spoke o
 
 To go live: get a Stork API key, deploy `StorkPriceAdapter` for BTCUSD, deploy a market and adapter that read it, register the adapter, and set `STORK_API_KEY` and `STORK_ADAPTERS` for the keeper. Until then, "Stork" in Hedgora means built and tested, not live. Since 2026-12-10 Pyth Pro has taken this role on testnet (above), so there is no plan to deploy the Stork adapter.
 
+## Chainlink on Arc Testnet (checked 2026-12-22): no verified feed
+
+Goal: a Chainlink data feed for BTC/USD (cirBTC/USD) or EUR/USD on Arc Testnet (chain 5042002), to use as the fallback
+price source. Result: **no feed address could be verified**, so nothing was read on-chain and nothing was deployed. No
+mainnet address was used, and no mock or feed from another chain stands in for it.
+
+Checked, with what each showed:
+
+| Source | Result |
+|---|---|
+| docs.arc.io, oracles page | No Chainlink data feed listed for Arc Testnet. |
+| docs.arc.io, contract addresses | No Chainlink data feed address on Arc Testnet. |
+| docs.chain.link, price feed addresses | The page is rendered by JavaScript: no Arc table in the HTML that could be fetched. `llms-full.txt` mentions Arc only for SVR. |
+| Chainlink changelog | Data Feeds "expanded to Arc Mainnet". Nothing for Arc Testnet. |
+| Arc and Chainlink blog post | CCIP addresses only (router `0xdE4E7FED43FAC37EB21aA0643d9852f75332eab8`, ARM proxy `0xD610B8f58689de7755947C05342A2DFaC30ebD57`). No data feed. |
+| Web search | No feed address for Arc Testnet in the results. |
+
+Measured: none (price, `updatedAt`, age, heartbeat: not available, because there is no feed to read).
+
+What is in the code now, so the integration is one address away:
+- `contracts/src/oracles/ChainlinkPriceAdapter.sol`: read-only, no owner, no setter. Refuses a non-positive answer, a zero or future
+  `updatedAt`, and an incomplete round (`answeredInRound < roundId`). Scales to 8 decimals.
+- `ProtectionManager` takes up to three sources per adapter in order (Pyth Pro, Chainlink, Chronicle). Nothing is queued for
+  Chainlink until the owner gives a verified address and a deploy command.
+
+To close this: a Chainlink feed address for Arc Testnet from Chainlink's own feed list or from Circle's Arc documentation, then
+`latestRoundData()` and `decimals()` read on chain and recorded here with the check date.
+
 ## Lending markets: none on Arc Testnet
 
 docs.arc.io/build/borrow-and-lend lists no testnet deployment with addresses for Aave, Morpho or Circle. Hedgora therefore protects positions in its own test market. No real protocol is claimed.

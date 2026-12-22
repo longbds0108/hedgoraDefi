@@ -156,10 +156,10 @@ Any fee would be set in the contract before mainnet use, shown in the app before
 
 ## Price sources
 
-A policy's price comes from its market's feed. A market can name two sources with `queuePriceSources` (24 h timelock): a primary (Chronicle) and a reference (the Pyth Pro relay).
+A policy's price comes from its market's feed. A market names up to three sources with `queuePriceSources` (24 h timelock), in priority order: the primary (the Pyth Pro relay), then Chainlink (the fallback, once a verified feed exists), then Chronicle (a cross-check).
 
 - Both are read. If they differ by more than `maxDeviationBps` (default 200 bps, 24 h timelock), the quote returns `OracleDeviation` and nothing executes or repays.
-- If one is stale and the other is fresh and within the limit of the stale one's last reading, execution uses the fresh one and emits `OracleSourceUsed`. If both are stale, nothing executes (`StalePrice`).
+- The first fresh source in that order is used, and the event `OracleSourceUsed` names it with its age. Every pair of fresh sources is compared: more than 200 bps apart, nothing executes (`OracleDeviation`). If all are stale, nothing executes (`StalePrice`). A stale Chronicle does not block anything.
 - The maximum oracle age is at most 1 hour (default 15 minutes on v5). A longer setting is refused.
 - `ChroniclePriceAdapter` (`contracts/src/oracles/ChroniclePriceAdapter.sol`) wraps one Chronicle feed. It has no owner, setter or release path. The owner of each Chronicle feed must whitelist the adapter (`selfKiss(feed, adapter)` on the SelfKisser). The contracts do not do this.
 - The keeper reads both feeds for the `ORACLE_PAIRS` it is given and alerts when a feed is older than 30 minutes or the two disagree beyond the limit. It does not change execution.
