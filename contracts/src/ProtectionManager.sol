@@ -953,7 +953,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     ///      own timestamp rule). Otherwise, with the primary the feed the market prices with:
     ///      - the primary cannot be read (revert, zero, future or missing timestamp): StalePrice;
     ///      - neither source is fresh (age above maxOracleAge): StalePrice;
-    ///      - both readable and more than maxDeviationBps apart: OracleDeviation, nothing is repaid;
+    ///      - the reference is fresh and more than maxDeviationBps from the primary: OracleDeviation, nothing is repaid.
+    ///        A stale reference is not compared, so a stale Chronicle feed never blocks an execution by itself;
     ///      - the primary is fresh: it is used as it is, whatever the reference says beyond the deviation check;
     ///      - the primary is stale and the reference is fresh: the reference is used. It is within maxDeviationBps of the
     ///        primary's last reading, which the deviation check already ruled on, and the collateral value is rescaled
@@ -973,7 +974,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
             o.skip = Skip.StalePrice;
             return o;
         }
-        if (okR) {
+        // A stale reference is not compared with the primary, so it cannot block an execution (decision 2026-12-22).
+        if (freshR) {
             o.deviationBps = _deviationBps(pP, pR);
             if (o.deviationBps > maxDeviationBps) {
                 o.skip = Skip.OracleDeviation;

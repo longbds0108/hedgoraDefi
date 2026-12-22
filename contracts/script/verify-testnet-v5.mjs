@@ -61,7 +61,49 @@ check('manager owner is the interim admin', getAddress(await pub.readContract({ 
 for (const a of adapters) {
   check(`adapter enabled ${a.slice(0, 10)}…`, await pub.readContract({ address: manager, abi: mgrAbi, functionName: 'isAdapter', args: [a] }));
 }
-check('keeper allowlisted', await pub.readContract({ address: manager, abi: mgrAbi, functionName: 'isKeeper', args: [keeper] }), keeper);
+// The keeper is queued at deployment and becomes allowed 24 h later (executeSetKeeper). Before that, isKeeper is false by design.
+const chainNow = Number((await pub.getBlock()).timestamp);
+const keeperOk = await pub.readContract({ address: manager, abi: mgrAbi, functionName: 'isKeeper', args: [keeper] });
+const keeperAt = m.keeper?.executableAt ? Math.floor(new Date(m.keeper.executableAt).getTime() / 1000) : null;
+if (keeperOk) check('keeper allowlisted', true, keeper);
+else if (keeperAt !== null && chainNow < keeperAt) check('keeper queued (allowed after the 24 h timelock; expected for the first 24 h)', true, `executable after ${new Date(keeperAt * 1000).toISOString()}`);
+else check('keeper allowlisted', false, `${keeper}: not allowed and its timelock has passed; run executeSetKeeper`);
+check('maxOracleAge is 900 s', (await pub.readContract({ address: manager, abi: parseAbi(['function maxOracleAge() view returns (uint256)']), functionName: 'maxOracleAge' })) === 900n);
+check('maxDeviationBps is 200', (await pub.readContract({ address: manager, abi: parseAbi(['function maxDeviationBps() view returns (uint256)']), functionName: 'maxDeviationBps' })) === 200n);
+
+// ---- Chronicle reference adapters: 8 decimals, reading their feed, whitelisted by selfKiss
+const TOLLED = parseAbi(['function tolled(address) view returns (bool)']);
+const ADAPTER = parseAbi(['function decimals() view returns (uint8)', 'function source() view returns (address)', 'function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)']);
+const chron = m.chronicle;
+if (chron) {
+  for (const name of ['USD', 'EUR']) {
+    const ad = getAddress(chron.adapters[name]);
+    const feedAddr = getAddress(chron.feeds[`CIRBTC/${name}`]);
+    check(`Chronicle ${name} adapter reports ${chron.decimals} decimals`, (await pub.readContract({ address: ad, abi: ADAPTER, functionName: 'decimals' })) === chron.decimals);
+    check(`Chronicle ${name} adapter reads ${feedAddr.slice(0, 10)}…`, getAddress(await pub.readContract({ address: ad, abi: ADAPTER, functionName: 'source' })) === feedAddr);
+    check(`Chronicle ${name} adapter whitelisted on its feed`, await pub.readContract({ address: feedAddr, abi: TOLLED, functionName: 'tolled', args: [ad] }), ad);
+    const [, answer, , updatedAt] = await pub.readContract({ address: ad, abi: ADAPTER, functionName: 'latestRoundData' });
+    const ageSec = chainNow - Number(updatedAt);
+    console.log(`      ${name} reference: ${answer} (${chron.decimals} dp), updatedAt age ${ageSec} s (stale is allowed: a stale reference does not block)`);
+  }
+}
+
+// ---- price sources: queued per market adapter; executable 24 h after the queue transaction
+const PS_ABI = parseAbi([
+  'function priceSources(address) view returns (address primary, address refFeed)',
+  'function readyAt(bytes32) view returns (uint256)',
+]);
+for (const e of m.priceSources?.entries ?? []) {
+  const ad = getAddress(e.adapter);
+  const [primary, refFeed] = await pub.readContract({ address: manager, abi: PS_ABI, functionName: 'priceSources', args: [ad] });
+  const ready = Number(await pub.readContract({ address: manager, abi: PS_ABI, functionName: 'readyAt', args: [e.opId] }));
+  const iso = new Date(ready * 1000).toISOString();
+  if (chainNow < ready) {
+    check(`price sources ${e.market}: queued, executable after ${iso}`, ready > 0 && ready === e.readyAt, e.opId);
+  } else {
+    check(`price sources ${e.market}: set (primary Pyth Pro, reference Chronicle)`, getAddress(primary) === getAddress(e.primary) && getAddress(refFeed) === getAddress(e.reference), `${primary} / ${refFeed}`);
+  }
+}
 check('not paused', !(await pub.readContract({ address: manager, abi: mgrAbi, functionName: 'paused' })));
 check('PAUSE_COOLDOWN is 30 days', (await pub.readContract({ address: manager, abi: mgrAbi, functionName: 'PAUSE_COOLDOWN' })) === 30n * 24n * 3600n);
 const minRepay = await pub.readContract({ address: manager, abi: mgrAbi, functionName: 'minRepay', args: [usdc] });

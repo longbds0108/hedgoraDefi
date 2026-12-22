@@ -21,7 +21,7 @@ contract ArcChronicleForkTest is ForkBase {
 
     function test_AdapterForwardsTheRealCirBtcUsdFeed() public {
         if (!_fork("ARC_TESTNET_RPC_URL", "https://rpc.testnet.arc.io")) return;
-        ChroniclePriceAdapter a = new ChroniclePriceAdapter(AggregatorV3Interface(CIRBTC_USD), "CIRBTC/USD (Chronicle)");
+        ChroniclePriceAdapter a = new ChroniclePriceAdapter(AggregatorV3Interface(CIRBTC_USD), "CIRBTC/USD (Chronicle)", 18);
         _whitelist(CIRBTC_USD, address(a));
         assertEq(a.decimals(), 18);
         (, int256 answer,, uint256 updatedAt,) = a.latestRoundData();
@@ -37,7 +37,7 @@ contract ArcChronicleForkTest is ForkBase {
     /// @dev The EUR market prices cirBTC in EUR, so its Chronicle pair is CIRBTC/EUR (decision 2026-12-22), not EURC/USD.
     function test_AdapterForwardsTheRealCirBtcEurFeed() public {
         if (!_fork("ARC_TESTNET_RPC_URL", "https://rpc.testnet.arc.io")) return;
-        ChroniclePriceAdapter a = new ChroniclePriceAdapter(AggregatorV3Interface(CIRBTC_EUR), "CIRBTC/EUR (Chronicle)");
+        ChroniclePriceAdapter a = new ChroniclePriceAdapter(AggregatorV3Interface(CIRBTC_EUR), "CIRBTC/EUR (Chronicle)", 18);
         _whitelist(CIRBTC_EUR, address(a));
         (, int256 answer,,,) = a.latestRoundData();
         assertGt(answer, 1_000e18, "a BTC price in EUR with 18 decimals");
@@ -46,7 +46,7 @@ contract ArcChronicleForkTest is ForkBase {
 
     function test_UnwhitelistedAdapterIsRefusedByChronicle() public {
         if (!_fork("ARC_TESTNET_RPC_URL", "https://rpc.testnet.arc.io")) return;
-        ChroniclePriceAdapter a = new ChroniclePriceAdapter(AggregatorV3Interface(CIRBTC_EUR), "CIRBTC/EUR (Chronicle)");
+        ChroniclePriceAdapter a = new ChroniclePriceAdapter(AggregatorV3Interface(CIRBTC_EUR), "CIRBTC/EUR (Chronicle)", 18);
         vm.expectRevert();
         a.latestRoundData();
     }

@@ -22,7 +22,7 @@ contract ChroniclePriceAdapterTest is Test {
         vm.warp(1_790_000_000);
         feed = new ChronicleFeedMock(18);
         feed.set(int256(PRICE), block.timestamp - 60);
-        adapter = new ChroniclePriceAdapter(AggregatorV3Interface(address(feed)), "CIRBTC/USD (Chronicle)");
+        adapter = new ChroniclePriceAdapter(AggregatorV3Interface(address(feed)), "CIRBTC/USD (Chronicle)", 18);
     }
 
     function test_ReadsTheFeedPriceAndDecimals() public view {
@@ -75,7 +75,30 @@ contract ChroniclePriceAdapterTest is Test {
 
     function test_ConstructorRefusesZeroSource() public {
         vm.expectRevert("source");
-        new ChroniclePriceAdapter(AggregatorV3Interface(address(0)), "x");
+        new ChroniclePriceAdapter(AggregatorV3Interface(address(0)), "x", 18);
+    }
+
+    /// @notice Chronicle answers in 18 decimals; the testnet price feeds in 8. The adapter divides the answer down, so
+    ///         ProtectionManager (which refuses different decimals) can use it as the reference.
+    function test_ScalesAnswerDownToTheTargetDecimals() public {
+        ChroniclePriceAdapter eight = new ChroniclePriceAdapter(AggregatorV3Interface(address(feed)), "CIRBTC/USD (Chronicle)", 8);
+        assertEq(eight.decimals(), 8);
+        (, int256 answer,, uint256 updatedAt,) = eight.latestRoundData();
+        assertEq(answer, int256(PRICE / 1e10)); // 60,000.00000000 at 8 decimals
+        assertEq(updatedAt, block.timestamp - 60);
+    }
+
+    function test_RefusesToIncreasePrecision() public {
+        ChronicleFeedMock eight = new ChronicleFeedMock(8);
+        vm.expectRevert(abi.encodeWithSelector(ChroniclePriceAdapter.InvalidDecimals.selector, uint8(8), uint8(18)));
+        new ChroniclePriceAdapter(AggregatorV3Interface(address(eight)), "x", 18);
+    }
+
+    function test_RejectsAnswerThatScalesToZero() public {
+        feed.set(1e9, block.timestamp); // 1e-9 in 18 decimals: below one unit of 8 decimals
+        ChroniclePriceAdapter eight = new ChroniclePriceAdapter(AggregatorV3Interface(address(feed)), "x", 8);
+        vm.expectRevert(abi.encodeWithSelector(ChroniclePriceAdapter.InvalidPrice.selector, int256(0)));
+        eight.latestRoundData();
     }
 
     /// @notice Every external entry point of the adapter, and the admin-style calls a price owner would make, called
@@ -123,7 +146,7 @@ contract ChroniclePriceTest is BaseTest {
         super.setUp();
         chron = new ChronicleFeedMock(8); // 8 dp, like the reference feed in this fixture (the manager needs equal decimals)
         chron.set(int256(HIGH), block.timestamp);
-        chronAdapter = new ChroniclePriceAdapter(AggregatorV3Interface(address(chron)), "CIRBTC/USD (Chronicle)");
+        chronAdapter = new ChroniclePriceAdapter(AggregatorV3Interface(address(chron)), "CIRBTC/USD (Chronicle)", 8);
         feedUsd.setPrice(int256(HIGH)); // the reference source: the Pyth Pro relay feed
         marketChron = new MockLendingMarket(mbtc, usdc, chronAdapter, 0.8e18);
         adapterChron = new MockLendingAdapter(marketChron);
@@ -286,6 +309,18 @@ contract ChroniclePriceTest is BaseTest {
         vm.prank(admin);
         manager.executeSetMaxDeviation(300);
         assertEq(manager.maxDeviationBps(), 300);
+    }
+
+    /// @notice A stale reference that disagrees by more than maxDeviationBps does not block: it is not compared. Before
+    ///         this rule, a Chronicle feed that had stopped updating could stop every execution.
+    function test_StaleReferenceFarAway_DoesNotBlock() public {
+        uint256 id = _policy();
+        feedUsd.setPrice(int256(HIGH)); // the reference at 80,000 ...
+        vm.warp(block.timestamp + 2 hours); // ... is now stale
+        chron.set(int256(LOW), block.timestamp); // the primary is fresh at 60,000: 33 % from the reference
+        assertTrue(_skipOf(id) != ProtectionManager.Skip.OracleDeviation, "a stale reference must not cause OracleDeviation");
+        uint256 amount = _execute(id);
+        assertGt(amount, 0);
     }
 
     function test_MaxOracleAge_CapIsOneHour() public {
