@@ -16,6 +16,7 @@ import { IArrowRight, IShield } from '@/components/icons';
 import { LoanHealthChart, byRisk, policyOf, protectionStatus } from '@/components/loan-view';
 import { InfoTip } from '@/components/info-tip';
 import { PolicyCard, PolicyDrawer } from '@/components/policy-manage';
+import { PriceSourceNote } from '@/components/price-source-note';
 import { TestLoan } from '@/components/test-loan';
 import { protectionManagerAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
@@ -80,6 +81,7 @@ function ProtectLive() {
         ) : (
           <Notice tone="neutral" title="This loan is already protected">Change the protection, add funds, or stop it below.</Notice>
         )}
+        <PriceSourceNote pos={pos} />
         <TxPanel />
         <PolicyCard pol={policy} onEdit={() => setEditing(true)} />
         {editing && <PolicyDrawer key={`e-${policy.id}`} pos={pos} existing={policy} onClose={() => setEditing(false)} />}
@@ -355,6 +357,7 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
 
   return (
     <div className="stack">
+      <PriceSourceNote pos={pos} />
       <div className="card wizard-steps">
         <Stepper label="Protect this loan" current={step} steps={STEPS.map((label, i) => ({
           label, sub: i === 0 ? pos.market.label : i === 1 ? `${PRESETS[preset].name}${edited.length ? ', changed' : ''}` : i === 2 ? (funds && step > 1 ? cash(funds) : undefined) : undefined,
