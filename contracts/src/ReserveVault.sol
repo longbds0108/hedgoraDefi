@@ -23,6 +23,8 @@ contract ReserveVault is ReentrancyGuard {
     mapping(address owner => mapping(address token => uint256)) public freeBalance;
     mapping(address owner => mapping(address token => uint256)) public allocatedBalance;
     mapping(uint256 policyId => uint256) public allocation;
+    /// @notice The owner an allocation belongs to, fixed by its first allocate. Every later move must name the same owner.
+    mapping(uint256 policyId => address) public allocationOwner;
 
     event Bound(address indexed manager, address indexed executor);
     event Deposited(address indexed owner, address indexed token, uint256 amount);
@@ -40,6 +42,7 @@ contract ReserveVault is ReentrancyGuard {
     error InsufficientFree();
     error InsufficientAllocation();
     error ZeroAddress();
+    error WrongOwner();
 
     modifier onlyManager() {
         if (msg.sender != manager) revert NotManager();
@@ -105,22 +108,33 @@ contract ReserveVault is ReentrancyGuard {
         // slither-disable-next-line arbitrary-send-erc20 (manager-only; the manager passes its own msg.sender; tests: FundedPolicy.t.sol test_TopUp_CannotSpendSomeoneElsesApproval, test_DepositAndAllocate_IsManagerOnly)
         t.safeTransferFrom(owner, address(this), amount);
         received = t.balanceOf(address(this)) - before; // credit what actually arrived
+        _claim(owner, policyId);
         allocatedBalance[owner][token] += received;
         allocation[policyId] += received;
         emit Deposited(owner, token, received);
         emit Allocated(owner, token, policyId, received);
     }
 
-    function allocate(address owner, address token, uint256 policyId, uint256 amount) external onlyManager {
+    function allocate(address owner, address token, uint256 policyId, uint256 amount)
+        external
+        onlyManager
+        nonReentrant
+    {
         uint256 free = freeBalance[owner][token];
         if (free < amount) revert InsufficientFree();
+        _claim(owner, policyId);
         freeBalance[owner][token] = free - amount;
         allocatedBalance[owner][token] += amount;
         allocation[policyId] += amount;
         emit Allocated(owner, token, policyId, amount);
     }
 
-    function release(address owner, address token, uint256 policyId, uint256 amount) external onlyManager {
+    function release(address owner, address token, uint256 policyId, uint256 amount)
+        external
+        onlyManager
+        nonReentrant
+    {
+        _checkOwner(owner, policyId);
         if (allocation[policyId] < amount) revert InsufficientAllocation();
         allocation[policyId] -= amount;
         allocatedBalance[owner][token] -= amount;
@@ -130,6 +144,7 @@ contract ReserveVault is ReentrancyGuard {
 
     /// @notice Moves allocated funds to the bound RepayExecutor, never anywhere else.
     function spend(address owner, address token, uint256 policyId, uint256 amount) external onlyManager nonReentrant {
+        _checkOwner(owner, policyId);
         if (allocation[policyId] < amount) revert InsufficientAllocation();
         allocation[policyId] -= amount;
         allocatedBalance[owner][token] -= amount;
@@ -144,10 +159,24 @@ contract ReserveVault is ReentrancyGuard {
         nonReentrant
     {
         if (to == address(0)) revert ZeroAddress();
+        _checkOwner(owner, policyId);
         if (allocation[policyId] < amount) revert InsufficientAllocation();
         allocation[policyId] -= amount;
         allocatedBalance[owner][token] -= amount;
         IERC20(token).safeTransfer(to, amount);
         emit TipPaid(owner, token, policyId, to, amount);
+    }
+
+    /// @dev The first allocation of a policy fixes its owner. A policy id never changes owner.
+    function _claim(address owner, uint256 policyId) internal {
+        address current = allocationOwner[policyId];
+        if (current == address(0)) allocationOwner[policyId] = owner;
+        else if (current != owner) revert WrongOwner();
+    }
+
+    /// @dev A move of a funded policy must name the owner it was funded for. An unfunded id has no owner to check.
+    function _checkOwner(address owner, uint256 policyId) internal view {
+        address current = allocationOwner[policyId];
+        if (current != address(0) && current != owner) revert WrongOwner();
     }
 }
