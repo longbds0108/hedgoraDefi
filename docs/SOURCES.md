@@ -53,6 +53,29 @@ Multicall3 is used for batched reads. CCTP V2 is used by the app's Top up page a
 
 The transfer itself is recorded in docs/TESTNET_EVIDENCE.md.
 
+## Chronicle feeds on Arc Testnet (2026-12-22)
+
+Source: https://docs.chroniclelabs.org/Developers/testnet, "Testnet Addresses", Arc Testnet section. Checked on `https://rpc.testnet.arc.io`, chain 5042002, at block 78,628,180 (timestamp 1,797,922,014 = 2026-12-22T06:46:54Z). `decimals()` and `latestRoundData()` were read with `cast call`; `description()` reverts on every one of them, so the adapter supplies its own description.
+
+| Feed | Address | Decimals | Price read | `updatedAt` | Age at check | Status |
+|---|---|---|---|---|---|---|
+| Chronicle_CIRBTC_USD_1 | `0x791CdfE4251B55D89081a45A1cbBEA521767097d` | 18 | 46,585.90 | 1,796,996,901 | about 925,113 s (10.7 days) | stale |
+| Chronicle_CIRBTC_USDC_1 | `0xAd1C417C4bc9f037Fc61DC3fbDc999e501155960` | 18 | 46,686.675232… | 1,796,994,808 | about 927,206 s (10.7 days) | stale |
+| Chronicle_CIRBTC_EUR_1 | `0xA86aa49C9533F87Da825A37635afcA2e53F6DF28` | 18 | 43,076.59 | 1,796,994,328 | about 927,686 s (10.7 days) | stale |
+| Chronicle_EURC_USD_1 (not used) | `0x4640b2AF58f6Efc32b524C61e59C99d3845aD7C1` | 18 | 1.081619847927364817 | 1,796,996,421 | about 925,593 s (10.7 days) | stale; not used, see the EUR pair below |
+
+Each feed has 8,645 bytes of code. Reads are whitelisted per caller: `latestRoundData()` from an address not on the feed's whitelist reverts `NotTolled(address)`. `tolled(0x…dEaD)` is `false` on all four. An unwhitelisted caller is refused.
+
+**Whitelisting.** The Chronicle SelfKisser on Arc Testnet is `0xDecd203Ef38DEce4553Fc9fD5C570c26bD34B07F` (SelfKisser_1). The feed owner (or whoever the feed admits) calls `selfKiss(address oracle, address who)` to whitelist `who` (the Hedgora adapter) on that feed; `selfKiss(address oracle)` whitelists `msg.sender`. Hedgora has not sent this transaction. The fork tests whitelist the adapter with `vm.prank` on a local fork only.
+
+**maxOracleAge on the current testnet.** `ProtectionManager` v4 (`0x477f454357B245A74FBae66b62D9d4CC671F65b2`), read with `maxOracleAge()` on 2026-12-22: `3600` seconds, which is the 1-hour cap and not above it. The v5 deploy script uses 900 seconds.
+
+**Keeper reads go through the adapter.** `ORACLE_PAIRS` (keeper) takes adapter addresses, not raw Chronicle feeds. A raw Chronicle feed reverts `NotTolled` for any caller that is not whitelisted, and the keeper's wallet is not whitelisted, so a raw feed address would show as unreadable.
+
+**Freshness.** On 2026-12-22 all four feeds were about 10.7 days old. A `ChroniclePriceAdapter` in front of them refuses every read (`StalePrice` in ProtectionManager) until Chronicle updates them. This is a current constraint of the testnet, not a bug in the adapter.
+
+**EUR pair (decision 2026-12-22, owner).** The EUR market uses **CIRBTC/EUR** (`Chronicle_CIRBTC_EUR_1`, `0xA86aa49C9533F87Da825A37635afcA2e53F6DF28`). EURC/USD is not used. Reasons: (1) the market's debt is EURC, so its health factor is in EUR, and the collateral is valued directly in EUR; (2) its current price feed is already `MockFeedCirBtcEur` (`0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5`), a cirBTC/EUR price, so the Chronicle pair replaces a feed of the same pair; (3) EURC/USD would need a cross rate (BTC/USD divided by EURC/USD), which adds a second conversion and a second source of error. The Chronicle feed for the EUR market is CIRBTC/EUR, and its Pyth relay reference is the same `0x629B…` feed.
+
 ## Price feed on Arc Testnet
 
 Question (re-checked 2026-12-10): is there a live BTC/USD and EUR/USD feed on Arc Testnet that anyone can read without a key, so the test markets could use it instead of a mock? **No.** Arc's oracle page (docs.arc.io/arc/tools/oracles) names Chainlink, Chronicle, Pyth, RedStone and Stork and gives no testnet feed address. Each provider:
@@ -63,7 +86,7 @@ Question (re-checked 2026-12-10): is there a live BTC/USD and EUR/USD feed on Ar
 | Pyth | Arc Testnet lists only Pyth Pro `0xACeA761c27A909d4D3895128EBe6370FDE2dF481`, which stores no price and needs an access token for updates; the Pyth Core column is empty for Arc Testnet. The Arc mainnet Core contract `0x8250f4aF4B972684F7b336503E2D6dFeDeB1487a` has no code on testnet. | docs.pyth.network/price-feeds/core/contract-addresses/evm; on-chain read | No: no stored price on testnet; Pro needs a token. |
 | Stork | Contract `0xacC0a0cF13571d30B4b8637996F5D6D774d4fd62` on both Arc networks (`version()` 1.0.6 on testnet). `getTemporalNumericValueUnsafeV1(keccak256("BTCUSD"))` returns 63,598.47, last updated 171.3 days before 2026-12-10; EURUSD reverts. Stork is a pull oracle: a fresh value needs a signed update from Stork's API, which requires a key. | docs.stork.network/resources/contract-addresses/evm#arc; on-chain read | No: stale, and updates need an API key. |
 | RedStone | No Arc Testnet feed found in RedStone's push-feed list or docs. | app.redstone.finance/push-feeds | No feed found. |
-| Chronicle | Earlier check: the dashboard returned HTTP 429, and Arc's page gives no address. | chroniclelabs.org/dashboard/oracles | Unknown; not used. |
+| Chronicle | Four feeds on Arc Testnet, found 2026-12-22 (section below). Not used by any market yet. | chronicle docs (Testnet Addresses), see below | Found, all four read on chain; all four stale on 2026-12-22 |
 
 Result: no adapter for a real feed was deployed or queued through the timelock. Hedgora keeps its mock feeds on testnet (below), labelled as mocks in the app, the manifest and the README. The adapter interface (`ILendingAdapter.positionState` returns `priceUpdatedAt`) lets a real feed replace a mock without changing ProtectionManager; on Arc Mainnet the Chainlink BTC/USD feed above is the candidate.
 

@@ -154,10 +154,22 @@ Nothing here is in the contracts today: there is no protocol fee and no treasury
 
 Any fee would be set in the contract before mainnet use, shown in the app before a policy is signed, and listed here. No fee is charged on Arc Testnet.
 
+## Price sources
+
+A policy's price comes from its market's feed. A market can name two sources with `queuePriceSources` (24 h timelock): a primary (Chronicle) and a reference (the Pyth Pro relay).
+
+- Both are read. If they differ by more than `maxDeviationBps` (default 200 bps, 24 h timelock), the quote returns `OracleDeviation` and nothing executes or repays.
+- If one is stale and the other is fresh and within the limit of the stale one's last reading, execution uses the fresh one and emits `OracleSourceUsed`. If both are stale, nothing executes (`StalePrice`).
+- The maximum oracle age is at most 1 hour (default 15 minutes on v5). A longer setting is refused.
+- `ChroniclePriceAdapter` (`contracts/src/oracles/ChroniclePriceAdapter.sol`) wraps one Chronicle feed. It has no owner, setter or release path. The owner of each Chronicle feed must whitelist the adapter (`selfKiss(feed, adapter)` on the SelfKisser). The contracts do not do this.
+- The keeper reads both feeds for the `ORACLE_PAIRS` it is given and alerts when a feed is older than 30 minutes or the two disagree beyond the limit. It does not change execution.
+
+Tests: `contracts/test/ChroniclePrice.t.sol`; the real feeds are read in `contracts/test/fork/ArcChronicleFork.t.sol` (run with `FORK_TESTS=true`).
+
 ## Known limits
 
 - Unaudited. Arc Mainnet contracts are for integration testing, have a single-key owner, and the app is read-only on mainnet. The pause is set by `contracts/script/mainnet-pause.mjs`. On 2026-12-16, `paused()` on the mainnet ProtectionManager returned `false`; check it on the explorer before relying on it.
-- Testnet markets and price feeds are Hedgora mocks; Arc Testnet has no live keyless BTC feed ([docs/SOURCES.md](docs/SOURCES.md#price-feed-on-arc-testnet)). Each feed belongs to a `PythProFeedRelay` that writes only Pyth Pro–signed BTC prices, checked on chain. `keeper/feed-refresher.mjs` relays the signed updates 24/7 as its own Railway service (`feed-refresher`), paying gas from the feed-owner wallet, separate from the keeper wallet; that wallet owns the relays. This depends on Pyth Pro, that service and one key. Proof runs release the feeds and move the price on purpose. This is labelled in the app.
+- Testnet markets and price feeds are Hedgora mocks. Arc Testnet has four Chronicle feeds. The EUR market will use CIRBTC/EUR (EURC/USD is not used). On 2026-12-22 all four were about 10.7 days old, and no market uses them yet; the testnet keeps the Pyth relay as its primary source ([docs/SOURCES.md](docs/SOURCES.md#chronicle-feeds-on-arc-testnet-2026-12-22); earlier notes at [price feed on Arc Testnet](docs/SOURCES.md#price-feed-on-arc-testnet)). Each feed belongs to a `PythProFeedRelay` that writes only Pyth Pro–signed BTC prices, checked on chain. `keeper/feed-refresher.mjs` relays the signed updates 24/7 as its own Railway service (`feed-refresher`), paying gas from the feed-owner wallet, separate from the keeper wallet; that wallet owns the relays. This depends on Pyth Pro, that service and one key. Proof runs release the feeds and move the price on purpose. This is labelled in the app.
 - The v4 proof runs on the mcirBTC markets: the proof wallets hold about 0.0006 of Circle's cirBTC, short of two loans whose repayment at the trigger reaches the 2.00 minimum.
 - The Morpho Blue adapter is deployed on Arc Mainnet only (v1, integration testing). The Aave V4 adapter is not deployed on any Arc network; Aave V4 is live on Arc Mainnet (Main Spoke `0xB843bdC3a87A05E77E07Df9FE48928b3A34b134d`, Forex Spoke `0x4164EBCAF74670aa74C8D4F59de6157c0780F1bB`) and not on Arc Testnet. The adapter is fork-tested against the Arc Main Spoke, including a repayment through Hedgora. The Stork adapter is built, not deployed (no API key; the on-chain BTCUSD value is 171 days old). Pyth Pro replaced it as the testnet price source on 2026-12-10: `PythProFeedRelay` owns both mock feeds and writes only Pyth-signed prices (`docs/SOURCES.md`).
 - The testnet keeper has no alert webhook configured yet.
