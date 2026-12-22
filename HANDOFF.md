@@ -13,6 +13,15 @@ Cập nhật lần cuối: 2026-12-10 (contract v4 trên Arc Testnet; xem mục 
 
 Chủ dự án gửi hai prompt (một giám khảo kỹ thuật chấm 68 điểm; mục tiêu: lên top 3): "FIX 1–8" và phần bổ sung "ĐƠN GIẢN HÓA TRẢI NGHIỆM NGƯỜI DÙNG (UX)". Nội dung đầy đủ đã chép lại ở các mục 0.3–0.5 dưới đây, vì prompt gốc chỉ nằm trong lịch sử chat.
 
+### Deploy v5 (testnet)
+
+- Scripts: `contracts/script/deploy-testnet-v5.mjs` (dry-run by default; `--execute` sends) and `verify-testnet-v5.mjs` (read-only; prints the `forge verify-contract` commands).
+- Deploys ReserveVault, ProtectionManager and RepayExecutor (v5). Reuses the v4 adapters, markets, feeds, tokens and keeper from `deployments/arc-testnet.json`.
+- Writes `deployments/arc-testnet-v5.json`. Never overwrites an existing manifest. Refuses any source that is not version 4.
+- Key: `DEPLOYER_PRIVATE_KEY` in `contracts/.env`, read only with `--execute`. Never printed or written.
+- Rehearsed on a local anvil (chain id 5042002) with `script/anvil-fixture-v4.mjs`: deploy, then 17 of 17 wiring checks pass. Not run on Arc.
+- Not deployed yet. Waiting for the owner to run `--execute` and send `arc-testnet-v5.json`.
+
 ### 0.00 Contract v5 (branch `v5/phase-1-policy-rules`, status 2026-12-21)
 
 Not deployed; testnet users must recreate policies on v5. Items and tests are in `docs/NEXT_CONTRACT_VERSION.md`.
