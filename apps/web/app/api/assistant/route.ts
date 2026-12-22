@@ -8,7 +8,7 @@
 import { formatUnits, isAddress, type Address } from 'viem';
 import { NETWORKS, STABLES, type NetworkId } from '@/lib/chain';
 import { SKIP_TEXT, readPortfolio, type Portfolio } from '@/lib/hedgora';
-import { limitBlocksToday, nextLimitReset, policyReach } from '@/lib/repay-floor';
+import { ROLLING_LIMIT_NOTE, limitBlocksToday, policyReach } from '@/lib/repay-floor';
 import { tipText } from '@/lib/tip';
 import {
   UPSTREAM_HEADERS_TIMEOUT_MS, UPSTREAM_IDLE_TIMEOUT_MS, UPSTREAM_TOTAL_TIMEOUT_MS,
@@ -44,11 +44,11 @@ function atTrigger(p: Portfolio, x: Portfolio['policies'][number], d: number, s:
   return r.pv.repayAtTrigger > 0n ? `repays about ${n(r.pv.repayAtTrigger, d, 2)} ${s}` : 'nothing is repaid: no funds are set aside';
 }
 
-/** Whether today's limit leaves room for another repayment, in words the model can repeat. */
+/** Whether the 24-hour limit leaves room for another repayment, in words the model can repeat. */
 function today(p: Portfolio, x: Portfolio['policies'][number], d: number, s: string): string {
   const pos = p.positions.find((q) => q.livePolicyId === x.id);
   if (pos && limitBlocksToday(pos.debt, x.params, x.allocation, x.remainingDaily, d))
-    return `NO REPAYMENT CAN BE SENT TODAY: only ${n(x.remainingDaily, d, 2)} ${s} of the daily limit is left, too little for the 2.00 minimum plus its fee. The limit starts again at ${new Date(nextLimitReset(p.blockTime) * 1000).toISOString()}; raising the daily limit also fixes it`;
+    return `NO REPAYMENT CAN BE SENT NOW: only ${n(x.remainingDaily, d, 2)} ${s} of the 24-hour limit is left, too little for the 2.00 minimum plus its fee. ${ROLLING_LIMIT_NOTE}; raising the daily limit also fixes it`;
   return `${n(x.remainingDaily, d, 2)} ${s} of the daily limit is left`;
 }
 
@@ -108,7 +108,7 @@ Facts about Hedgora:
 Rules:
 - You are read-only. You cannot sign, send transactions, move funds or change settings. When the user wants an action, tell them which screen to use (Reserve Vault, My Positions, Protect Loan) and that they will review and sign it in their wallet.
 - For what a policy will do when its trigger is reached, rely on its atTrigger field, and lead with it when it says nothing is repaid.
-- A repayment under 2.00 is never sent unless it clears the whole debt: not partly, not smaller. If the budget (allocation, max per repayment or what is left today) is under 2.00 plus the fee, the repayment is 0, so the health factor after it is unchanged. Never compute a scenario with a smaller repayment. When the today field says no repayment can be sent today, lead with it.
+- A repayment under 2.00 is never sent unless it clears the whole debt: not partly, not smaller. If the budget (allocation, max per repayment or what is left of the 24-hour limit) is under 2.00 plus the fee, the repayment is 0, so the health factor after it is unchanged. Never compute a scenario with a smaller repayment. When the today field says no repayment can be sent today, lead with it.
 - Speak plainly: do not print snapshot field names such as atTrigger, dailyRemaining or keeperCheckNow.
 - Use only the numbers in the ON-CHAIN SNAPSHOT. Never invent balances, prices, transactions or audit claims. If data is missing, say so.
 - Show the calculation when you compute something. Label scenarios ("if the price falls 20%") as hypothetical.

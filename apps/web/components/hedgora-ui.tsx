@@ -34,7 +34,7 @@ export const plain = (x: bigint, decimals: number) => {
 };
 export const toWadUnits = (x: bigint, decimals: number) => x * 10n ** BigInt(18 - decimals);
 export const ago = (secs: number) => secs < 60 ? `${Math.max(0, Math.round(secs))} s` : secs < 3600 ? `${Math.round(secs / 60)} min` : secs < 86400 ? `${(secs / 3600).toFixed(1)} h` : `${Math.round(secs / 86400)} d`;
-/** Time zone for dates on screen, chosen in Settings. Daily limits always use the UTC day. */
+/** Time zone for dates on screen, chosen in Settings. Limits count the last 24 hours, not a calendar day. */
 export type Tz = 'local' | 'utc';
 export const TZ_KEY = 'hedgora:tz';
 export const savedTz = (): Tz => { try { return localStorage.getItem(TZ_KEY) === 'utc' ? 'utc' : 'local'; } catch { return 'local'; } };

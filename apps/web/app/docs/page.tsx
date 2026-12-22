@@ -130,7 +130,7 @@ export default function Docs() {
             <p>A policy holds the parameters below. Every edit increments its version. A caller passes the version it read, and the call is refused if the policy has changed since.</p>
             <Kv items={[
               ['Trigger', 'above 1.00. Execution is allowed at or below it.'], ['Target', 'above the trigger, at most 10.00'], ['Max per execution', 'cap per call, in the debt asset'],
-              ['Daily limit', 'at least the per-execution cap, counted per UTC day'], ['Allocation', 'at most the free reserve. Never allocated twice.'], ['Cooldown and expiry', 'enforced on chain'],
+              ['Daily limit', 'at least the per-execution cap, counted over a rolling 24 hours'], ['Allocation', 'at most the free reserve. Never allocated twice.'], ['Cooldown and expiry', 'enforced on chain'],
               ['Tip', 'optional. At most 0.5 % of the repayment and at most the policy’s own cap.'], ['Keeper-only', 'optional. Off by default, so anyone may execute.'],
             ]} />
             <Sub id="policy-struct">Parameters</Sub>
@@ -140,7 +140,7 @@ export default function Docs() {
   uint256 trigger;         // 18 decimals, above 1e18
   uint256 target;          // 18 decimals, above trigger
   uint256 maxPerExecution; // debt-token units
-  uint256 dailyLimit;      // debt-token units, per UTC day
+  uint256 dailyLimit;      // debt-token units, rolling 24 hours
   uint32  cooldown;        // seconds between executions
   uint64  expiry;          // unix timestamp
   uint16  tipBps;          // at most 50 (0 = no tip)

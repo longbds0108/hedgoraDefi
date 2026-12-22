@@ -159,7 +159,7 @@ function PositionCard({ p, onManage, onDetails }: { p: PositionLive; onManage: (
           The health factor is below 1.00. Anyone may repay up to half of this debt and take collateral worth 5 % more.
         </Notice>
       )}
-      {policy && !policy.expired && policy.status === 'active' && usedUpToday(p, policy) && <DailyLimitNotice pos={p} left={policy.remainingDaily} limit={policy.params.dailyLimit} blockTime={data!.blockTime} action="To be covered before then, raise “Most per day” under Manage protection." />}
+      {policy && !policy.expired && policy.status === 'active' && usedUpToday(p, policy) && <DailyLimitNotice pos={p} left={policy.remainingDaily} limit={policy.params.dailyLimit} action="To be covered before then, raise “Most per day” under Manage protection." />}
       {stale && <Notice tone="warning">The price is older than the {ago(data!.maxOracleAge)} limit, so the keeper cannot act until the feed is updated.</Notice>}
       <footer className="pos-actions">
         {p.debt > 0n && !net.readOnly && (policy

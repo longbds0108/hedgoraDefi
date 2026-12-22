@@ -32,7 +32,7 @@ export function minTargetFor(debt: bigint, startHf: bigint, decimals: number): b
 }
 
 /**
- * True when only today's limit stands in the way: the funds and the limit per repayment allow a repayment the contract
+ * True when only the 24-hour limit stands in the way: the funds and the limit per repayment allow a repayment the contract
  * accepts, but what is left of the daily limit does not (nothing, or under 2.00 without clearing the loan).
  */
 export function limitBlocksToday(debt: bigint, t: Pick<Terms, 'maxPerExecution' | 'dailyLimit' | 'tipBps' | 'tipMax'>, allocation: bigint, remainingDaily: bigint, decimals: number): boolean {
@@ -44,8 +44,8 @@ export function limitBlocksToday(debt: bigint, t: Pick<Terms, 'maxPerExecution' 
   return sends(t.dailyLimit) && !sends(remainingDaily);
 }
 
-/** Unix time at which the daily limit starts again: the next 00:00 UTC. */
-export const nextLimitReset = (blockTime: number) => (Math.floor(blockTime / 86_400) + 1) * 86_400;
+/** The daily limit is a rolling 24-hour window: repayments of the last 24 hours count, and each frees up as it ages out. */
+export const ROLLING_LIMIT_NOTE = 'Repayments from the last 24 hours count against the limit; it frees up as they age out.';
 
 export interface Reach {
   pv: PreviewFigures;

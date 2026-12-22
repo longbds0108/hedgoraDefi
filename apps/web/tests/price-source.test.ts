@@ -1,7 +1,7 @@
 /** Price-source wording for the protect page (lib/price-source.ts). Run with npm test. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { minutes, sourceName, sourceNotice, sourcesOf } from '../lib/price-source.ts';
+import { minutes, sourceName, sourceNotice, sourcesOf, spreadBps } from '../lib/price-source.ts';
 
 const CIRBTC_USD = '0x791CdfE4251B55D89081a45A1cbBEA521767097d';
 const ZERO = '0x0000000000000000000000000000000000000000';
@@ -37,4 +37,24 @@ test('minutes: at least one minute, rounded', () => {
   assert.equal(minutes(0), '1 min');
   assert.equal(minutes(89), '1 min');
   assert.equal(minutes(90), '2 min');
+});
+
+test('spread: |a - b| / min in bps, across decimals', () => {
+  assert.equal(spreadBps(102_000_000n, 8, 100_000_000n, 8), 200);
+  assert.equal(spreadBps(102_000_000n, 8, 1_020_000_000_000n, 10), 0, 'same price at different decimals');
+  assert.equal(spreadBps(0n, 8, 100n, 8), Number.MAX_SAFE_INTEGER, 'a zero price is never called close');
+});
+
+test('two sources more than maxDeviationBps apart warn; exactly at the limit does not', () => {
+  const at = (spread: number) => sourceNotice({ ageSec: 60, maxAgeSec: 3600, deviation: false, spreadBps: spread, maxDeviationBps: 200 });
+  assert.equal(at(200), null);
+  const n = at(201);
+  assert.equal(n?.tone, 'warning');
+  assert.match(n!.body, /201 bps apart; the limit is 200 bps/);
+});
+
+test('a stale price is reported before a disagreement, and no spread means no disagreement warning', () => {
+  const both = sourceNotice({ ageSec: 7200, maxAgeSec: 3600, deviation: false, spreadBps: 900, maxDeviationBps: 200 });
+  assert.match(both!.title, /out of date/);
+  assert.equal(sourceNotice({ ageSec: 60, maxAgeSec: 3600, deviation: false, spreadBps: null, maxDeviationBps: 200 }), null);
 });

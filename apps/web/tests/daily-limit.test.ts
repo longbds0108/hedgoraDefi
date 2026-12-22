@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { limitBlocksToday, nextLimitReset } from '../lib/repay-floor.ts';
+import { ROLLING_LIMIT_NOTE, limitBlocksToday } from '../lib/repay-floor.ts';
 import { tipText } from '../lib/tip.ts';
 import { compute, w } from '../lib/risk.ts';
 import { withPolicyTokens } from '../lib/policy-token.ts';
@@ -25,9 +25,10 @@ test('a small rest still clears a smaller debt', () => {
 test('the limit is not blamed when the funds are the problem', () => {
   assert.equal(limitBlocksToday(11_410_000n, T, 1_000_000n, 1_300_000n, 6), false);
 });
-test('the limit starts again at the next 00:00 UTC', () => {
-  assert.equal(nextLimitReset(Date.UTC(2026, 11, 17, 15, 52) / 1000), Date.UTC(2026, 11, 18) / 1000);
-  assert.equal(nextLimitReset(Date.UTC(2026, 11, 18) / 1000), Date.UTC(2026, 11, 19) / 1000);
+test('the limit is a rolling 24 hours: the note says so and names no clock time or calendar day', () => {
+  assert.match(ROLLING_LIMIT_NOTE, /last 24 hours/);
+  assert.match(ROLLING_LIMIT_NOTE, /frees up as they age out/);
+  assert.doesNotMatch(ROLLING_LIMIT_NOTE, /UTC|midnight|today|00:00/);
 });
 test('the fee text names the minimum', () => {
   assert.equal(tipText(10, 1_000_000n, '1.00 USDC'), '0.1 % of each repayment, at least 0.01 and at most 1.00 USDC');

@@ -197,7 +197,7 @@ function RiskRow({ loans, protectedCount }: { loans: PositionLive[]; protectedCo
             ['Set aside for this loan', cash(pol.allocation)],
             ['Set aside in total', <>{allocated.main}{allocated.rest ? ` ${allocated.rest}` : ''}</>],
             ['Limit per repayment', cash(pol.params.maxPerExecution)],
-            ['Left of today’s limit', cash(pol.remainingDaily)],
+            ['Left of the 24-hour limit', cash(pol.remainingDaily)],
           ]} />
         ) : (
           <p className="small secondary">Nothing repays the {name(pos)} loan if {asset} falls. Set a trigger and a limit to protect it.</p>
@@ -323,7 +323,7 @@ function ProtectedCard({ pos, pol, net }: { pos: PositionLive; pol: PolicyLive; 
           {cash(pol.allocation)} left{pv.repayAtTrigger > 0n ? <>, less than one repayment ({cash(pv.repayAtTrigger + pv.tipAtTrigger)})</> : null}{tooLittle ? ', too little for a 2.00 repayment once the fee is taken out' : ''}. Top up so the next fall is covered.
         </Notice>
       )}
-      {!paused && !pol.expired && usedUpToday(pos, pol) && <DailyLimitNotice pos={pos} left={pol.remainingDaily} limit={pol.params.dailyLimit} blockTime={data!.blockTime} action="To be covered before then, raise “Most per day” with Change." />}
+      {!paused && !pol.expired && usedUpToday(pos, pol) && <DailyLimitNotice pos={pos} left={pol.remainingDaily} limit={pol.params.dailyLimit} action="To be covered before then, raise “Most per day” with Change." />}
       <SmallRepayNotice reach={reach} pos={pos} trigger={pol.params.trigger} action="Use Change to raise the level it repays up to." />
       {endsSoon && <Notice tone="warning" role="status" title={`Protection ends on ${fmtDate(pol.params.expiry)}`}>Change the end date to keep it running.</Notice>}
       {pol.expired && <Notice tone="warning" role="status" title="Protection has ended">Change the end date to turn it back on.</Notice>}

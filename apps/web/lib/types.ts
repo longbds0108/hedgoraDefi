@@ -28,7 +28,7 @@ export interface Policy {
   target: bigint;
   maxPerExecution: bigint;
   dailyLimit: bigint;
-  spentToday: bigint;
+  spentWindow: bigint;      // repaid and tipped in the last 24 hours (the rolling limit counts these)
   cooldownMin: number;
   expiry: string;
   allocation: bigint;       // currently allocated (remaining)

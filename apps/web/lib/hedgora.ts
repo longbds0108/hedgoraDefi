@@ -54,8 +54,8 @@ export const SKIP_TEXT: Record<Skip, string> = {
   NoDebt: 'The loan is fully repaid; nothing to do. Stop protection to get the funds back.',
   StalePrice: 'The BTC price is out of date; repayments wait until it updates. Nothing to do.',
   AboveTrigger: 'The loan is above its trigger; nothing to repay.',
-  NothingToRepay: 'The protection funds or today\'s limit are used up. Top up, or wait for the next day (UTC).',
-  RepayTooSmall: 'The repayment would be under 2.00 and would not clear the loan, so it is not sent. Top up the protection funds, or wait for the next day (UTC) if today\'s limit is nearly used.',
+  NothingToRepay: 'The protection funds or the limit of the last 24 hours are used up. Top up, or wait until older repayments pass 24 hours.',
+  RepayTooSmall: 'The repayment would be under 2.00 and would not clear the loan, so it is not sent. Top up the protection funds, or wait until older repayments pass 24 hours if the limit is nearly used.',
   OracleDeviation: 'The two price sources disagree by more than the limit, so nothing is repaid until they agree. Nothing to do; the keeper alerts the team.',
 };
 
@@ -95,7 +95,7 @@ export interface PolicyParams {
 export interface PolicyLive {
   id: bigint; owner: Address; token: Address; stable: Stable | null;
   status: PolicyStatusOnChain; expired: boolean; version: number;
-  lastExecutedAt: number; spentToday: bigint;
+  lastExecutedAt: number; spentWindow: bigint;
   params: PolicyParams;
   allocation: bigint; remainingDaily: bigint;
   quote: { skip: Skip; hf: bigint; debt: bigint; desired: bigint; amount: bigint; tip: bigint } | null;
@@ -224,7 +224,7 @@ export async function readPortfolio(net: ArcNetwork, owner: Address): Promise<Po
     return {
       id, owner: p.owner, token: p.token, stable: stableOf(net, p.token), status,
       expired: status !== 'revoked' && Number(blk.timestamp) >= params.expiry,
-      version: Number(p.version), lastExecutedAt: Number(p.lastExecutedAt), spentToday: p.spentToday,
+      version: Number(p.version), lastExecutedAt: Number(p.lastExecutedAt), spentWindow: p.spentWindow,
       params, allocation, remainingDaily,
       quote: q ? { skip: SKIP[q.skip] ?? 'None', hf: q.hf, debt: q.debt, desired: q.desired, amount: q.amount, tip: q.tip } : null,
       market: net.markets.find((m) => m.adapter.toLowerCase() === params.adapter.toLowerCase()) ?? null,

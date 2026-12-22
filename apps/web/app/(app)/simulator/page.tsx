@@ -35,7 +35,7 @@ export default function SimulatorPage() {
       id: Number(pol.id), positionId: id, status: pol.status === 'active' && !pol.expired ? 'active' : pol.status === 'paused' ? 'paused' : 'expired',
       version: pol.version, trigger: pol.params.trigger, target: pol.params.target,
       maxPerExecution: toWadUnits(pol.params.maxPerExecution, dec), dailyLimit: toWadUnits(pol.params.dailyLimit, dec),
-      spentToday: toWadUnits(pol.params.dailyLimit - pol.remainingDaily, dec), cooldownMin: Math.round(pol.params.cooldown / 60),
+      spentWindow: toWadUnits(pol.params.dailyLimit - pol.remainingDaily, dec), cooldownMin: Math.round(pol.params.cooldown / 60),
       expiry: new Date(pol.params.expiry * 1000).toISOString(), allocation: toWadUnits(pol.allocation, dec),
       tipBps: pol.params.tipBps, tipMax: toWadUnits(pol.params.tipMax, dec),
     });

@@ -30,7 +30,7 @@ function fromPosition(p: Position, pol?: Policy): Form {
     quantity: ex(p.collateral.quantity), basePrice: ex(p.collateral.price - (p.collateral.price % w('0.01'))), debt: ex(p.debt.amount),
     lt: ex(p.lt * 100n), trigger: pol ? ex(pol.trigger) : '1.30', target: pol ? ex(pol.target) : '1.60',
     allocation: pol ? ex(pol.allocation) : '0', maxPerExecution: pol ? ex(pol.maxPerExecution) : '1000',
-    remainingDaily: pol ? ex(pol.dailyLimit - pol.spentToday) : '1500', cooldownLeft: '0',
+    remainingDaily: pol ? ex(pol.dailyLimit - pol.spentWindow) : '1500', cooldownLeft: '0',
   };
 }
 
@@ -49,7 +49,7 @@ function explain(r: RiskResult, i: RiskInputs, o: { coolingDown: boolean; cooldo
     target: '', debt: '',
     allocation: `only ${amt(i.allocation)} is set aside`,
     'per-execution': `one repayment may use at most ${amt(i.maxPerExecution)}`,
-    daily: `only ${amt(i.remainingDaily)} is left of today’s limit`,
+    daily: `only ${amt(i.remainingDaily)} is left of the 24-hour limit`,
   };
   const why = r.limitedBy ? limit[r.limitedBy] : '';
   if (r.state === 'no-debt') return { title: 'No debt', tone: 'neutral', text: 'There is no debt in this scenario, so there is nothing to repay or liquidate.' };

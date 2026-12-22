@@ -65,7 +65,7 @@ function General() {
       <Row icon={<IBook size={20} />} title="Language" desc="English is the only language for now.">
         <select aria-label="Language" className="form-field field-w-sm" value="en" disabled><option value="en">English</option></select>
       </Row>
-      <Row icon={<IClock size={20} />} title="Time zone" desc="For dates in the app. Daily limits always use the UTC day.">
+      <Row icon={<IClock size={20} />} title="Time zone" desc="For dates in the app. Limits count the last 24 hours, not a calendar day.">
         <select aria-label="Time zone" className="form-field field-w-sm" value={tz} onChange={(e) => { const v = e.target.value as Tz; setTz(v); localStorage.setItem(TZ_KEY, v); toast('Time zone saved'); }}>
           <option value="local">This device</option><option value="utc">UTC</option>
         </select>

@@ -15,6 +15,7 @@ import { SKIP_TEXT, WAD, readClient, type PolicyLive, type PositionLive } from '
 import { signPermit, type PermitSig } from '@/lib/permit';
 import { limitBlocksToday, minTargetFor, policyReach } from '@/lib/repay-floor';
 import { DailyLimitNotice, SmallRepayNotice, protectionStatus, usedUpToday } from './loan-view';
+import { PriceSourceNote } from './price-source-note';
 import { usePortfolio } from '@/lib/portfolio';
 import { fmtAmt, fmtHf } from '@/lib/risk';
 import { DEFAULT_TIP_BPS, MIN_TIP_DISPLAY, defaultTipMax, tipGasWarning, tipMaxError, tipText } from '@/lib/tip';
@@ -62,7 +63,7 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
         <summary>Limits and history</summary>
         <Kv items={[
           ['Most per repayment', cash(pol.params.maxPerExecution)],
-          ['Most per day (UTC)', `${cash(pol.params.dailyLimit)}, ${cash(pol.remainingDaily)} left today`],
+          ['Most per 24 hours', `${cash(pol.params.dailyLimit)}, ${cash(pol.remainingDaily)} left now`],
           ['Ends', fmtDate(pol.params.expiry)],
           ['Last repayment', pol.lastExecutedAt ? fmtDate(pol.lastExecutedAt) : 'None yet'],
           ['Policy', `#${pol.id}, version ${pol.version}`],
@@ -73,7 +74,8 @@ export function PolicyCard({ pol, onEdit }: { pol: PolicyLive; onEdit: () => voi
           ? <>A repayment of <strong>{cash(q.amount)}</strong> can be sent now{pos ? <> (health factor → <HfValue hf={hfAfter(pos, -q.amount)} />)</> : null}.</>
           : SKIP_TEXT[q.skip]}</span>
       </div>
-      {pos && !pol.expired && pol.status === 'active' && usedUpToday(pos, pol) && <DailyLimitNotice pos={pos} left={pol.remainingDaily} limit={pol.params.dailyLimit} blockTime={data!.blockTime} action="To be covered before then, raise “Most per day” with Change." />}
+      {pos && <PriceSourceNote pos={pos} />}
+      {pos && !pol.expired && pol.status === 'active' && usedUpToday(pos, pol) && <DailyLimitNotice pos={pos} left={pol.remainingDaily} limit={pol.params.dailyLimit} action="To be covered before then, raise “Most per day” with Change." />}
       {pos && reach && <SmallRepayNotice reach={reach} pos={pos} trigger={pol.params.trigger} action="Use Change to raise the level it repays up to." />}
       {fundsAlmostEmpty(pol.allocation, d, pol.params) && (
         <Notice tone="warning" role="status" title={FUNDS_ALMOST_EMPTY}>
@@ -197,12 +199,11 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
   const reach = valid && pos.debt > 0n ? policyReach(pos, { trigger: trigger!, target: target!, maxPerExecution: maxPer!, dailyLimit: daily!, tipBps: tipBps!, tipMax: tipMax! }, existing ? existing.allocation : alloc!, d) : null;
   const better = reach?.tooSmall === 'levels' && trigger ? minTargetFor(pos.debt, pos.hf !== null && pos.hf < trigger ? pos.hf : trigger, d) : null;
 
-  // What happens as soon as these terms are saved: a loan already at the trigger is repaid at once, unless today's limit
-  // (what was spent today counts against the new one) leaves too little.
+  // What happens as soon as these terms are saved: a loan already at the trigger is repaid at once, unless the 24-hour limit
+  // (what was repaid in the last 24 hours counts against the new one) leaves too little.
   const reached = trigger !== null && pos.hf !== null && pos.hf <= trigger;
   const running = existing?.status !== 'paused';
-  // spentToday can be left over from an earlier day, so it counts only when the contract says nothing is left today.
-  const spent = !existing ? 0n : existing.remainingDaily === 0n ? existing.spentToday : existing.params.dailyLimit - existing.remainingDaily;
+  const spent = !existing ? 0n : existing.params.dailyLimit - existing.remainingDaily;
   const leftToday = daily !== null && daily > spent ? daily - spent : 0n;
   const funds = existing ? existing.allocation : alloc ?? 0n;
   const noneToday = !!reach && limitBlocksToday(pos.debt, { maxPerExecution: maxPer!, dailyLimit: daily!, tipBps: tipBps!, tipMax: tipMax! }, funds, leftToday, d);
@@ -238,7 +239,7 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
           <NumField label="Act at health factor" value={f.trigger} onChange={set('trigger')} error={e.trigger} hint={!trigPrice ? 'A repayment starts here' : reached ? <span className="t-warning">Already reached: {asset} is at {fmtMoney(pos.price, stable, pos.feedDecimals)}</span> : `Reached at ${sign}${fmtAmt(trigPrice, 0)}`} />
           <NumField label="Repay up to health factor" value={f.target} onChange={set('target')} error={e.target} hint="A repayment aims for this" />
           <NumField label="Most per repayment" value={f.maxPer} onChange={set('maxPer')} suffix={stable} error={e.maxPer} hint={`At least ${fmtTok(minRepayBudget(d, tipBps ?? 0, tipMax ?? 0n), d, 2)}: a ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee`} />
-          <NumField label="Most per day (UTC)" value={f.daily} onChange={set('daily')} suffix={stable} error={e.daily} />
+          <NumField label="Most per 24 hours" value={f.daily} onChange={set('daily')} suffix={stable} error={e.daily} />
           <NumField label="Wait between repayments" value={f.cooldown} onChange={set('cooldown')} suffix="min" error={e.cooldown} hint="Minimum gap between repayments" />
           <NumField label="Expires in" value={f.days} onChange={set('days')} suffix="days" error={e.days} />
           <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={set('tipBps')} suffix="bps" error={e.tipBps} hint={`In basis points: 10 is 0.1 %, 0 is no fee, at most 50. The fee is at least ${MIN_TIP_DISPLAY}`} />
@@ -269,7 +270,7 @@ export function PolicyDrawer({ pos, existing, onClose }: { pos: PositionLive; ex
               ['Repays in', `${stable} from the protection funds (same currency, no swap)`],
               ['Acts at → repays up to health factor', `${plain(trigger!, 18)} → ${plain(target!, 18)}`],
               ['Protection funds', existing ? `${fmtTok(existing.allocation, d, 6)} ${stable} (unchanged)` : `${fmtTok(alloc!, d, 6)} ${stable}`],
-              ['Most per repayment · per day (UTC)', `${fmtTok(maxPer!, d, 6)} · ${fmtTok(daily!, d, 6)} ${stable}`],
+              ['Most per repayment · per 24 hours', `${fmtTok(maxPer!, d, 6)} · ${fmtTok(daily!, d, 6)} ${stable}`],
               ['Wait between repayments', `${cooldown} min`],
               ['Fee for whoever repays', tipText(tipBps!, tipMax!, `${fmtTok(tipMax!, d, 2)} ${stable}`) + (tipBps && tipMax ? ', taken from the protection funds and counted in every limit' : '')],
               ['Who can repay', f.keeperOnly ? 'Hedgora\'s allowlisted bots only' : 'Anyone, once the price is reached'],
