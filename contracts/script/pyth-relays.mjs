@@ -51,7 +51,7 @@ if ((await pub.getChainId()) !== 5042002) { console.error('not Arc Testnet'); pr
 const abi = parseAbi([
   'function owner() view returns (address)', 'function transferOwnership(address)', 'function decimals() view returns (uint8)',
   'function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)',
-  'function feed() view returns (address)', 'function releaseFeed(address)', 'function relay(bytes) payable',
+  'function feed() view returns (address)', 'function queueReleaseFeed(address) returns (bytes32)', 'function executeReleaseFeed(address)', 'function relay(bytes) payable',
   'function lastTimestampUs() view returns (uint64)',
   'function verification_fee() view returns (uint256)', 'function verifyUpdate(bytes) payable returns (bytes, address)',
 ]);
@@ -166,8 +166,10 @@ if (cmd === 'release' || cmd === 'restore') {
     const owner = getAddress(await read(f.feed, 'owner'));
     if (cmd === 'release') {
       if (owner === w.account.address) { console.log(`${f.label} feed already with the feed owner`); continue; }
-      plan(`${f.label}: relay ${f.relay} releases the feed to ${w.account.address}`);
-      if (SEND) await send(w, { to: f.relay, data: encodeFunctionData({ abi, functionName: 'releaseFeed', args: [w.account.address] }) }, `release ${f.label} feed`);
+      // Two steps, 24 h apart: queue now (EXECUTE_RELEASE unset), then EXECUTE_RELEASE=1 after the delay.
+      const execute = process.env.EXECUTE_RELEASE === '1';
+      plan(`${f.label}: relay ${f.relay} ${execute ? 'releases' : 'queues the release of'} the feed to ${w.account.address}`);
+      if (SEND) await send(w, { to: f.relay, data: encodeFunctionData({ abi, functionName: execute ? 'executeReleaseFeed' : 'queueReleaseFeed', args: [w.account.address] }) }, `${execute ? 'execute' : 'queue'} release ${f.label} feed`);
     } else {
       if (owner === getAddress(f.relay)) { console.log(`${f.label} feed already with its relay`); continue; }
       plan(`${f.label}: feed owner gives the feed back to relay ${f.relay}`);

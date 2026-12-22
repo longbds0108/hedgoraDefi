@@ -96,13 +96,13 @@ const manager = await deploy('ProtectionManager', [vault.address, deployer.addre
 const executor = await deploy('RepayExecutor', [manager.address]);
 await call(manager, 'bindExecutor', [executor.address]);
 await call(vault, 'bind', [manager.address, executor.address], 'vault.bind');
-await call(manager, 'setKeeper', [keeper, true], 'setKeeper (keeperOnly policies)');
+await call(manager, 'queueSetKeeper', [keeper, true], 'queueSetKeeper (keeperOnly policies; executeSetKeeper after ADMIN_DELAY)');
 
 // checks on chain
 const checkedAt = new Date().toISOString().slice(0, 10);
 const read = (c, fn, args = []) => pub.readContract({ address: c.address, abi: c.abi, functionName: fn, args });
 for (const a of adapters) if (!(await read(manager, 'isAdapter', [a]))) throw new Error(`adapter ${a} not enabled`);
-if (!(await read(manager, 'isKeeper', [keeper]))) throw new Error('keeper not allowlisted');
+if (!(await read(manager, 'isKeeper', [keeper]))) console.log(`keeper ${keeper} is queued, not allowed yet: run executeSetKeeper after the 24 h delay`);
 if (getAddress(await read(manager, 'executor')) !== executor.address) throw new Error('executor not bound');
 if (getAddress(await read(vault, 'manager')) !== manager.address) throw new Error('vault not bound');
 const minRepay = await read(manager, 'minRepay', [tokens[0]]);

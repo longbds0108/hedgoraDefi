@@ -98,7 +98,7 @@ const plan = [
   ['deploy RepayExecutor', 'manager'],
   ['manager.bindExecutor', 'executor'],
   ['vault.bind', 'manager, executor'],
-  ['manager.setKeeper', `keeper ${keeper}, allowed`],
+  ['manager.queueSetKeeper', `keeper ${keeper}, allowed after the 24 h timelock (executeSetKeeper)`],
 ];
 
 console.log(`source ${SOURCE}`);
@@ -151,12 +151,12 @@ const manager = await deploy(ARTIFACTS.manager, [vault.address, deployer.address
 const executor = await deploy(ARTIFACTS.executor, [manager.address], 'RepayExecutor');
 await call(manager, 'bindExecutor', [executor.address]);
 await call(vault, 'bind', [manager.address, executor.address], 'vault.bind');
-await call(manager, 'setKeeper', [keeper, true], 'setKeeper (keeperOnly)');
+await call(manager, 'queueSetKeeper', [keeper, true], 'queueSetKeeper (keeperOnly; executeSetKeeper after ADMIN_DELAY)');
 
 // ---- on-chain checks before the manifest is written
 const read = (c, fn, args = []) => pub.readContract({ address: c.address, abi: c.abi, functionName: fn, args });
 for (const a of adapters) if (!(await read(manager, 'isAdapter', [a]))) throw new Error(`adapter ${a} not enabled`);
-if (!(await read(manager, 'isKeeper', [keeper]))) throw new Error('keeper not allowlisted');
+if (!(await read(manager, 'isKeeper', [keeper]))) console.log(`keeper ${keeper} is queued, not allowed yet: run executeSetKeeper after the 24 h delay`);
 if (getAddress(await read(manager, 'executor')) !== executor.address) throw new Error('executor not bound');
 if (getAddress(await read(vault, 'manager')) !== manager.address) throw new Error('vault not bound');
 if (getAddress(await read(vault, 'executor')) !== executor.address) throw new Error('vault executor not bound');

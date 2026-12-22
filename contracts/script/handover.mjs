@@ -35,7 +35,7 @@ const pub = createPublicClient({ chain, transport: http(RPC, { retryCount: 3 }) 
 const wal = createWalletClient({ account: acct, chain, transport: http(RPC, { retryCount: 0 }) });
 const abi = parseAbi([
   'function owner() view returns (address)', 'function pendingOwner() view returns (address)', 'function transferOwnership(address)',
-  'function isKeeper(address) view returns (bool)', 'function setKeeper(address,bool)',
+  'function isKeeper(address) view returns (bool)', 'function queueSetKeeper(address,bool) returns (bytes32)', 'function executeSetKeeper(address,bool)',
 ]);
 const read = (address, functionName, args = []) => pub.readContract({ address, abi, functionName, args });
 async function send(address, functionName, args, label) {
@@ -60,7 +60,8 @@ async function send(address, functionName, args, label) {
 
 const pm = m.core.ProtectionManager;
 if (keeper) {
-  if (!(await read(pm, 'isKeeper', [keeper]))) await send(pm, 'setKeeper', [keeper, true], 'setKeeper (keeperOnly policies)');
+  // setKeeper is timelocked: queue now, execute 24 h later (executeSetKeeper with the same arguments)
+  if (!(await read(pm, 'isKeeper', [keeper]))) await send(pm, 'queueSetKeeper', [keeper, true], 'queueSetKeeper (keeperOnly policies)');
   for (const [name, feed] of [['cirBTC/USD', m.testnetMocks.MockFeedCirBtcUsd], ['cirBTC/EUR', m.testnetMocks.MockFeedCirBtcEur]]) {
     if (getAddress(await read(feed, 'owner')) === acct.address) await send(feed, 'transferOwnership', [keeper], `feed ${name} owner -> keeper`);
   }

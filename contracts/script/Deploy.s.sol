@@ -83,7 +83,8 @@ contract Deploy is Script {
         address keeper = vm.envOr("KEEPER_ADDRESS", address(0));
         address feedOwner = vm.envOr("FEED_OWNER_ADDRESS", address(0));
         require(feedOwner == address(0) || feedOwner != keeper, "the feed owner must not be the keeper");
-        if (keeper != address(0)) manager.setKeeper(keeper, true);
+        // keepers take effect after ADMIN_DELAY: run manager.executeSetKeeper(keeper, true) once it has passed
+        if (keeper != address(0)) manager.queueSetKeeper(keeper, true);
         if (feedOwner != address(0)) {
             feedUsd.transferOwnership(feedOwner);
             feedEur.transferOwnership(feedOwner);

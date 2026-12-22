@@ -135,7 +135,7 @@ const executor = await deploy('RepayExecutor', [manager.address]);
 await call(manager, 'bindExecutor', [executor.address]);
 await call(vault, 'bind', [manager.address, executor.address], 'vault.bind');
 
-if (keeper) await call(manager, 'setKeeper', [keeper, true], 'setKeeper (keeperOnly policies)');
+if (keeper) await call(manager, 'queueSetKeeper', [keeper, true], 'queueSetKeeper (keeperOnly policies; executeSetKeeper after ADMIN_DELAY)');
 await call(feedUsd, 'transferOwnership', [feedOwner], 'feed cirBTC/USD owner -> feed owner');
 await call(feedEur, 'transferOwnership', [feedOwner], 'feed cirBTC/EUR owner -> feed owner');
 const erc20 = [{ type: 'function', name: 'approve', stateMutability: 'nonpayable', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [{ type: 'bool' }] }];
