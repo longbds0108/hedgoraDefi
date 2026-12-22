@@ -11,7 +11,7 @@ import { copyText, toast } from '@/components/toast';
 import { EmptyState, IntegrationBadge, Kv, Notice } from '@/components/ui';
 import { useApp } from '@/lib/app-state';
 import { chainName } from '@/lib/chain-names';
-import { CCTP_DOMAIN_ARC, ECOSYSTEM, NETWORKS, NETWORK_IDS, STABLES, explorerAddress, type NetworkId } from '@/lib/chain';
+import { CCTP_DOMAIN_ARC, ECOSYSTEM, NETWORKS, STABLES, VISIBLE_NETWORK_IDS, explorerAddress, type NetworkId } from '@/lib/chain';
 import { fmtBlock, useNetworkStatus } from '@/lib/network';
 import { usePortfolio } from '@/lib/portfolio';
 
@@ -98,7 +98,7 @@ function WalletNetwork() {
       <section className="card stack">
         <div><h2 className="card-title">Hedgora reads from</h2><div className="card-sub">Which network your loans and reserve are read from. Your wallet keeps its own network.</div></div>
         <div className="grid-2 gap-4" role="radiogroup" aria-label="Hedgora network">
-          {NETWORK_IDS.map((id) => <NetCard key={id} id={id} selected={network === id} onPick={() => setNetwork(id)} />)}
+          {VISIBLE_NETWORK_IDS.map((id) => <NetCard key={id} id={id} selected={network === id} onPick={() => setNetwork(id)} />)}
         </div>
       </section>
       <section className="card stack">
@@ -172,8 +172,8 @@ function Developer() {
       <section className="card stack">
         <h2 className="card-title">Addresses</h2>
         <div className="addr-list">
-          {NETWORK_IDS.map((id) => <Addr key={`pm-${id}`} net={id} label="ProtectionManager" a={NETWORKS[id].deployment.protectionManager} />)}
-          {NETWORK_IDS.map((id) => <Addr key={`rv-${id}`} net={id} label="ReserveVault" a={NETWORKS[id].deployment.reserveVault} />)}
+          {VISIBLE_NETWORK_IDS.map((id) => <Addr key={`pm-${id}`} net={id} label="ProtectionManager" a={NETWORKS[id].deployment.protectionManager} />)}
+          {VISIBLE_NETWORK_IDS.map((id) => <Addr key={`rv-${id}`} net={id} label="ReserveVault" a={NETWORKS[id].deployment.reserveVault} />)}
           {(['USDC', 'EURC', 'cirBTC'] as const).map((t) => <Addr key={t} net={net.id} label={`${t}, ${net.tokens[t].decimals} decimals`} a={net.tokens[t].address} />)}
         </div>
       </section>

@@ -9,10 +9,13 @@ import { ContractList } from '@/components/contract-list';
 import { DocsNav, DocsToc, type DocGroup } from '@/components/docs-nav';
 import { FAQ, FaqList } from '@/components/faq';
 import { IArrowRight } from '@/components/icons';
-import { CORE_CONTRACTS, MAINNET_CONTRACTS, REPO } from '@/components/landing-proof-data';
+import { CORE_CONTRACTS, REPO } from '@/components/landing-proof-data';
+
+/** Addresses of the active testnet core (lib/chain.ts); the landing proof list keeps the v4 record. */
+const CORE_BY_NAME: Record<string, string> = { ProtectionManager: TESTNET_CORE.protectionManager, ReserveVault: TESTNET_CORE.reserveVault, RepayExecutor: TESTNET_CORE.repayExecutor };
 import { SiteFooter, SiteNav } from '@/components/site';
 import { Kv, Notice } from '@/components/ui';
-import { CCTP_DOMAIN_ARC, NETWORKS, NETWORK_IDS } from '@/lib/chain';
+import { CCTP_DOMAIN_ARC, NETWORKS, TESTNET_CORE, TESTNET_VERSION, VISIBLE_NETWORK_IDS } from '@/lib/chain';
 import { FEED_NOTE, FEED_UPDATER_NOTE, INTEGRATIONS } from '@/lib/integration-status';
 import { PRESETS } from '@/lib/presets';
 import { toNum } from '@/lib/risk';
@@ -204,7 +207,7 @@ actual  = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</Cod
           <Section id="network" title="Networks">
             <p>USDC is the gas token on Arc: native 18 decimals and the 6-decimal ERC-20 interface are one balance. Blocks take about 0.5 s with deterministic finality and no reorgs (Malachite BFT). The minimum base fee is 20 Gwei, the CCTP domain is {CCTP_DOMAIN_ARC}, and there is no native oracle.</p>
             <div className="docs-nets">
-              {NETWORK_IDS.map((id) => {
+              {VISIBLE_NETWORK_IDS.map((id) => {
                 const n = NETWORKS[id];
                 const link = (a: string) => <Out href={`${n.explorer}/address/${a}`}><code>{short(a)}</code></Out>;
                 return (
@@ -222,13 +225,10 @@ actual  = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</Cod
           </Section>
 
           <Section id="addresses" title="Contract addresses">
-            <Sub id="addresses-testnet">Arc Testnet, v4</Sub>
-            <p>Deployed at block 76,541,139.</p>
-            <ContractList rows={CORE_CONTRACTS} network="testnet" />
-            <Sub id="addresses-mainnet">Arc Mainnet, v1</Sub>
-            <p>Deployed for integration testing. Read-only in the app.</p>
-            <ContractList rows={MAINNET_CONTRACTS} network="mainnet" />
-            <p className="small muted">Manifests: <Out href={`${REPO}/blob/main/contracts/deployments/arc-testnet.json`}>arc-testnet.json</Out> and <Out href={`${REPO}/blob/main/contracts/deployments/arc-mainnet.json`}>arc-mainnet.json</Out></p>
+            <Sub id="addresses-testnet">Arc Testnet, v{TESTNET_VERSION}</Sub>
+            {TESTNET_CORE.deployBlock !== null && <p>Deployed at block {TESTNET_CORE.deployBlock.toLocaleString('en-US')}.</p>}
+            <ContractList rows={CORE_CONTRACTS.map((c) => ({ ...c, address: CORE_BY_NAME[c.name] || c.address }))} network="testnet" />
+            <p className="small muted">Manifest: <Out href={`${REPO}/blob/main/contracts/deployments/${TESTNET_VERSION === 4 ? 'arc-testnet.json' : `arc-testnet-v${TESTNET_VERSION}.json`}`}>{TESTNET_VERSION === 4 ? 'arc-testnet.json' : `arc-testnet-v${TESTNET_VERSION}.json`}</Out></p>
           </Section>
 
           <Section id="security" title="Security model">
@@ -248,7 +248,7 @@ actual  = min(desired, debt, allocation, maxPerExecution, dailyRemaining)`}</Cod
 
           <Section id="status" title="Build status">
             <Kv items={[
-              ['Web app', 'Built. Reads Arc Mainnet or Testnet.'], ['Contracts', 'Arc Testnet: v4, live, unaudited. Arc Mainnet: v1, deployed for integration testing, unaudited, single-key owner, read-only in the app.'],
+              ['Web app', 'Built. Reads Arc Testnet.'], ['Contracts', `Arc Testnet: v${TESTNET_VERSION}, live, unaudited.`],
               ['Keeper', 'One hosted testnet keeper, run by Hedgora. No alert webhook yet. Execution is permissionless, so it is not a single point of failure.'], ['Audit', 'None'], ['EURC reserve and debt', 'Same-asset repayment, on Arc Testnet'],
             ]} />
             <Sub id="integrations">Integrations</Sub>

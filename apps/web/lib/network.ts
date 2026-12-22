@@ -21,7 +21,8 @@ function loadSelected() {
   if (loaded || typeof window === 'undefined') return;
   loaded = true;
   const v = localStorage.getItem(KEY);
-  if (v === 'mainnet' || v === 'testnet') selected = v;
+  // Arc Mainnet is hidden from the app: a stored 'mainnet' choice falls back to testnet.
+  if (v === 'testnet') selected = v;
 }
 export function setSelectedNetwork(id: NetworkId) {
   selected = id;

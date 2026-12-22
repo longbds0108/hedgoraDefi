@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ECOSYSTEM, NETWORKS, NETWORK_IDS, type NetworkId } from '@/lib/chain';
+import { ECOSYSTEM, NETWORKS, VISIBLE_NETWORK_IDS, type NetworkId } from '@/lib/chain';
 import { setSelectedNetwork, useNetworkStatus, useSelectedNetwork } from '@/lib/network';
 import { LuminousCore } from './luminous-core';
 import { IClose, IMenu } from '../icons';
@@ -70,7 +70,7 @@ export function NetworkSwitch() {
       </button>
       {open && (
         <div className="net-menu" role="menu" aria-label="Choose network">
-          {NETWORK_IDS.map((n) => <NetworkOption key={n} id={n} active={n === id} onPick={() => { setSelectedNetwork(n); setOpen(false); }} />)}
+          {VISIBLE_NETWORK_IDS.map((n) => <NetworkOption key={n} id={n} active={n === id} onPick={() => { setSelectedNetwork(n); setOpen(false); }} />)}
         </div>
       )}
     </div>

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { NETWORKS, NETWORK_IDS } from '@/lib/chain';
+import { NETWORKS, VISIBLE_NETWORK_IDS } from '@/lib/chain';
 import { useNetworkStatus } from '@/lib/network';
 import { compute, hfAtPrice, toNum, w } from '@/lib/risk';
 import { IArrowRight, IBolt, ILock, IShield, ISpark, IWallet } from '../icons';
@@ -142,7 +142,7 @@ function NetNode({ id }: { id: 'testnet' | 'mainnet' }) {
 function NetworksArt() {
   return (
     <div className="bv-nets">
-      {NETWORK_IDS.map((id, i) => <Fragment key={id}>{i > 0 && <i className="bv-bridge" aria-hidden />}<NetNode id={id} /></Fragment>)}
+      {VISIBLE_NETWORK_IDS.map((id, i) => <Fragment key={id}>{i > 0 && <i className="bv-bridge" aria-hidden />}<NetNode id={id} /></Fragment>)}
       <span className="sr-only">Arc Mainnet contracts are deployed for integration testing only; the app is read-only there.</span>
     </div>
   );

@@ -1,5 +1,6 @@
 import { defineChain, type Address, type Chain } from 'viem';
 import { INTEGRATIONS } from './integration-status.ts';
+import { ACTIVE_TESTNET_VERSION, activeCore, legacyCores } from './deployment.ts';
 
 /**
  * Arc Mainnet and Testnet — values from docs.arc.io (connect-to-arc, rpc-endpoints, contract-addresses).
@@ -10,6 +11,9 @@ import { INTEGRATIONS } from './integration-status.ts';
  */
 export type NetworkId = 'testnet' | 'mainnet';
 export const NETWORK_IDS: NetworkId[] = ['testnet', 'mainnet'];
+/** Networks the app offers. Arc Mainnet is hidden: its Hedgora v1 deployment is not shown anywhere in the UI. */
+export const VISIBLE_NETWORK_IDS: NetworkId[] = ['testnet'];
+export const TESTNET_VERSION = ACTIVE_TESTNET_VERSION;
 export type Stable = 'USDC' | 'EURC';
 export const STABLES: Stable[] = ['USDC', 'EURC'];
 export const STABLE_SIGN: Record<Stable, string> = { USDC: '$', EURC: '€' };
@@ -91,21 +95,6 @@ const MAINNET_RPC = process.env.NEXT_PUBLIC_ARC_MAINNET_RPC_URL || 'https://rpc.
  *  has one endpoint here: its backups are not checked yet. */
 const TESTNET_RPC_BACKUPS = ['https://rpc.drpc.testnet.arc.io', 'https://rpc.blockdaemon.testnet.arc.io', 'https://rpc.quicknode.testnet.arc.io'];
 export const TESTNET_RPCS: string[] = process.env.NEXT_PUBLIC_ARC_RPC_URL ? [TESTNET_RPC] : [TESTNET_RPC, ...TESTNET_RPC_BACKUPS];
-/** Arc Testnet deployment v4 (2026-12-10), source-verified on Blockscout (contracts/deployments/arc-testnet.json). Unaudited.
- *  Core only: the v3 test markets, feeds and adapters are reused and were enabled in the v4 constructor. Env vars override. */
-export const TESTNET_CORE = {
-  protectionManager: '0x477f454357B245A74FBae66b62D9d4CC671F65b2',
-  reserveVault: '0xfBf76f90a15229e6c1De55286067c7E5BA85C1db',
-  repayExecutor: '0x8c82333fa9ACbC88131a1fa09E89ac7A50e2508d',
-} as const;
-/** The replaced v3 core (contracts/deployments/arc-testnet-v3.json). The app only reads it, so owners of live v3 policies
- *  can stop them and take their funds back (revokePolicy + withdraw). No new policy is created there. */
-export const TESTNET_PREVIOUS_CORE = {
-  version: 3,
-  protectionManager: '0xd21bc27Fce74BEc374F9454e4e79af1D522b2642',
-  reserveVault: '0xfFE873cDaAF1755268FC130E8d61fc7d79c9B903',
-  deployBlock: 76443788n,
-} as const;
 /** Circle's official Arc Testnet cirBTC (docs.arc.io contract-addresses), obtained from faucet.circle.com. */
 const CIRCLE_CIRBTC = { symbol: 'cirBTC', address: '0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF', decimals: 8, mintable: false } as const;
 /** Testnet-only mocks deployed with the core. The lending markets and price feeds are Hedgora mocks, not real protocols. */
@@ -124,28 +113,16 @@ const TESTNET_MARKETS: MarketRef[] = TESTNET_MOCKS.markets.map(({ circle, ...m }
   label: circle ? 'Hedgora test market · Circle cirBTC' : 'Hedgora test market · mcirBTC test token',
   collateral: circle ? { ...CIRCLE_CIRBTC } : { ...TESTNET_MOCKS.cirBTC },
 }));
-const testnetDeployment = deployment(process.env.NEXT_PUBLIC_PROTECTION_MANAGER || TESTNET_CORE.protectionManager, process.env.NEXT_PUBLIC_RESERVE_VAULT || TESTNET_CORE.reserveVault);
-/** The bundled mocks and deploy block belong to TESTNET_CORE only; a different manager from env gets neither. */
-const bundledTestnet = testnetDeployment.protectionManager.toLowerCase() === TESTNET_CORE.protectionManager.toLowerCase();
-/** Arc Mainnet v1 deployment (contracts/deployments/arc-mainnet.json): unaudited, single-key owner, paused by script
- *  once contracts/script/mainnet-pause.mjs has run. The app shows the live paused() state, read from the chain. */
-export const MAINNET_CORE = {
-  protectionManager: '0x2E44FC2C0ef6817c24Df7bB62d6CfbcD3f80c40f',
-  reserveVault: '0x91cc26085cb1a0a9a0B0dc8694426dB582Da7bBa',
-  repayExecutor: '0x0b9d49b04AF6aEeb375053A214883467c78E32d4',
-  morphoAdapter: '0x981EB9ea7662d07dDC190b5709CF23BDA76F2498',
-} as const;
-const mainnetDeployment = deployment(process.env.NEXT_PUBLIC_MAINNET_PROTECTION_MANAGER || MAINNET_CORE.protectionManager, process.env.NEXT_PUBLIC_MAINNET_RESERVE_VAULT || MAINNET_CORE.reserveVault);
-const bundledMainnet = mainnetDeployment.protectionManager.toLowerCase() === MAINNET_CORE.protectionManager.toLowerCase();
-/** Morpho Blue's cirBTC / USDC market (86 % LLTV), read through the Hedgora adapter on Arc Mainnet. */
-const MAINNET_MARKETS: MarketRef[] = bundledMainnet ? [{
-  key: 'cirbtc-usdc-morpho', label: 'Morpho cirBTC / USDC · Arc Mainnet', debt: 'USDC',
-  market: '0x34CD04070dD72b14E241112F6d83812Df5Af7fCD', adapter: MAINNET_CORE.morphoAdapter,
-  feed: '0x7777547914e03BCbB04Ae034942765a0dbb26aE3',
-  collateral: { symbol: 'cirBTC', address: '0x171A4217b86A807A64eB94757Db6849fb4bDbAA0', decimals: 8, mintable: false },
-  mock: false,
-  marketId: '0xc2db905f174e5defcce01d321b09f15f78856a36a21b90cc7e1abbc29225815d',
-}] : [];
+/** The active testnet core (lib/deployment.ts, switched by NEXT_PUBLIC_ACTIVE_TESTNET_VERSION). Env vars override it. */
+export const TESTNET_CORE = activeCore(ACTIVE_TESTNET_VERSION, {
+  protectionManager: process.env.NEXT_PUBLIC_PROTECTION_MANAGER, reserveVault: process.env.NEXT_PUBLIC_RESERVE_VAULT, deployBlock: process.env.NEXT_PUBLIC_DEPLOY_BLOCK,
+});
+/** Older testnet cores with addresses: read-only in the app (revoke and withdraw only). */
+export const TESTNET_LEGACY = legacyCores(ACTIVE_TESTNET_VERSION);
+const testnetDeployment = deployment(TESTNET_CORE.protectionManager, TESTNET_CORE.reserveVault);
+/** The test markets and feeds are shared by v4 and v5; a different manager from env gets neither. */
+const bundledTestnet = TESTNET_CORE.mocks;
+const mainnetDeployment = deployment();
 
 export const NETWORKS: Record<NetworkId, ArcNetwork> = {
   testnet: {
@@ -160,7 +137,7 @@ export const NETWORKS: Record<NetworkId, ArcNetwork> = {
     },
     infra: infra({ tm: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA', mt: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275', gw: '0x0077777d7EBA4688BDeF3E311b846F25870A19B9', gm: '0x0022222ABE238Cc2C7Bb1f21003F0a260052475B', fx: '0xd68256f4D69C6BbEcB873D8588AE0Dc6B8E22E10' }),
     deployment: testnetDeployment, deployed: Boolean(testnetDeployment.protectionManager && testnetDeployment.reserveVault),
-    deployBlock: bundledTestnet ? 76541139n : null,
+    deployBlock: TESTNET_CORE.deployBlock,
     markets: bundledTestnet ? TESTNET_MARKETS : [],
     readOnly: false,
   },
@@ -176,8 +153,8 @@ export const NETWORKS: Record<NetworkId, ArcNetwork> = {
     },
     infra: infra({ tm: '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d', mt: '0x81D40F21F12A8F0E3252Bccb954D722d4c464B64', gw: '0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE', gm: '0x2222222d7164433c4C09B0b0D809a9b52C04C205', fx: '0xe2E5F173576B513d994073CCbDaCBE027d43DFe6' }),
     deployment: mainnetDeployment, deployed: Boolean(mainnetDeployment.protectionManager && mainnetDeployment.reserveVault),
-    deployBlock: bundledMainnet ? 35394445n : null,
-    markets: MAINNET_MARKETS,
+    deployBlock: null,
+    markets: [],
     readOnly: true,
   },
 };
@@ -199,7 +176,7 @@ export const notDeployedReason = (net: ArcNetwork) =>
 export type IntegrationStatus = 'live' | 'testnet' | 'planned' | 'unknown';
 /** Notes come from lib/integration-status.ts, the single source for what is integrated where. */
 export const ECOSYSTEM: { name: string; role: string; status: IntegrationStatus; note: string; logo: string; desc: string }[] = [
-  { name: 'Arc Network', role: 'Settlement network', status: 'live', note: 'Testnet 5042002: Hedgora v4 live · Mainnet 5042: read-only', logo: '/eco/arc.png', desc: 'USDC as gas. Blocks measured at about 0.5 s; finality per docs.arc.io.' },
+  { name: 'Arc Network', role: 'Settlement network', status: 'live', note: `Testnet 5042002: Hedgora v${ACTIVE_TESTNET_VERSION} live`, logo: '/eco/arc.png', desc: 'USDC as gas. Blocks measured at about 0.5 s; finality per docs.arc.io.' },
   { name: 'Circle', role: 'Stablecoin issuer', status: 'live', note: 'Issuer of USDC and EURC; testnet cirBTC collateral', logo: '/eco/circle.png', desc: 'Issues the USDC and EURC used for debt and reserves, and the testnet cirBTC collateral.' },
   { name: 'Aave V4', role: 'Lending adapter', status: 'planned', note: `Adapter built, not deployed · ${INTEGRATIONS.aaveV4.short}`, logo: '/eco/aave.png', desc: 'Loan, collateral and health factor data; repays debt through an approved position manager.' },
   { name: 'Chainlink', role: 'Oracle', status: 'unknown', note: 'Data Feeds on Arc Mainnet; no testnet feed found', logo: '/eco/chainlink.png', desc: 'Price data behind health factors and triggers, where a feed exists.' },

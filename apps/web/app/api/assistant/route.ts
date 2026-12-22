@@ -10,6 +10,10 @@ import { NETWORKS, STABLES, type NetworkId } from '@/lib/chain';
 import { SKIP_TEXT, readPortfolio, type Portfolio } from '@/lib/hedgora';
 import { limitBlocksToday, nextLimitReset, policyReach } from '@/lib/repay-floor';
 import { tipText } from '@/lib/tip';
+import {
+  UPSTREAM_HEADERS_TIMEOUT_MS, UPSTREAM_IDLE_TIMEOUT_MS, UPSTREAM_TOTAL_TIMEOUT_MS,
+  bodyTooLarge, chooseLimiter, clientKey, conversationTooLong,
+} from '@/lib/assistant-guard';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,15 +23,8 @@ const MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-chat';
 const MAX_MESSAGES = 20;
 const MAX_CHARS = 4000;
 
-// Best-effort per-IP limit for a single server instance: 20 requests per 10 minutes.
-const hits = new Map<string, number[]>();
-function limited(ip: string) {
-  const now = Date.now();
-  const list = (hits.get(ip) ?? []).filter((t) => now - t < 600_000);
-  list.push(now);
-  hits.set(ip, list);
-  return list.length > 20;
-}
+/** Durable when UPSTASH_* or KV_* REST env is set; otherwise per instance, with a warning in the server log. */
+const limiter = chooseLimiter(process.env);
 
 export async function GET() {
   return Response.json({ configured: Boolean(process.env.DEEPSEEK_API_KEY), provider: 'DeepSeek', model: MODEL });
@@ -101,7 +98,7 @@ const SYSTEM = `You are the Hedgora assistant. Hedgora protects crypto loans: th
 Facts about Hedgora:
 - HF = collateralValue × liquidationThreshold / debt. HF below 1.00 means liquidatable.
 - budget = min(allocation, maxPerRepayment, dailyRemaining); repayment = min(desired, debt, budget), where desired = debt − collateralValue × LT / target.
-- Optional executor tip = min(max(repayment × tipBps / 10000, 0.01), tipMax, repayment), tipBps at most 50 (0.5 %). Contract v4 skips a repayment under 2.00 unless it clears the whole debt (RepayTooSmall), so the tip stays within 0.5 % of any partial repayment. It is paid to the caller from the same allocation, only after the repayment succeeds, and repayment + tip never exceed the budget.
+- Optional executor tip = min(max(repayment × tipBps / 10000, 0.01), tipMax, repayment), tipBps at most 50 (0.5 %). The contract skips a repayment under 2.00 unless it clears the whole debt (RepayTooSmall), so the tip stays within 0.5 % of any partial repayment. It is paid to the caller from the same allocation, only after the repayment succeeds, and repayment + tip never exceed the budget.
 - Same-asset repayment only: USDC debt is repaid from the USDC reserve, EURC debt from the EURC reserve. No currency swap.
 - The caller cannot choose the amount, the recipient or any limit. The owner can pause, edit, add or release funds, or revoke at any time.
 - Status, use exactly: "Arc Testnet = live, unaudited. Arc Mainnet contracts are deployed for integration testing only; the app is read-only there." Testnet markets are Hedgora's own test market: main markets take Circle's testnet cirBTC (Circle faucet) as collateral, fallback markets take mintable mcirBTC. Prices come from Hedgora mock feeds because Arc Testnet has no live keyless BTC feed; since 2026-12-10 each feed is owned by a relay contract that writes only BTC prices signed by Pyth Pro, after the Pyth Pro verifier on Arc checks the signature; a separate service relays them 24/7, and proof runs move the price on purpose.
@@ -125,13 +122,17 @@ export async function POST(req: Request) {
   const key = process.env.DEEPSEEK_API_KEY;
   if (!key) return Response.json({ error: 'The assistant is not configured: DEEPSEEK_API_KEY is not set on the server.' }, { status: 503 });
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
-  if (limited(ip)) return Response.json({ error: 'Too many requests. Wait a few minutes and try again.' }, { status: 429 });
+  const rate = await limiter.hit(clientKey(ip));
+  if (rate.limited) return Response.json({ error: 'Too many requests. Wait a few minutes and try again.' }, { status: 429 });
 
+  const raw = await req.text();
+  if (bodyTooLarge(req.headers.get('content-length'), Buffer.byteLength(raw))) return Response.json({ error: 'The request is too large.' }, { status: 413 });
   let body: { network?: string; address?: string; share?: boolean; messages?: Msg[] };
-  try { body = await req.json(); } catch { return Response.json({ error: 'Invalid JSON' }, { status: 400 }); }
+  try { body = JSON.parse(raw); } catch { return Response.json({ error: 'Invalid JSON' }, { status: 400 }); }
   const msgs = (body.messages ?? []).filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-MAX_MESSAGES);
   if (!msgs.length || msgs[msgs.length - 1].role !== 'user') return Response.json({ error: 'Send a user message.' }, { status: 400 });
   if (msgs.some((m) => m.content.length > MAX_CHARS)) return Response.json({ error: `Messages are limited to ${MAX_CHARS} characters.` }, { status: 400 });
+  if (conversationTooLong(msgs)) return Response.json({ error: 'The conversation is too long. Start a new chat.' }, { status: 413 });
 
   const netId: NetworkId = body.network === 'mainnet' ? 'mainnet' : 'testnet';
   const net = NETWORKS[netId];
@@ -153,15 +154,30 @@ export async function POST(req: Request) {
     }
   }
 
+  // One abort controller, three clocks: the answer must start in time, each chunk must keep arriving, and the whole
+  // answer has an upper bound. Any of them aborts the DeepSeek request.
+  const ctl = new AbortController();
+  let idle = setTimeout(() => ctl.abort(), UPSTREAM_HEADERS_TIMEOUT_MS);
+  const total = setTimeout(() => ctl.abort(), UPSTREAM_TOTAL_TIMEOUT_MS);
+  const bump = () => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(), UPSTREAM_IDLE_TIMEOUT_MS); };
+  const stopClocks = () => { clearTimeout(idle); clearTimeout(total); };
+  const timedOut = () => Response.json({ error: 'DeepSeek did not answer in time. Try again.' }, { status: 504 });
+
   const upstream = await fetch(`${BASE}/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
     body: JSON.stringify({ model: MODEL, stream: true, temperature: 0.3, max_tokens: 1200, messages: [{ role: 'system', content: `${SYSTEM}\n\n${context}` }, ...msgs] }),
-    signal: AbortSignal.timeout(90_000),
+    signal: ctl.signal,
   }).catch((e) => e as Error);
-  if (upstream instanceof Error) return Response.json({ error: `DeepSeek unreachable: ${upstream.message}` }, { status: 502 });
+  if (upstream instanceof Error) {
+    stopClocks();
+    if (ctl.signal.aborted) return timedOut();
+    return Response.json({ error: `DeepSeek unreachable: ${upstream.message}` }, { status: 502 });
+  }
+  bump();
   if (!upstream.ok || !upstream.body) {
     const detail = await upstream.text().catch(() => '');
+    stopClocks();
     const msg = upstream.status === 401 ? 'DeepSeek rejected the API key.' : upstream.status === 402 ? 'The DeepSeek account has no balance left.' : upstream.status === 429 ? 'DeepSeek rate limit reached. Try again shortly.' : `DeepSeek error ${upstream.status}.`;
     console.error('[assistant] upstream', upstream.status, detail.slice(0, 300));
     return Response.json({ error: msg }, { status: 502 });
@@ -174,8 +190,15 @@ export async function POST(req: Request) {
   let buf = '';
   const stream = new ReadableStream<Uint8Array>({
     async pull(ctrl) {
-      const { done, value } = await reader.read();
-      if (done) { ctrl.close(); return; }
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try { chunk = await reader.read(); } catch {
+        stopClocks();
+        ctrl.error(new Error('DeepSeek stopped answering'));
+        return;
+      }
+      const { done, value } = chunk;
+      if (done) { stopClocks(); ctrl.close(); return; }
+      bump();
       buf += dec.decode(value, { stream: true });
       const lines = buf.split('\n');
       buf = lines.pop() ?? '';
@@ -190,7 +213,7 @@ export async function POST(req: Request) {
         } catch { /* keep-alive or partial line */ }
       }
     },
-    cancel() { reader.cancel().catch(() => {}); },
+    cancel() { stopClocks(); ctl.abort(); reader.cancel().catch(() => {}); },
   });
   return new Response(stream, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-hedgora-snapshot': snap, 'x-hedgora-block': snapBlock } });
 }

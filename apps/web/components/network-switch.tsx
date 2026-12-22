@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { NETWORKS, NETWORK_IDS, type NetworkId } from '@/lib/chain';
+import { NETWORKS, VISIBLE_NETWORK_IDS, type NetworkId } from '@/lib/chain';
 import { setSelectedNetwork, useNetworkStatus, useSelectedNetwork } from '@/lib/network';
 import { ICheck, IChevronDown } from './icons';
 import { useDismiss } from './use-dismiss';
@@ -51,7 +51,7 @@ export function NetworkSwitch() {
       </button>
       {open && (
         <div className="net-menu" role="menu" aria-label="Choose network">
-          {NETWORK_IDS.map((n) => <NetworkOption key={n} id={n} active={n === id} onPick={() => { setSelectedNetwork(n); setOpen(false); }} />)}
+          {VISIBLE_NETWORK_IDS.map((n) => <NetworkOption key={n} id={n} active={n === id} onPick={() => { setSelectedNetwork(n); setOpen(false); }} />)}
         </div>
       )}
     </div>

@@ -19,11 +19,12 @@ import { PolicyCard, PolicyDrawer } from '@/components/policy-manage';
 import { TestLoan } from '@/components/test-loan';
 import { protectionManagerAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
-import { READ_ONLY_REASON, explorerAddress } from '@/lib/chain';
+import { READ_ONLY_REASON, TESTNET_VERSION, explorerAddress } from '@/lib/chain';
 import { explainError, readClient, type PositionLive } from '@/lib/hedgora';
 import { fundingPlan, maxProtectionFunds, type FundingStep } from '@/lib/funding';
 import { signPermit, type PermitSig } from '@/lib/permit';
 import { usePortfolio } from '@/lib/portfolio';
+import { PREFILL_KEY, parsePrefills, prefillFor } from '@/lib/migration';
 import { minTargetFor } from '@/lib/repay-floor';
 import { fmtHf } from '@/lib/risk';
 import { MAX_TIP_BPS_CONTRACT, MIN_TIP_6DP, MIN_TIP_DISPLAY, tipFor } from '@/lib/tip';
@@ -145,6 +146,21 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
   const [open, setOpen] = useState<Record<PresetKey, OnChainPreview> | null>(null);
   const [funded, setFunded] = useState<Record<PresetKey, OnChainPreview | null> | null>(null);
   const [readErr, setReadErr] = useState<string | null>(null);
+
+  // Terms copied from a previous version (components/previous-version.tsx): applied once to this loan, then removed.
+  useEffect(() => {
+    const all = parsePrefills(localStorage.getItem(PREFILL_KEY));
+    const saved = prefillFor(all, pos.market.adapter, pos.positionId);
+    if (!saved || saved.version !== TESTNET_VERSION) return;
+    setOver({
+      trigger: plain(BigInt(saved.trigger), 18), target: plain(BigInt(saved.target), 18),
+      maxPer: plain(BigInt(saved.maxPerExecution), d), daily: plain(BigInt(saved.dailyLimit), d),
+      cooldown: String(saved.cooldown), days: String(saved.expiryDays), tipBps: String(saved.tipBps), tipMax: plain(BigInt(saved.tipMax), d),
+    });
+    setFundsStr(plain(BigInt(saved.funds), d));
+    localStorage.setItem(PREFILL_KEY, JSON.stringify(all.filter((x) => x !== saved)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pos.market.adapter, pos.positionId, d]);
 
   const base = (t: Terms, cooldown: number, days: number) => ({
     adapter: pos.market.adapter, positionId: pos.positionId, trigger: t.trigger, target: t.target,
