@@ -39,6 +39,17 @@ contract AaveV4Adapter is ILendingAdapter {
 
     error BadPositionId();
     error NoPriceSources();
+    error NotDeployer();
+    error RescuerAlreadySet();
+    error NotRescuer();
+    error ZeroRescuer();
+    event RescuerSet(address indexed rescuer);
+    event Rescued(address indexed token, address indexed to, uint256 amount);
+
+    /// @notice Deployer of this adapter, who names the rescuer once (setRescuer).
+    address public immutable deployer = msg.sender;
+    /// @notice Takes donated tokens back out of the adapter (rescue). Zero until the deployer sets it.
+    address public rescuer;
 
     constructor(IAaveV4Spoke spoke_, uint256 reserveId_, AggregatorV3Interface[] memory priceSources_) {
         if (priceSources_.length == 0) revert NoPriceSources();
@@ -94,6 +105,29 @@ contract AaveV4Adapter is ILendingAdapter {
         // caller, whose own accounting (RepayExecutor) then refuses the repayment as not exactly applied.
         uint256 left = token.balanceOf(address(this)) - pre;
         if (left != 0) token.safeTransfer(msg.sender, left);
+    }
+
+    // ---------------------------------------------------------------- rescue of donated tokens
+    // The adapter holds nothing between transactions: a repayment returns what it did not use to the caller, so any
+    // balance it keeps is a donation. Nobody may take a donation (only the balance this call left is returned), and the
+    // deployer names one rescuer, once, who can take donated tokens back out. No user funds pass through this path.
+
+    /// @notice Sets the rescuer once. Only the deployer, and only before it is set.
+    function setRescuer(address rescuer_) external {
+        if (msg.sender != deployer) revert NotDeployer();
+        if (rescuer != address(0)) revert RescuerAlreadySet();
+        if (rescuer_ == address(0)) revert ZeroRescuer();
+        rescuer = rescuer_;
+        emit RescuerSet(rescuer_);
+    }
+
+    /// @notice Sends a token held by the adapter (a donation, never a user's funds) to `to`. Rescuer only.
+    function rescue(address token, address to) external {
+        if (rescuer == address(0) || msg.sender != rescuer) revert NotRescuer();
+        if (to == address(0)) revert ZeroRescuer();
+        uint256 bal = IERC20(token).balanceOf(address(this));
+        if (bal != 0) IERC20(token).safeTransfer(to, bal);
+        emit Rescued(token, to, bal);
     }
 
     function _oldestPrice() internal view returns (uint256 oldest) {

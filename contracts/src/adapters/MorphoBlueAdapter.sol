@@ -56,6 +56,17 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
     error UnknownMarket();
     error BadPositionId();
     error NoPriceUpdater();
+    error NotDeployer();
+    error RescuerAlreadySet();
+    error NotRescuer();
+    error ZeroRescuer();
+    event RescuerSet(address indexed rescuer);
+    event Rescued(address indexed token, address indexed to, uint256 amount);
+
+    /// @notice Deployer of this adapter, who names the rescuer once (setRescuer).
+    address public immutable deployer = msg.sender;
+    /// @notice Takes donated tokens back out of the adapter (rescue). Zero until the deployer sets it.
+    address public rescuer;
     /// @notice `amount` is more than the borrower's debt now. Morpho would burn more shares than the borrower holds.
     error RepayAboveDebt(uint256 amount, uint256 debt);
     /// @notice The market's oracle does not expose its feeds (not a MorphoChainlinkOracleV2), or uses none.
@@ -148,6 +159,8 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
         if (amount > debt) revert RepayAboveDebt(amount, debt);
 
         IERC20 token = IERC20(loanToken);
+        // Balance before this call: a donation already held here is not the caller's to get back.
+        uint256 pre = token.balanceOf(address(this));
         token.safeTransferFrom(msg.sender, address(this), amount);
         token.forceApprove(address(morpho), amount);
         // slither-disable-next-line incorrect-equality (both sides are computed in this call, the same block: exact by design)
@@ -159,7 +172,34 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
             morpho.repay(marketParams(), amount, 0, user, "");
         }
         token.forceApprove(address(morpho), 0);
+        // What Morpho did not pull from this call's `amount` goes back to the caller, like AaveV4Adapter.
+        uint256 left = token.balanceOf(address(this)) - pre;
+        if (left != 0) token.safeTransfer(msg.sender, left);
     }
+
+    // ---------------------------------------------------------------- rescue of donated tokens
+    // The adapter holds nothing between transactions: a repayment returns what it did not use to the caller, so any
+    // balance it keeps is a donation. Nobody may take a donation (only the balance this call left is returned), and the
+    // deployer names one rescuer, once, who can take donated tokens back out. No user funds pass through this path.
+
+    /// @notice Sets the rescuer once. Only the deployer, and only before it is set.
+    function setRescuer(address rescuer_) external {
+        if (msg.sender != deployer) revert NotDeployer();
+        if (rescuer != address(0)) revert RescuerAlreadySet();
+        if (rescuer_ == address(0)) revert ZeroRescuer();
+        rescuer = rescuer_;
+        emit RescuerSet(rescuer_);
+    }
+
+    /// @notice Sends a token held by the adapter (a donation, never a user's funds) to `to`. Rescuer only.
+    function rescue(address token, address to) external {
+        if (rescuer == address(0) || msg.sender != rescuer) revert NotRescuer();
+        if (to == address(0)) revert ZeroRescuer();
+        uint256 bal = IERC20(token).balanceOf(address(this));
+        if (bal != 0) IERC20(token).safeTransfer(to, bal);
+        emit Rescued(token, to, bal);
+    }
+
 
     function updatePrice(bytes calldata data) external payable {
         if (address(priceUpdater) == address(0)) revert NoPriceUpdater();
