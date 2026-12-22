@@ -90,6 +90,8 @@ After it starts, check for the `keeper started` line (chainId 5042002 and the v2
 | `PRICE_SOURCE_BASE_URL` | `https://api.coinbase.com` | Public price endpoint base URL |
 | `STORK_API_KEY` | empty | Stork REST API key. With it, a policy skipped for `StalePrice` on a Stork-priced market is executed with `executeProtectionWithPrice`, pushing a fresh signed price in the same transaction. Secret: host settings only. |
 | `STORK_ADAPTERS` | empty | Comma list `adapter:ASSET` (e.g. `0x…:BTCUSD`) of lending adapters priced by Stork |
+| `ORACLE_PAIRS` | empty | Comma list `primary:reference`, both addresses. Primary is the **ChroniclePriceAdapter** (whitelisted for the keeper's reads through it), not the raw Chronicle feed. Reference is the Pyth relay feed. Read and alert only; execution does not depend on it. Testnet EUR pair: primary = the EUR adapter (address after deployment), reference = `0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5` (cirBTC/EUR). |
+| `ORACLE_ALERT_AGE_SEC` | `1800` | Alert `oracle-stale` when a feed is older than this (30 minutes) |
 | `STORK_REST_URL` | `https://rest.jp.stork-oracle.network` | Stork REST endpoint |
 | `STORK_FEE_WEI` | `1` | Value sent per update (Stork's on-chain fee on Arc is 1 wei) |
 | `RECEIPT_TIMEOUT_MS` | `60000` | How long to wait for a receipt before logging the execution as failed |
