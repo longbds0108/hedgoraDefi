@@ -1,7 +1,9 @@
 /** Price-source wording for the protect page (lib/price-source.ts). Run with npm test. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { minutes, sourceName, sourceNotice, sourcesOf, spreadBps } from '../lib/price-source.ts';
+import {
+  chronicleStaleNotice, fallbackNotice, minutes, orderedSources, roleOf, sourceInUse, sourceName, sourceNotice, spreadBps,
+} from '../lib/price-source.ts';
 
 const CIRBTC_USD = '0x791CdfE4251B55D89081a45A1cbBEA521767097d';
 const ZERO = '0x0000000000000000000000000000000000000000';
@@ -12,9 +14,36 @@ test('names: Chronicle feeds by address, every other feed is the Hedgora relay f
   assert.equal(sourceName('0x5B234eFa8e6A9A2De78C123B4db39c147711263C'), 'Hedgora feed (Pyth Pro relay)');
 });
 
-test('sources: a zero pair means one source, the market feed', () => {
-  assert.deepEqual(sourcesOf(ZERO, ZERO, '0xabc'), { primary: '0xabc', reference: null });
-  assert.deepEqual(sourcesOf(CIRBTC_USD, '0xdef', '0xabc'), { primary: CIRBTC_USD, reference: '0xdef' });
+test('sources: an empty list means one source, the market feed; zero entries are dropped', () => {
+  assert.deepEqual(orderedSources([], '0xabc'), ['0xabc']);
+  assert.deepEqual(orderedSources([ZERO, ZERO], '0xabc'), ['0xabc']);
+  assert.deepEqual(orderedSources(['0x1', '0x2', '0x3'], '0xabc'), ['0x1', '0x2', '0x3'], 'kept in priority order');
+});
+
+test('roles: Chronicle by address, otherwise by position (primary Pyth Pro, second Chainlink)', () => {
+  assert.equal(roleOf('0x2E4E1017699EecE3251503D4081FC8C52f63B9A9', 1), 'Chronicle');
+  assert.equal(roleOf('0x5B234eFa8e6A9A2De78C123B4db39c147711263C', 0), 'Pyth Pro');
+  assert.equal(roleOf('0xdeadbeef00000000000000000000000000000000', 1), 'Chainlink');
+  assert.equal(roleOf('0xdeadbeef00000000000000000000000000000000', 2), 'Source');
+});
+
+test('in use: the first fresh source in priority order; none when all are stale or unreadable', () => {
+  assert.equal(sourceInUse([{ ageSec: 60 }, { ageSec: 300 }], 900), 0);
+  assert.equal(sourceInUse([{ ageSec: 7200 }, { ageSec: 300 }, { ageSec: 10 }], 900), 1, 'Chainlink, not Chronicle');
+  assert.equal(sourceInUse([{ ageSec: null }, { ageSec: 60 }], 900), 1, 'an unreadable primary is skipped');
+  assert.equal(sourceInUse([{ ageSec: 7200 }, { ageSec: null }], 900), -1);
+});
+
+test('fallback warning: only when the primary is not the source in use', () => {
+  assert.equal(fallbackNotice(0, 'Pyth Pro'), null);
+  const n = fallbackNotice(1, 'Chainlink');
+  assert.equal(n?.tone, 'warning');
+  assert.match(n!.title, /Chainlink/);
+});
+
+test('Chronicle stale warning: stale or unreadable Chronicle says it is not compared, and does not block', () => {
+  assert.equal(chronicleStaleNotice(false), null);
+  assert.match(chronicleStaleNotice(true)!.body, /not compared/);
 });
 
 test('notice: nothing when the price is fresh and the sources agree', () => {
