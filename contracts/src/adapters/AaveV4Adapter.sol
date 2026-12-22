@@ -51,6 +51,9 @@ contract AaveV4Adapter is ILendingAdapter {
     /// @notice Takes donated tokens back out of the adapter (rescue). Zero until the deployer sets it.
     address public rescuer;
 
+    // TODO (owner decision, 2026-12-22): assert that priceSources_ match the Spoke's oracle feeds. Not done. The repo has no
+    // official Aave V4 oracle ABI, and none is guessed. Add the assert only after taking the ABI from the official Aave V4
+    // repository and verifying it on a fork test. See docs/THREAT_MODEL.md (residual risks).
     constructor(IAaveV4Spoke spoke_, uint256 reserveId_, AggregatorV3Interface[] memory priceSources_) {
         if (priceSources_.length == 0) revert NoPriceSources();
         spoke = spoke_;
@@ -111,6 +114,7 @@ contract AaveV4Adapter is ILendingAdapter {
     // The adapter holds nothing between transactions: a repayment returns what it did not use to the caller, so any
     // balance it keeps is a donation. Nobody may take a donation (only the balance this call left is returned), and the
     // deployer names one rescuer, once, who can take donated tokens back out. No user funds pass through this path.
+    // The rescuer must be a multisig Safe, not the keeper or an EOA (docs/ADMIN_AND_TRUST.md, owner decision 2026-12-22).
 
     /// @notice Sets the rescuer once. Only the deployer, and only before it is set.
     function setRescuer(address rescuer_) external {

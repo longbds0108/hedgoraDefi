@@ -53,7 +53,7 @@ import {RepayExecutor} from "./RepayExecutor.sol";
 ///   pays off the whole remaining debt. The budget must leave at least minRepay(token) after the tip is taken out:
 ///   maxPerExecution - tip(maxPerExecution) >= minRepay(token) (Morpho's and the web form's rule, see _validateAmounts). From 2 units of a
 ///   6-dp stablecoin up, MIN_TIP is at most 0.5 % of the repayment, so the tip is at most MAX_TIP_BPS of any
-///   repayment except a final payoff smaller than 2 units.
+///   repayment, including a final payoff smaller than 2 units.
 contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     uint256 internal constant WAD = 1e18;
     uint256 public constant MAX_TARGET = 10e18;
@@ -85,7 +85,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     /// @notice Length of the rolling spending window: the sum of repayments and tips in the last WINDOW seconds stays
     ///         within dailyLimit (v5.x: a rolling 24-hour window, replacing the reset at 00:00 UTC).
     uint256 public constant WINDOW = 1 days;
-    /// @notice Shortest cooldown a policy may set. A full payoff (repayment of the whole debt) ignores the cooldown.
+    /// @notice Shortest cooldown a policy may set (60 s). A payoff is exempt from it: a repayment of the whole remaining
+    ///         debt in one transaction (owner decision, 2026-12-22). Every other repayment waits for the cooldown.
     uint256 public constant MIN_COOLDOWN = 60;
     /// @notice Gas used by one permissionless execution, measured at 290,752 (apps/web/lib/tip.ts). The tip floor is
     ///         priced from this, with a margin.
@@ -911,7 +912,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         (q.desired, q.amount, q.tip) =
             _size(s.debt, s.collateralValue, s.lt, p.target, budget, p.tipBps, p.tipMax, _tipFloor(pol.token));
         q.skip = _sizeSkip(q.amount, s.debt, pol.token);
-        // The cooldown does not hold back a full payoff: once the whole debt is repaid there is nothing left to wait for.
+        // Payoff = a repayment of the whole remaining debt in one transaction (q.amount == s.debt). It is exempt from the
+        // cooldown (owner decision, 2026-12-22); any other repayment waits.
         if (coolingDown && q.amount != s.debt) q.skip = Skip.Cooldown;
     }
 

@@ -18,7 +18,7 @@ Testnet (v2) and Arc Mainnet were built before the timelock: their admin changes
 | Allowlist or remove a keeper (`queueSetKeeper`, then `executeSetKeeper`) | 24 h after queueing (14-day window); cancellable | No |
 | Change the gas tip factor (`queueSetGasTipMultiplier`, then `executeSetGasTipMultiplier`), 1.0 to 3.0 | 24 h after queueing | No |
 | Release a relay's feed (`queueReleaseFeed`, then `executeReleaseFeed`), relays only | 24 h after queueing; testnet relays only | No |
-| Rescue a stray token from an adapter (`rescue`) | Immediately, by the rescuer only (set once by the deployer) | No |
+| Rescue a stray token from an adapter (`rescue`) | Immediately, by the rescuer only (set once by the deployer; the rescuer is a multisig Safe) | No |
 | Bind the RepayExecutor (`bindExecutor`) | Once, at deployment; cannot be changed | No |
 | Transfer ownership (`transferOwnership`, then `acceptOwnership` by the new owner) | When the new owner accepts | No |
 
@@ -111,6 +111,7 @@ Tests: `test/AdminTimelock.t.sol`, including `testFuzz_FreeBalanceAlwaysWithdraw
 - **Testnet mocks.** On Arc Testnet the lending markets and price feeds are Hedgora's own mocks. The feed owner sets
   the price, and the market owner sets the borrow rate (capped at 100 % a year). They exist to show the flow on a
   chain with no lending protocol. They are not a trust model for real markets.
+- **Rescuer (adapters).** The Morpho and Aave adapters take an optional rescuer, named once by the deployer with `setRescuer` and never changed. Convention (owner decision, 2026-12-22): the rescuer is a multisig Safe, never the keeper key or any EOA. It can only take tokens that are not user funds: an adapter keeps nothing between transactions. Deploy scripts comment this step (`contracts/script/DeployMainnetV2.s.sol`).
 - **Keepers.** A keeper change takes 24 h (`queueSetKeeper`, then `executeSetKeeper`). It matters only for policies that opted into `keeperOnly`. If the admin
   removes every keeper, those policies stop executing until their owner sets `keeperOnly = false` with `updatePolicy`
   (immediate, not paused). Policies without `keeperOnly` (the default) can be executed by anyone.

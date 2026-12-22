@@ -50,6 +50,8 @@ contract DeployMainnetV2 is Script {
         address[] memory tokens = new address[](1);
         tokens[0] = USDC;
         ReserveVault vault = new ReserveVault(tokens);
+        // Rescuer convention (owner decision, 2026-12-22): after deploy, the deployer calls adapter.setRescuer(<multisig Safe>)
+        // once. The rescuer is a Safe, never the keeper or an EOA, and it cannot be changed. This script does not call it.
         MorphoBlueAdapter adapter = new MorphoBlueAdapter(
             IMorphoBlue(MORPHO), MORPHO_MARKET_CIRBTC_USDC, AggregatorV3Interface(BTC_USD_FEED), IPriceUpdatable(address(0))
         );

@@ -181,6 +181,7 @@ contract MorphoBlueAdapter is ILendingAdapter, IPriceUpdatable {
     // The adapter holds nothing between transactions: a repayment returns what it did not use to the caller, so any
     // balance it keeps is a donation. Nobody may take a donation (only the balance this call left is returned), and the
     // deployer names one rescuer, once, who can take donated tokens back out. No user funds pass through this path.
+    // The rescuer must be a multisig Safe, not the keeper or an EOA (docs/ADMIN_AND_TRUST.md, owner decision 2026-12-22).
 
     /// @notice Sets the rescuer once. Only the deployer, and only before it is set.
     function setRescuer(address rescuer_) external {

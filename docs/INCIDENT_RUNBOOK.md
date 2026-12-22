@@ -33,21 +33,28 @@ Placeholders in `[brackets]` are facts the owner fills in. They are not in the r
 
 ## 4. A Chronicle or Pyth Pro feed is stale or wrong
 
-- Chronicle: the feeds on Arc Testnet are listed in `apps/web/lib/price-source.ts`. The contact and the open questions are in [chronicle-outreach.md](chronicle-outreach.md). Send the feed address, the last `updatedAt`, and the block time.
+- Chronicle: the feeds on Arc Testnet are listed in `apps/web/lib/price-source.ts`. No official contact with Chronicle exists yet. The outreach draft is [chronicle-outreach.md](chronicle-outreach.md); it has not been sent. Send the feed address, the last `updatedAt`, and the block time.
 - Pyth Pro: the relays (`script/pyth-relays.mjs`) write the prices. If a relay is stale, run the relay again with a fresh Pyth Pro update. Do not write a price by hand.
 - While a feed is stale, nothing executes on it: that is the design. Do not change `maxOracleAge` (it is capped at 1 hour by the contract's own bound) to unblock it.
 
 ## 5. Circle freezes USDC or the contract address
 
 - If Circle freezes the ProtectionManager, the ReserveVault or a user's address, transfers from that address fail. Policies on the frozen address cannot repay.
-- Contact Circle: [owner to fill in: Circle support channel and the account used]. Give the contract address, the network, and the freeze notice.
+- Contact Circle: no official contact with Circle exists yet. [owner to fill in: the channel and the account to use, when one is set up]. Give the contract address, the network, and the freeze notice.
 - Do not move funds to another address to get around a freeze. Users may be asked to move their own reserve through the app.
 
-## 6. A migration deadline
+## 6. Migration to a new contract (procedure, no helper)
 
-- If the contracts are replaced, users must move their policies. The migration helper described in the README is not available yet (see THREAT_MODEL.md, residual risks). Until it exists, a user can revoke the policy (`revokePolicy`), withdraw the reserve (`ReserveVault.withdraw`) and create a new policy on the new manager.
-- Deadline for users: [owner to fill in: date and time, with the time zone]. Announce it at least [owner to fill in: notice period] before.
-- After the deadline the old manager's keeper is stopped. Protection on the old manager stops then; say so in the notice.
+Owner decision (2026-12-22): no function moves a user's funds from one ReserveVault to another. Each user moves their own position:
+
+1. Announce the new manager and the date to users, in the channel the owner chooses: [owner to fill in].
+2. The user calls `revokePolicy(id)` on the old ProtectionManager. The whole allocation goes back to the user's free balance, and **protection stops at that moment**.
+3. The user calls `ReserveVault.withdraw(token, amount)` on the old vault for the free balance.
+4. The user creates a policy on the new manager with the same terms (trigger, target, limits, cooldown, expiry) and deposits the reserve there.
+
+**Warning: between step 2 and step 4 the loan has no protection.** If the loan reaches its trigger in that window, Hedgora does not repay it. Move only when the loan is well above its trigger, and keep steps 2 to 4 as close together as possible.
+
+A migration helper, if one is ever needed, is only built when real users need it. It is a separate contract that the user signs in one transaction, and it is audited on its own. It is not part of v5.
 
 ## After the incident
 

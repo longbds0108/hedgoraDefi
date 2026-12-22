@@ -13,6 +13,10 @@ Please do not open a public issue or pull request for a vulnerability.
 - Do not test against funds that are not yours, and do not run denial-of-service tests against the public RPC or the keeper.
 - Expect an acknowledgement within a few days. Fixes ship as a new contract version; the admin changes that matter (adapters, oracle age, keepers, feed release) take 24 hours on chain, so a fix may be announced before it is live.
 
+## Official contacts
+
+There is no official contact yet with Circle, Chronicle or Pyth. No name, email or chat handle for them is listed here, and no address in this repository should be read as one. The security contact above is a placeholder for the owner to fill in.
+
 ## Scope
 
 In scope: `contracts/src` (ProtectionManager, ReserveVault, RepayExecutor, the adapters, PythProFeedRelay), the keeper in `keeper/`, the web app in `apps/web`, and the scripts that move ownership or change roles.
