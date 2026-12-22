@@ -7,6 +7,8 @@ import { mockFeedAbi, protectionManagerAbi } from '@/lib/abi';
 import { useApp } from '@/lib/app-state';
 import { readClient, type PositionLive } from '@/lib/hedgora';
 import { usePortfolio } from '@/lib/portfolio';
+import { TESTNET_VERSION } from '@/lib/chain';
+import { showsTwoSourceNote } from '@/lib/limit-rule';
 import { minutes, sourceName, sourceNotice, sourcesOf, spreadBps } from '@/lib/price-source';
 import { Notice } from '@/components/ui';
 
@@ -25,7 +27,13 @@ async function readFeed(c: Client, feed: string): Promise<{ price: bigint; decim
   }
 }
 
+/** Shown only on a core with a two-source check (v5). On v4 the note is hidden, so it never reads a missing priceSources. */
 export function PriceSourceNote({ pos }: { pos: PositionLive }) {
+  if (!showsTwoSourceNote(TESTNET_VERSION)) return null;
+  return <TwoSourceNote pos={pos} />;
+}
+
+function TwoSourceNote({ pos }: { pos: PositionLive }) {
   const { net } = useApp();
   const { data } = usePortfolio();
   const [cfg, setCfg] = useState<Config | null>(null);

@@ -10,6 +10,7 @@ import { rpcTransport } from './rpc-transport';
 import { mockAdapterAbi, mockFeedAbi, mockMarketAbi, protectionManagerAbi, reserveVaultAbi } from './abi';
 import { cacheKey, loadCache, mergeLogs, saveCache, type StoredLog } from './activity-cache';
 import { lendingAdapterAbi, morphoAbi } from './morpho-abi';
+import { limitCopy } from './limit-rule.ts';
 import { morphoHealthFactor, morphoLiquidity } from './morpho-math';
 import { STABLES, rpcUrlsOf, type ArcNetwork, type MarketRef, type NetworkId, type Stable } from './chain';
 
@@ -54,8 +55,8 @@ export const SKIP_TEXT: Record<Skip, string> = {
   NoDebt: 'The loan is fully repaid; nothing to do. Stop protection to get the funds back.',
   StalePrice: 'The BTC price is out of date; repayments wait until it updates. Nothing to do.',
   AboveTrigger: 'The loan is above its trigger; nothing to repay.',
-  NothingToRepay: 'The protection funds or the limit of the last 24 hours are used up. Top up, or wait until older repayments pass 24 hours.',
-  RepayTooSmall: 'The repayment would be under 2.00 and would not clear the loan, so it is not sent. Top up the protection funds, or wait until older repayments pass 24 hours if the limit is nearly used.',
+  NothingToRepay: `The protection funds or the limit for ${limitCopy().window} are used up. Top up, or ${limitCopy().wait}.`,
+  RepayTooSmall: `The repayment would be under 2.00 and would not clear the loan, so it is not sent. Top up the protection funds, or ${limitCopy().wait} if the limit is nearly used.`,
   OracleDeviation: 'The two price sources disagree by more than the limit, so nothing is repaid until they agree. Nothing to do; the keeper alerts the team.',
 };
 

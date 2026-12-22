@@ -1,4 +1,6 @@
 /** Testnet core selection: one table, the active version, legacy cores read-only, env overrides. Run with npm test. */
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { activeCore, legacyCores, parseActiveVersion, TESTNET_CORES, type TestnetCore } from '../lib/deployment.ts';
@@ -28,11 +30,16 @@ test('legacy cores: everything below the active version that has addresses, newe
   assert.deepEqual(legacyCores(3, withV5), []);
 });
 
-test('activeCore: a v5 core with no addresses is not deployed', () => {
+test('v5 addresses are the ones in contracts/deployments/arc-testnet-v5.json (empty until that manifest exists)', (t) => {
+  const manifestPath = fileURLToPath(new URL('../../../contracts/deployments/arc-testnet-v5.json', import.meta.url));
+  if (!existsSync(manifestPath)) return t.skip('no v5 manifest in this checkout');
+  const m = JSON.parse(readFileSync(manifestPath, 'utf8'));
   const c = activeCore(5);
-  assert.equal(c.protectionManager, '');
-  assert.equal(c.reserveVault, '');
   assert.equal(c.version, 5);
+  assert.equal(c.protectionManager, m.core.ProtectionManager);
+  assert.equal(c.reserveVault, m.core.ReserveVault);
+  assert.equal(c.repayExecutor, m.core.RepayExecutor);
+  assert.equal(c.deployBlock, BigInt(m.deployBlock));
 });
 
 test('activeCore: env overrides for the same contracts keep the bundled mocks and deploy block', () => {
@@ -52,5 +59,6 @@ test('activeCore: a different manager from env gets no mocks and no deploy block
 test('activeCore: a numeric deploy block from env is used when the contracts are the bundled ones', () => {
   assert.equal(activeCore(5, { protectionManager: '0x0000000000000000000000000000000000000005', reserveVault: '0x0000000000000000000000000000000000000006', deployBlock: '123' }).deployBlock, null);
   assert.equal(activeCore(5, { deployBlock: '123' }).deployBlock, 123n);
-  assert.equal(activeCore(5, { deployBlock: 'abc' }).deployBlock, null);
+  // A value that is not digits is ignored: the bundled deploy block stays.
+  assert.equal(activeCore(5, { deployBlock: 'abc' }).deployBlock, TESTNET_CORES[5].deployBlock);
 });

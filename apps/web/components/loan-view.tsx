@@ -7,7 +7,8 @@ import { useApp } from '@/lib/app-state';
 import type { PolicyLive, PositionLive } from '@/lib/hedgora';
 import { STABLES, type Stable } from '@/lib/chain';
 import { MAX_UINT, assetName, fmtMoney, fundsAlmostEmpty, previewLocal, priceAt, type Terms } from '@/lib/presets';
-import { ROLLING_LIMIT_NOTE, limitBlocksToday, policyReach, type Reach } from '@/lib/repay-floor';
+import { limitCopy } from '@/lib/limit-rule';
+import { limitBlocksToday, policyReach, type Reach } from '@/lib/repay-floor';
 import { fmtHf, riskTier, toNum } from '@/lib/risk';
 import { Notice } from './ui';
 
@@ -69,7 +70,7 @@ export function DailyLimitNotice({ pos, left, limit, action }: { pos: PositionLi
   return (
     <Notice tone="warning" role="status" title="No repayment can be sent right now">
       {left > 0n ? <>Only {cash(left)} of the {cash(limit)} daily limit is left, and a repayment must be at least 2.00 plus its fee.</> : <>The daily limit of {cash(limit)} is used up.</>}{' '}
-      {ROLLING_LIMIT_NOTE} {action}
+      {limitCopy().note} {action}
     </Notice>
   );
 }

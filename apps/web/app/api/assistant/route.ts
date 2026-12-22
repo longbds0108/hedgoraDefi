@@ -8,7 +8,8 @@
 import { formatUnits, isAddress, type Address } from 'viem';
 import { NETWORKS, STABLES, type NetworkId } from '@/lib/chain';
 import { SKIP_TEXT, readPortfolio, type Portfolio } from '@/lib/hedgora';
-import { ROLLING_LIMIT_NOTE, limitBlocksToday, policyReach } from '@/lib/repay-floor';
+import { limitCopy } from '@/lib/limit-rule';
+import { limitBlocksToday, policyReach } from '@/lib/repay-floor';
 import { tipText } from '@/lib/tip';
 import {
   UPSTREAM_HEADERS_TIMEOUT_MS, UPSTREAM_IDLE_TIMEOUT_MS, UPSTREAM_TOTAL_TIMEOUT_MS,
@@ -48,7 +49,7 @@ function atTrigger(p: Portfolio, x: Portfolio['policies'][number], d: number, s:
 function today(p: Portfolio, x: Portfolio['policies'][number], d: number, s: string): string {
   const pos = p.positions.find((q) => q.livePolicyId === x.id);
   if (pos && limitBlocksToday(pos.debt, x.params, x.allocation, x.remainingDaily, d))
-    return `NO REPAYMENT CAN BE SENT NOW: only ${n(x.remainingDaily, d, 2)} ${s} of the 24-hour limit is left, too little for the 2.00 minimum plus its fee. ${ROLLING_LIMIT_NOTE}; raising the daily limit also fixes it`;
+    return `NO REPAYMENT CAN BE SENT NOW: only ${n(x.remainingDaily, d, 2)} ${s} of the daily limit is left, too little for the 2.00 minimum plus its fee. ${limitCopy().note}; raising the daily limit also fixes it`;
   return `${n(x.remainingDaily, d, 2)} ${s} of the daily limit is left`;
 }
 

@@ -19,6 +19,7 @@ import { PolicyCard, PolicyDrawer } from '@/components/policy-manage';
 import { PriceSourceNote } from '@/components/price-source-note';
 import { TestLoan } from '@/components/test-loan';
 import { protectionManagerAbi } from '@/lib/abi';
+import { limitCopy } from '@/lib/limit-rule';
 import { useApp } from '@/lib/app-state';
 import { READ_ONLY_REASON, TESTNET_VERSION, explorerAddress } from '@/lib/chain';
 import { explainError, readClient, type PositionLive } from '@/lib/hedgora';
@@ -421,7 +422,7 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
                   <NumField label="Act at health factor" value={f.trigger} onChange={setO('trigger')} error={e.trigger} hint={hint('trigger', 'A repayment starts here')} range={{ min: 1.01, max: 2.5, step: 0.01, dp: 2 }} />
                   <NumField label="Repay up to health factor" value={f.target} onChange={setO('target')} error={e.target} hint={hint('target', 'A repayment aims for this')} range={{ min: 1.1, max: 4, step: 0.01, dp: 2 }} />
                   <NumField label="Most per repayment" value={f.maxPer} onChange={setO('maxPer')} suffix={stable} error={e.maxPer} hint={hint('maxPer', `At least ${fmtTok(minRepayBudget(d, tipBps ?? 0, tipMax ?? 0n), d, 2)}: a ${MIN_MAX_PER_EXECUTION_DISPLAY} repayment plus its fee`)} range={{ min: 2, max: pool, step: 0.01, dp: 2 }} />
-                  <NumField label="Most per 24 hours" value={f.daily} onChange={setO('daily')} suffix={stable} error={e.daily} hint={hint('daily')} range={{ min: 2, max: pool * 2, step: 0.01, dp: 2 }} />
+                  <NumField label={limitCopy().label} value={f.daily} onChange={setO('daily')} suffix={stable} error={e.daily} hint={hint('daily')} range={{ min: 2, max: pool * 2, step: 0.01, dp: 2 }} />
                   <NumField label="Wait between repayments" value={f.cooldown} onChange={setO('cooldown')} suffix="s" error={e.cooldown} hint={hint('cooldown', 'Time for the price and the loan to settle')} range={{ min: 0, max: 3600, step: 30 }} />
                   <NumField label="Ends in" value={f.days} onChange={setO('days')} suffix="days" error={e.days} hint={hint('days')} range={{ min: 1, max: 365, step: 1 }} />
                   <NumField label="Fee rate for whoever repays" value={f.tipBps} onChange={setO('tipBps')} suffix="bps" error={e.tipBps} hint={hint('tipBps', `In basis points: 10 is 0.1 %. The fee is at least ${MIN_TIP_DISPLAY}`)} />
@@ -483,7 +484,7 @@ function ProtectForm({ pos, step, setStep, picker, onProtected }: { pos: Positio
                     ['Loan', `${pos.market.label}, ${cash(pos.debt)} owed`],
                     ['Acts at → repays up to', `${plain(terms.trigger, 18)} → ${plain(terms.target, 18)}`],
                     ['Most per repayment', cash(terms.maxPerExecution)],
-                    ['Most per 24 hours', cash(terms.dailyLimit)],
+                    [limitCopy().label, cash(terms.dailyLimit)],
                     ['Wait between repayments', cooldown! % 60 === 0 ? `${cooldown! / 60} min` : `${cooldown} s`],
                     ['Fee for whoever repays', terms.tipBps ? `at most ${cash(tipFor(terms.maxPerExecution, terms.tipBps, terms.tipMax))} per repayment, out of the funds set aside` : 'None'],
                     ['Permission', needApproval ? `The Reserve Vault may take exactly ${cash(plan!.fromWallet)}` : 'None needed'],

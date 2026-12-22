@@ -2,7 +2,7 @@
  * Single source for the Arc Testnet Hedgora deployments.
  *
  * - One table of cores (v3, v4, v5). `NEXT_PUBLIC_ACTIVE_TESTNET_VERSION` picks the active one: "5" or "4".
- *   Default is 4 until the v5 switch is made on purpose, so a deploy of this code never moves users by itself.
+ *   Unset means 5 (DEFAULT_ACTIVE_VERSION). A set value other than "5" means 4, so a typo never switches to an empty core.
  * - The active core takes new policies. Every other core that has addresses is LEGACY: the app only lets the owner
  *   stop live policies there (revokePolicy) and withdraw the reserve (withdraw). It never creates a policy there.
  * - Mocks (test markets, feeds, adapters) are shared by v4 and v5: they are not bound to a manager, so they are reused.
@@ -45,24 +45,32 @@ const V4: TestnetCore = {
   mocks: true,
 };
 
-/** Filled from contracts/deployments/arc-testnet-v5.json after the owner's deploy. Empty until then. */
+/** From contracts/deployments/arc-testnet-v5.json (deployed 2026-12-22, Arc Testnet). tests/deployment.test.ts checks they match. */
 const V5: TestnetCore = {
   version: 5,
-  protectionManager: '',
-  reserveVault: '',
-  repayExecutor: '',
-  deployBlock: null,
+  protectionManager: '0x7Bd6DA958c0b0479b1Eac0BCeBA386B0E6eD0109',
+  reserveVault: '0x1F3b44009eeFfa1c8272a367E7924eAAcA17a23a',
+  repayExecutor: '0x11f8ebE1669Db2Cc13ADA6A55c57A612eE5583c4',
+  deployBlock: 78647104n,
   mocks: true,
 };
 
 export const TESTNET_CORES: Record<TestnetVersion, TestnetCore> = { 3: V3, 4: V4, 5: V5 };
+
+/** The version used when NEXT_PUBLIC_ACTIVE_TESTNET_VERSION is not set. v5 since its deployment (2026-12-22). */
+export const DEFAULT_ACTIVE_VERSION: TestnetVersion = 5;
 
 /** Parses the active version. Anything other than "5" keeps v4, so a typo never switches the app to an empty core. */
 export function parseActiveVersion(raw: string | undefined): TestnetVersion {
   return raw?.trim() === '5' ? 5 : 4;
 }
 
-export const ACTIVE_TESTNET_VERSION: TestnetVersion = parseActiveVersion(process.env.NEXT_PUBLIC_ACTIVE_TESTNET_VERSION);
+/** The active version from the env value: unset or blank means DEFAULT_ACTIVE_VERSION, otherwise parseActiveVersion. */
+export function activeVersionFrom(raw: string | undefined): TestnetVersion {
+  return raw === undefined || raw.trim() === '' ? DEFAULT_ACTIVE_VERSION : parseActiveVersion(raw);
+}
+
+export const ACTIVE_TESTNET_VERSION: TestnetVersion = activeVersionFrom(process.env.NEXT_PUBLIC_ACTIVE_TESTNET_VERSION);
 
 /** Env overrides for the active core. A different manager from env gets no bundled mocks or deploy block. */
 export function activeCore(version: TestnetVersion, env: {
