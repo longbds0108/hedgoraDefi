@@ -9,6 +9,7 @@ import {MockERC20} from "../src/mocks/MockERC20.sol";
 import {MockPriceFeed} from "../src/mocks/MockPriceFeed.sol";
 import {MockLendingMarket} from "../src/mocks/MockLendingMarket.sol";
 import {MockLendingAdapter} from "../src/mocks/MockLendingAdapter.sol";
+import {AdminOps} from "./helpers/AdminOps.sol";
 
 /// @dev Shared fixture: USDC + EURC (6 dp), mock cirBTC (8 dp), one market and adapter per stablecoin,
 ///      vault + manager + executor wired exactly like script/Deploy.s.sol.
@@ -59,8 +60,8 @@ abstract contract BaseTest is Test {
         executor = new RepayExecutor(address(manager));
         vm.startPrank(admin);
         manager.bindExecutor(executor);
-        manager.setKeeper(keeper, true);
         vm.stopPrank();
+        AdminOps.setKeeper(manager, admin, keeper, true);
         vault.bind(address(manager), address(executor));
 
         // market liquidity

@@ -79,7 +79,7 @@ contract ProtectionManagerTest is BaseTest {
         vm.prank(alice);
         manager.increaseAllocation(id, 1_000 * USD); // allocation 2,500, free 0
         ProtectionManager.Params memory p = _params(adapterUsd, alice);
-        p.cooldown = 0;
+        p.cooldown = 60;
         vm.prank(alice);
         manager.updatePolicy(id, p);
 

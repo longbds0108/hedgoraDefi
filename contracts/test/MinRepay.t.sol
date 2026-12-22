@@ -52,7 +52,7 @@ contract MinRepayTest is BaseTest {
             target: 1.6e18,
             maxPerExecution: maxPer,
             dailyLimit: maxPer,
-            cooldown: 0,
+            cooldown: 60,
             expiry: uint64(block.timestamp + 1 days),
             tipBps: bps,
             tipMax: tipMax,
@@ -182,7 +182,7 @@ contract MinRepayTest is BaseTest {
         ProtectionManager.Params memory p = _params(adapterUsd, alice);
         p.maxPerExecution = 10 * USD;
         p.dailyLimit = 11 * USD;
-        p.cooldown = 0;
+        p.cooldown = 60;
         uint256 id = _create(alice, p, 100 * USD);
         feedUsd.setPrice(60_000e8);
         assertEq(_execute(id), 10 * USD);

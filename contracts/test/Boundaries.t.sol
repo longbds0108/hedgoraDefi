@@ -244,7 +244,7 @@ contract BoundariesTest is BaseTest {
             target: 1.6e18,
             maxPerExecution: 100 * USD,
             dailyLimit: 100 * USD,
-            cooldown: 0,
+            cooldown: 60,
             expiry: uint64(block.timestamp + 1 days),
             tipBps: 0,
             tipMax: 0,

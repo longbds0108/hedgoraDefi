@@ -40,7 +40,7 @@ contract TipBudgetTest is BaseTest {
             target: 1.6e18,
             maxPerExecution: maxPer,
             dailyLimit: maxPer,
-            cooldown: 0,
+            cooldown: 60,
             expiry: uint64(block.timestamp + 1 days),
             tipBps: bps,
             tipMax: tipMax,

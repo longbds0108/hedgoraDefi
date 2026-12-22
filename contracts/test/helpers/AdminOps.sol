@@ -20,6 +20,16 @@ library AdminOps {
         VM.warp(t);
     }
 
+    function setKeeper(ProtectionManager m, address admin, address keeper, bool allowed) internal {
+        uint256 t = block.timestamp;
+        VM.prank(admin);
+        m.queueSetKeeper(keeper, allowed);
+        VM.warp(t + m.ADMIN_DELAY());
+        VM.prank(admin);
+        m.executeSetKeeper(keeper, allowed);
+        VM.warp(t);
+    }
+
     function setMaxOracleAge(ProtectionManager m, address admin, uint256 maxAge) internal {
         uint256 t = block.timestamp;
         VM.prank(admin);

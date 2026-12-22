@@ -106,7 +106,7 @@ contract Handler is Test {
             target: 1.6e18,
             maxPerExecution: maxPer,
             dailyLimit: maxPer * 2,
-            cooldown: 0,
+            cooldown: 60,
             // half the policies lapse within the warp range (2 days max per warp), so re-protection gets exercised
             expiry: uint64(block.timestamp + (seed % 2 == 0 ? 1 days : 365 days)),
             tipBps: uint16(bound(tipBps, 0, 50)),
@@ -230,11 +230,13 @@ contract InvariantTest is BaseTest {
         assertEq(got, handler.tipsQuoted());
     }
 
-    /// Repayments plus tips never exceed a policy's daily limit within a UTC day.
-    function invariant_SpentTodayWithinDailyLimit() public view {
+    /// The rolling window never shows more than a policy's daily limit left to spend (remainingDaily <= dailyLimit).
+    /// The bound on the spend inside any 24 hours is checked by DailyWindow.t.sol, which keeps the full history.
+    function invariant_RemainingWithinDailyLimit() public view {
         for (uint256 i; i < handler.policyCount(); ++i) {
-            ProtectionManager.Policy memory pol = manager.policy(handler.policyIds(i));
-            if (pol.spentDay == block.timestamp / 1 days) assertLe(pol.spentToday, pol.params.dailyLimit);
+            uint256 id = handler.policyIds(i);
+            ProtectionManager.Policy memory pol = manager.policy(id);
+            assertLe(manager.remainingDaily(id), pol.params.dailyLimit);
         }
     }
 

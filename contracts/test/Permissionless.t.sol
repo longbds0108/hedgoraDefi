@@ -122,7 +122,7 @@ contract PermissionlessTest is BaseTest {
 
         assertEq(usdc.balanceOf(carol), 4_975_000, "tip to msg.sender");
         assertEq(vault.allocation(id), 3_000 * USD - 995 * USD - 4_975_000, "tip comes out of the allocation");
-        assertEq(manager.policy(id).spentToday, 995 * USD + 4_975_000, "tip counts toward the daily limit");
+        assertEq(manager.policy(id).spentWindow, 995 * USD + 4_975_000, "tip counts toward the daily limit");
         assertEq(usdc.balanceOf(address(executor)), 0);
     }
 
@@ -290,7 +290,7 @@ contract PermissionlessTest is BaseTest {
         assertEq(usdc.balanceOf(caller) - before, q.tip, "caller gets exactly the quoted tip");
         assertEq(debtBefore - marketUsd.debtOf(alice), q.amount);
         assertEq(vault.allocation(id), alloc - q.amount - q.tip);
-        assertLe(manager.policy(id).spentToday, daily);
+        assertLe(manager.policy(id).spentWindow, daily);
     }
 
     /// Tip rules (FIX 5): the percentage or the MIN_TIP floor, within 0.5 % once the amount is large, floor paid.

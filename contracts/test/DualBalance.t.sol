@@ -9,6 +9,7 @@ import {MockERC20} from "../src/mocks/MockERC20.sol";
 import {MockLendingMarket} from "../src/mocks/MockLendingMarket.sol";
 import {MockLendingAdapter} from "../src/mocks/MockLendingAdapter.sol";
 import {DualBalanceUSDC, DualFeed} from "./helpers/DualBalanceUSDC.sol";
+import {AdminOps} from "./helpers/AdminOps.sol";
 import {ArcProbeReceiver, ArcProbeReverter} from "./helpers/ArcProbe.sol";
 
 /// @notice USDC as one native balance read two ways (docs/ARC_USDC_DUALITY.md). The token is a SIMULATION built from
@@ -49,8 +50,8 @@ contract DualBalanceTest is Test {
         executor = new RepayExecutor(address(manager));
         vm.startPrank(admin);
         manager.bindExecutor(executor);
-        manager.setKeeper(keeper, true);
         vm.stopPrank();
+        AdminOps.setKeeper(manager, admin, keeper, true);
         vault.bind(address(manager), address(executor));
 
         usdc.mint(address(this), 100_000 * USD);
@@ -74,7 +75,7 @@ contract DualBalanceTest is Test {
             target: 1.6e18,
             maxPerExecution: 1_000 * USD,
             dailyLimit: 1_500 * USD,
-            cooldown: 0,
+            cooldown: 60,
             expiry: uint64(block.timestamp + 90 days),
             tipBps: tipBps,
             tipMax: tipMax,

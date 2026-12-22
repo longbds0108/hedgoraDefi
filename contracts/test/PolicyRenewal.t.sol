@@ -162,7 +162,7 @@ contract PolicyRenewalTest is BaseTest {
             target: 1.6e18,
             maxPerExecution: 1_000 * USD,
             dailyLimit: 1_500 * USD,
-            cooldown: 0,
+            cooldown: 60,
             expiry: uint64(block.timestamp + 90 days),
             tipBps: 0,
             tipMax: 0,

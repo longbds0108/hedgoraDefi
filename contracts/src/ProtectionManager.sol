@@ -82,6 +82,19 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     /// @notice Smallest repayment, in whole units of the debt token (minRepay(token) = 2 * 10**decimals). A smaller
     ///         repayment is allowed only when it clears the whole remaining debt.
     uint256 public constant MIN_REPAY_UNITS = 2;
+    /// @notice Length of the rolling spending window: the sum of repayments and tips in the last WINDOW seconds stays
+    ///         within dailyLimit (v5.x: a rolling 24-hour window, replacing the reset at 00:00 UTC).
+    uint256 public constant WINDOW = 1 days;
+    /// @notice Shortest cooldown a policy may set. A full payoff (repayment of the whole debt) ignores the cooldown.
+    uint256 public constant MIN_COOLDOWN = 60;
+    /// @notice Gas used by one permissionless execution, measured at 290,752 (apps/web/lib/tip.ts). The tip floor is
+    ///         priced from this, with a margin.
+    uint256 public constant EXECUTION_GAS_ESTIMATE = 300_000;
+    /// @notice Default margin over the gas estimate for the tip floor: 1.4x, as the 0.01 floor it replaces.
+    uint256 public constant DEFAULT_GAS_TIP_MULTIPLIER_BPS = 14_000;
+    /// @notice Bounds on the gas tip multiplier the admin may set (timelocked): 1x to 3x.
+    uint256 public constant MIN_GAS_TIP_MULTIPLIER_BPS = 10_000;
+    uint256 public constant MAX_GAS_TIP_MULTIPLIER_BPS = 30_000;
 
     enum Status {
         None,
@@ -127,8 +140,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         Status status;
         uint32 version;
         uint64 lastExecutedAt;
-        uint64 spentDay; // UTC day index of spentToday
-        uint256 spentToday;
+        uint64 spendHead; // index of the oldest spend still inside the rolling window (see _spends)
+        uint256 spentWindow; // sum of the spends from _spends[spendHead..] (repayments and tips), in debt-token units
         Params params;
     }
 
@@ -182,6 +195,16 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     mapping(address => PriceSources) public priceSources;
     /// @notice Largest allowed gap between primary and reference, in bps. Timelocked (ADMIN_DELAY).
     uint256 public maxDeviationBps = DEFAULT_MAX_DEVIATION_BPS;
+    /// @notice Margin over the measured execution gas in the tip floor, in bps. Timelocked (ADMIN_DELAY).
+    uint256 public gasTipMultiplierBps = DEFAULT_GAS_TIP_MULTIPLIER_BPS;
+    /// @dev One repayment or tip counted in a policy's rolling window. Entries before Policy.spendHead are deleted.
+    struct SpendRecord {
+        uint64 at;
+        uint192 amount;
+    }
+    mapping(uint256 => SpendRecord[]) private _spends;
+    /// @notice Refunds a caller could not receive when the price update was refunded (pull, see withdrawRefund).
+    mapping(address => uint256) public refundOf;
     uint256 public nextPolicyId = 1;
     /// @notice The admin pause is in force while block.timestamp < pausedUntil. After a pause it holds the time the
     ///         pause ended (its expiry, or the unpause() time); 0 = never paused.
@@ -205,6 +228,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     event MaxOracleAgeSet(uint256 maxAge);
     event PriceSourcesSet(address indexed adapter, address primary, address refFeed);
     event MaxDeviationSet(uint256 bps);
+    event GasTipMultiplierSet(uint256 bps);
+    event RefundCredited(address indexed to, uint256 amount);
     /// @notice Which feed priced an execution: feed = 0 for an adapter without sources; referenceUsed = true when the
     ///         reference was used because the primary was stale.
     event OracleSourceUsed(uint256 indexed id, address indexed feed, bool referenceUsed, uint256 deviationBps);
@@ -255,6 +280,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     error TooEarly(bytes32 opId, uint256 readyAt);
     error ChangeExpired(bytes32 opId);
     error PauseCooldown(uint256 nextPauseAt);
+    error NothingToRefund();
 
     modifier whenNotPaused() {
         if (paused()) revert EnforcedPause();
@@ -279,9 +305,43 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         emit ExecutorBound(address(executor_));
     }
 
-    function setKeeper(address keeper, bool allowed) external onlyOwner {
+    /// @notice Queues allowing or removing a keeper (keeperOnly policies). Executable after ADMIN_DELAY, like an adapter.
+    function queueSetKeeper(address keeper, bool allowed) external onlyOwner returns (bytes32 opId) {
+        if (keeper == address(0)) revert InvalidParams("keeper");
+        opId = setKeeperOpId(keeper, allowed);
+        _queue(opId, this.executeSetKeeper.selector, abi.encode(keeper, allowed));
+    }
+
+    function executeSetKeeper(address keeper, bool allowed) external onlyOwner {
+        _consume(setKeeperOpId(keeper, allowed));
         isKeeper[keeper] = allowed;
         emit KeeperSet(keeper, allowed);
+    }
+
+    function setKeeperOpId(address keeper, bool allowed) public pure returns (bytes32) {
+        return keccak256(abi.encode(this.executeSetKeeper.selector, keeper, allowed));
+    }
+
+    /// @notice Queues a new margin for the tip floor (gas tip multiplier, bps). Executable after ADMIN_DELAY.
+    function queueSetGasTipMultiplier(uint256 bps) external onlyOwner returns (bytes32 opId) {
+        _checkGasMultiplier(bps);
+        opId = gasTipMultiplierOpId(bps);
+        _queue(opId, this.executeSetGasTipMultiplier.selector, abi.encode(bps));
+    }
+
+    function executeSetGasTipMultiplier(uint256 bps) external onlyOwner {
+        _consume(gasTipMultiplierOpId(bps));
+        _checkGasMultiplier(bps);
+        gasTipMultiplierBps = bps;
+        emit GasTipMultiplierSet(bps);
+    }
+
+    function gasTipMultiplierOpId(uint256 bps) public pure returns (bytes32) {
+        return keccak256(abi.encode(this.executeSetGasTipMultiplier.selector, bps));
+    }
+
+    function _checkGasMultiplier(uint256 bps) internal pure {
+        if (bps < MIN_GAS_TIP_MULTIPLIER_BPS || bps > MAX_GAS_TIP_MULTIPLIER_BPS) revert InvalidParams("gas multiplier");
     }
 
     /// @notice Queues enabling or disabling an adapter. Executable after ADMIN_DELAY.
@@ -650,11 +710,28 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         uint256 before = address(this).balance - msg.value;
         IPriceUpdatable(pol.params.adapter).updatePrice{value: msg.value}(priceUpdate);
         uint256 back = address(this).balance - before;
-        if (back != 0) {
-            (bool ok,) = msg.sender.call{value: back}("");
-            if (!ok) revert RefundFailed();
-        }
+        if (back != 0) _refund(msg.sender, back);
         return _execute(id, pol);
+    }
+
+    /// @notice Withdraws a refund that could not be paid when it was due (the caller's receive reverted or ran out of
+    ///         gas). Execution never waits for it: a contract that refuses ETH can still execute.
+    function withdrawRefund() external nonReentrant {
+        uint256 amount = refundOf[msg.sender];
+        if (amount == 0) revert NothingToRefund();
+        refundOf[msg.sender] = 0;
+        (bool ok,) = msg.sender.call{value: amount}("");
+        if (!ok) revert RefundFailed();
+    }
+
+    /// @dev Pays a refund with a gas cap, so a receiver cannot make the execution expensive. On failure the amount is
+    ///      credited for withdrawRefund instead of reverting the execution.
+    function _refund(address to, uint256 amount) internal {
+        (bool ok,) = to.call{value: amount, gas: 30_000}("");
+        if (!ok) {
+            refundOf[to] += amount;
+            emit RefundCredited(to, amount);
+        }
     }
 
     function _executable(uint256 id, uint32 expectedVersion) internal view returns (Policy storage pol) {
@@ -667,35 +744,45 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
 
     function _execute(uint256 id, Policy storage pol) internal returns (uint256 amount) {
         ILendingAdapter adapter = ILendingAdapter(pol.params.adapter);
-        ILendingAdapter.PositionState memory s = adapter.positionState(pol.params.positionId);
-        Quote memory q = _quote(id, pol, s);
+        Quote memory q = _quote(id, pol, adapter.positionState(pol.params.positionId));
         if (q.skip != Skip.None) revert NotExecutable(q.skip);
         amount = q.amount;
-        uint256 tip = q.tip;
         // the same source _quote used (same block, same feeds), so the HF after the repayment is on the same price
         Oracle memory o = _oracle(pol.params.adapter);
+        uint256 cvBefore = _applyOracle(adapter.positionState(pol.params.positionId), o).collateralValue;
 
-        // effects: the tip counts toward the daily limit like the repayment
-        uint64 today = uint64(block.timestamp / 1 days);
-        if (pol.spentDay != today) {
-            pol.spentDay = today;
-            pol.spentToday = 0;
-        }
-        pol.spentToday += amount + tip;
+        // effects: the tip counts toward the rolling window like the repayment
+        _recordSpend(id, pol, amount + q.tip);
         pol.lastExecutedAt = uint64(block.timestamp);
 
         // interactions: reserve -> executor -> adapter -> market, then verify on the market
         vault.spend(pol.owner, pol.token, id, amount);
         uint256 debtAfter = executor.repay(adapter, pol.params.positionId, pol.token, amount);
-        uint256 hfAfter = _hf(_applyOracle(adapter.positionState(pol.params.positionId), o));
-        if (hfAfter <= q.hf) revert HfNotImproved(q.hf, hfAfter);
+        uint256 hfAfter = _verifyProgress(adapter, pol.params.positionId, o, q, cvBefore, debtAfter);
 
         // the tip leaves only after the repayment is verified on the market
-        if (tip > 0) vault.payTip(pol.owner, pol.token, id, tip, msg.sender);
+        if (q.tip > 0) vault.payTip(pol.owner, pol.token, id, q.tip, msg.sender);
 
         emit OracleSourceUsed(id, o.feed, o.referenceUsed, o.deviationBps);
-        emit ProtectionExecuted(id, msg.sender, pol.token, amount, q.hf, hfAfter, q.debt, debtAfter, tip);
+        emit ProtectionExecuted(id, msg.sender, pol.token, amount, q.hf, hfAfter, q.debt, debtAfter, q.tip);
         emit AllocationChanged(id, vault.allocation(id));
+    }
+
+    /// @dev The repayment must leave the position healthier. The HF is floored to WAD, so a small repayment on a very
+    ///      large debt can leave it unchanged. The repayment is still progress if the debt fell and the collateral value
+    ///      did not, which is exact: the HF cannot have fallen. Returns the HF after the repayment.
+    function _verifyProgress(
+        ILendingAdapter adapter,
+        bytes32 positionId,
+        Oracle memory o,
+        Quote memory q,
+        uint256 cvBefore,
+        uint256 debtAfter
+    ) internal view returns (uint256 hfAfter) {
+        ILendingAdapter.PositionState memory afterState = _applyOracle(adapter.positionState(positionId), o);
+        hfAfter = _hf(afterState);
+        bool progressed = hfAfter > q.hf || (debtAfter < q.debt && afterState.collateralValue >= cvBefore);
+        if (!progressed) revert HfNotImproved(q.hf, hfAfter);
     }
 
     // ======================= views =======================
@@ -730,7 +817,8 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         r.liquidationPriceRatio = Math.mulDiv(s.debt, WAD * WAD, cvLt);
         uint256 cvAt = r.hf <= p.trigger ? s.collateralValue : Math.mulDiv(s.debt, p.trigger, s.lt);
         uint256 budget = _min(_min(allocationAmount, p.maxPerExecution), p.dailyLimit);
-        (, r.repayAtTrigger, r.tipAtTrigger) = _size(s.debt, cvAt, s.lt, p.target, budget, p.tipBps, p.tipMax);
+        (, r.repayAtTrigger, r.tipAtTrigger) =
+            _size(s.debt, cvAt, s.lt, p.target, budget, p.tipBps, p.tipMax, _tipFloor(s.debtToken));
         r.skipAtTrigger = _sizeSkip(r.repayAtTrigger, s.debt, s.debtToken);
         if (r.skipAtTrigger != Skip.None) (r.repayAtTrigger, r.tipAtTrigger) = (0, 0);
         uint256 debtAfter = s.debt - r.repayAtTrigger;
@@ -752,15 +840,38 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         return MIN_REPAY_UNITS * 10 ** IERC20Metadata(token).decimals();
     }
 
-    /// @notice What the policy may still spend in the current UTC day (dailyLimit minus today's repayments and tips).
-    /// @dev The limit resets at 00:00 UTC, not 24 hours after the last spend. So around midnight a 24-hour window can
-    ///      hold two days' limits: up to 2 x dailyLimit in less than 24 hours (test/DailyWindow.t.sol). The allocation
-    ///      is the absolute cap across all days, and cooldown and maxPerExecution limit how fast it is spent.
+    /// @notice What the policy may still spend in the last WINDOW seconds (dailyLimit minus the repayments and tips
+    ///         made inside the rolling 24-hour window).
+    /// @dev The window is rolling: a spend leaves the window WINDOW seconds after it was made, not at 00:00 UTC. So any
+    ///      24 hours hold at most dailyLimit of repayments and tips, across midnight too (test/DailyWindow.t.sol). The
+    ///      allocation is the absolute cap; cooldown and maxPerExecution limit how fast it is spent.
     function remainingDaily(uint256 id) public view returns (uint256) {
         Policy storage pol = _policies[id];
-        // slither-disable-next-line incorrect-equality (UTC day index: equality is the intended same-day test)
-        uint256 spent = pol.spentDay == uint64(block.timestamp / 1 days) ? pol.spentToday : 0;
+        (uint256 spent,) = _spentInWindow(id, pol);
         return pol.params.dailyLimit > spent ? pol.params.dailyLimit - spent : 0;
+    }
+
+    /// @notice The rolling-window spend of a policy now, and the index of its oldest entry still inside the window.
+    function _spentInWindow(uint256 id, Policy storage pol) internal view returns (uint256 spent, uint64 head) {
+        SpendRecord[] storage log = _spends[id];
+        spent = pol.spentWindow;
+        head = pol.spendHead;
+        while (head < log.length && uint256(log[head].at) + WINDOW <= block.timestamp) {
+            spent -= log[head].amount;
+            ++head;
+        }
+    }
+
+    /// @dev Adds a repayment (plus its tip) to the rolling window, and drops the entries that have left it.
+    function _recordSpend(uint256 id, Policy storage pol, uint256 amount) internal {
+        (uint256 spent, uint64 head) = _spentInWindow(id, pol);
+        SpendRecord[] storage log = _spends[id];
+        for (uint256 i = pol.spendHead; i < head; ++i) {
+            delete log[i];
+        }
+        pol.spendHead = head;
+        pol.spentWindow = spent + amount;
+        log.push(SpendRecord({at: uint64(block.timestamp), amount: uint192(amount)}));
     }
 
     // ======================= internal =======================
@@ -774,9 +885,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         q.debt = s.debt;
         if (pol.status != Status.Active) return _skip(q, Skip.NotActive);
         if (block.timestamp >= p.expiry) return _skip(q, Skip.Expired);
-        if (pol.lastExecutedAt != 0 && block.timestamp < uint256(pol.lastExecutedAt) + p.cooldown) {
-            return _skip(q, Skip.Cooldown);
-        }
+        bool coolingDown = pol.lastExecutedAt != 0 && block.timestamp < uint256(pol.lastExecutedAt) + p.cooldown;
         if (!isAdapter[p.adapter]) return _skip(q, Skip.AdapterDisabled);
         if (s.owner != pol.owner) return _skip(q, Skip.OwnerChanged);
         if (s.debtToken != pol.token) return _skip(q, Skip.WrongToken);
@@ -798,8 +907,10 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
 
         uint256 budget = _min(_min(vault.allocation(id), p.maxPerExecution), remainingDaily(id));
         (q.desired, q.amount, q.tip) =
-            _size(s.debt, s.collateralValue, s.lt, p.target, budget, p.tipBps, p.tipMax);
+            _size(s.debt, s.collateralValue, s.lt, p.target, budget, p.tipBps, p.tipMax, _tipFloor(pol.token));
         q.skip = _sizeSkip(q.amount, s.debt, pol.token);
+        // The cooldown does not hold back a full payoff: once the whole debt is repaid there is nothing left to wait for.
+        if (coolingDown && q.amount != s.debt) q.skip = Skip.Cooldown;
     }
 
     /// @dev NothingToRepay for 0; RepayTooSmall below minRepay unless the amount clears the whole debt.
@@ -818,16 +929,17 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         uint256 target,
         uint256 budget,
         uint16 tipBps,
-        uint256 tipMax
+        uint256 tipMax,
+        uint256 tipFloor
     ) internal pure returns (uint256 desired, uint256 amount, uint256 tip) {
         uint256 maxDebtAtTarget = (collateralValue * lt) / target;
         desired = debt > maxDebtAtTarget ? debt - maxDebtAtTarget : 0;
         amount = _min(_min(desired, debt), budget);
-        tip = _tipOf(tipBps, tipMax, amount);
+        tip = _tipOf(tipBps, tipMax, amount, tipFloor);
         if (amount + tip > budget) {
             // tip(budget) >= tip(amount') because the tip grows with the amount, so amount' + tip' <= budget
-            amount = budget - _tipOf(tipBps, tipMax, budget);
-            tip = _tipOf(tipBps, tipMax, amount);
+            amount = budget - _tipOf(tipBps, tipMax, budget, tipFloor);
+            tip = _tipOf(tipBps, tipMax, amount, tipFloor);
         }
         // slither-disable-next-line incorrect-equality (amount is computed here, not caller-supplied)
         if (amount == 0) tip = 0;
@@ -911,12 +1023,26 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         return q;
     }
 
-    /// @dev Non-decreasing in `amount` (each step is), which the budget adjustment in _size relies on.
-    function _tipOf(uint16 tipBps, uint256 tipMax, uint256 amount) internal pure returns (uint256 tip) {
+    /// @dev The tip floor in debt-token units: the gas of one execution at the current basefee, times the admin's
+    ///      margin, converted from native USDC (18 dp) to the debt token. Never below MIN_TIP.
+    /// @dev EURC is priced here at the same 1:1 as USDC (no FX): the floor is approximate for EURC policies and the
+    ///      0.5 % cap below applies in any case.
+    function _tipFloor(address token) internal view returns (uint256) {
+        uint256 decimals = IERC20Metadata(token).decimals();
+        uint256 gasCost = Math.mulDiv(
+            block.basefee * EXECUTION_GAS_ESTIMATE, gasTipMultiplierBps * 10 ** decimals, 10_000 * 1e18
+        );
+        return _max(MIN_TIP, gasCost);
+    }
+
+    /// @dev Non-decreasing in `amount` (each step is), which the budget adjustment in _size relies on. The tip is the
+    ///      rate, raised to the gas floor, and never above tipMax, the repayment itself, or MAX_TIP_BPS of it.
+    function _tipOf(uint16 tipBps, uint256 tipMax, uint256 amount, uint256 tipFloor) internal pure returns (uint256 tip) {
         if (tipBps == 0 || tipMax == 0) return 0;
         tip = (amount * tipBps) / 10_000;
-        if (tip < MIN_TIP) tip = MIN_TIP;
-        tip = _min(_min(tip, tipMax), amount);
+        if (tip < tipFloor) tip = tipFloor;
+        uint256 cap = _min(amount, (amount * MAX_TIP_BPS) / 10_000);
+        tip = _min(_min(tip, tipMax), cap);
     }
 
     function _hf(ILendingAdapter.PositionState memory s) internal pure returns (uint256) {
@@ -932,6 +1058,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
         if (p.maxPerExecution == 0) revert InvalidParams("maxPerExecution");
         if (p.dailyLimit < p.maxPerExecution) revert InvalidParams("dailyLimit");
         if (p.expiry <= block.timestamp) revert InvalidParams("expiry");
+        if (p.cooldown < MIN_COOLDOWN) revert InvalidParams("cooldown");
         if (p.tipBps > MAX_TIP_BPS) revert InvalidParams("tip");
         if (p.tipBps > 0 && p.tipMax < MIN_TIP) revert InvalidParams("tipMax");
     }
@@ -943,7 +1070,7 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
     ///      The web form uses the same rule (minRepayBudget in apps/web/lib/presets.ts).
     function _validateAmounts(Params calldata p, address token) internal view {
         // the tip is at most the budget (_tipOf caps it at the amount), so the subtraction cannot underflow
-        if (p.maxPerExecution - _tipOf(p.tipBps, p.tipMax, p.maxPerExecution) < minRepay(token)) {
+        if (p.maxPerExecution - _tipOf(p.tipBps, p.tipMax, p.maxPerExecution, _tipFloor(token)) < minRepay(token)) {
             revert InvalidParams("maxPerExecution");
         }
     }
@@ -966,5 +1093,9 @@ contract ProtectionManager is Ownable2Step, ReentrancyGuard {
 
     function _min(uint256 a, uint256 b) private pure returns (uint256) {
         return a < b ? a : b;
+    }
+
+    function _max(uint256 a, uint256 b) private pure returns (uint256) {
+        return a > b ? a : b;
     }
 }

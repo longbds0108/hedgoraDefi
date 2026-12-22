@@ -248,8 +248,7 @@ contract BranchesTest is BaseTest {
 
     function test_ExecutorMustBeBound() public {
         ProtectionManager m2 = new ProtectionManager(vault, admin, 1 hours, new address[](0));
-        vm.prank(admin);
-        m2.setKeeper(keeper, true);
+        AdminOps.setKeeper(m2, admin, keeper, true);
         uint32 ver = m2.policy(1).version;
         vm.prank(keeper);
         vm.expectRevert(ProtectionManager.ExecutorNotBound.selector);
@@ -283,7 +282,7 @@ contract BranchesTest is BaseTest {
         bytes memory err = abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, bob);
         vm.startPrank(bob);
         vm.expectRevert(err);
-        manager.setKeeper(bob, true);
+        manager.queueSetKeeper(bob, true);
         vm.expectRevert(err);
         manager.queueSetAdapter(bob, true);
         vm.expectRevert(err);

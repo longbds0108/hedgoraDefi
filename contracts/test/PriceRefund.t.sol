@@ -29,6 +29,10 @@ contract ReentrantRefundCaller {
         manager.executeProtectionWithPrice{value: msg.value}(policyId, manager.policy(policyId).version, update);
     }
 
+    function claim() external {
+        manager.withdrawRefund();
+    }
+
     receive() external payable {
         manager.executeProtection(policyId, manager.policy(policyId).version); // nonReentrant: must revert, which makes the refund fail
     }
@@ -122,13 +126,21 @@ contract PriceRefundTest is BaseTest {
         _noEtherLeft();
     }
 
-    function test_RefundCallerThatReentersIsRefused() public {
+    /// The refund's receiver re-enters and reverts, so the push fails. The execution is not blocked: the 1 wei is
+    /// credited to the caller, who can withdraw it later (withdrawRefund), and the repayment has happened.
+    function test_RefundCallerThatReentersIsCredited() public {
         ReentrantRefundCaller attacker = new ReentrantRefundCaller(manager, id);
         vm.deal(address(attacker), 1 ether);
         bytes memory u = _bytes(_input(60_000e18, block.timestamp, storkPk));
-        // 2 wei sent, 1 wei fee: the 1 wei refund triggers the re-entry, which reverts, so the whole call reverts
-        vm.expectRevert(ProtectionManager.RefundFailed.selector);
+        uint256 debtBefore = storkMarket.debtOf(alice);
+        // 2 wei sent, 1 wei fee: the 1 wei refund reaches the receiver, whose re-entry reverts, so it is credited
         attacker.attack{value: 2}(u);
+        assertEq(manager.refundOf(address(attacker)), 1, "the refund is credited, not lost");
+        assertLt(storkMarket.debtOf(alice), debtBefore, "the execution still repaid");
+        // withdrawing it reaches the same receiver again, which still refuses: the credit stays
+        vm.expectRevert(ProtectionManager.RefundFailed.selector);
+        attacker.claim();
+        assertEq(manager.refundOf(address(attacker)), 1);
     }
 
     function test_ProtectionManager_RefusesStrayEther() public {
