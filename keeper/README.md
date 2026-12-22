@@ -313,3 +313,11 @@ See [`../bench/README.md`](../bench/README.md). It uses prepared, funded Arc Tes
 - Use a dedicated keeper wallet that holds only gas money. For keeperOnly policies the admin allowlists it with `setKeeper(address, true)` and removes an old one with `setKeeper(old, false)`. On the current testnet deployment the keeper is `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`; the mock price feeds belong to a separate feed-owner wallet.
 - Run more than one keeper for redundancy, preferably with different keys. When two send in the same block, the contract executes only the first; the second either sees the new state in its pre-send simulation and sends nothing, or reverts on-chain and pays a little gas. With the same key see [Running more than one keeper](#running-more-than-one-keeper).
 - The app cannot see whether a keeper is running, so it never shows the keeper as "running". Add your own uptime monitoring before relying on it: alert when no `round` line arrives for a minute, on `round failed` at level error, and on `keeper gas balance is low`; or poll `/health` with `HEALTH_PORT` set.
+
+## Several instances, indexing and the watchdog
+
+- `INDEX_FROM_BLOCK` (default 0): the block the policy index starts from. Policies are found from `PolicyCreated` events, in chunks of 5,000 blocks; a failed chunk is retried on the next round.
+- `KEEPER_SHARD_INDEX` and `KEEPER_SHARD_COUNT` (default 0 of 1): instance *i* of *n* sends only for policy ids where `id % n == i`, so two instances do not send for the same policy. Instances that share one key still meet nonce conflicts; one key per instance is the recommended setup.
+- `ORACLE_ALERT_DEVIATION_BPS` (default 200): alert when the two price sources of a market are further apart. The feed-age alert is `ORACLE_ALERT_AGE_SEC` (default 1800).
+- `keeper/watchdog.mjs` runs outside the keeper: `KEEPER_HEALTH_URLS=https://.../health node watchdog.mjs`. It alerts `keeper-dead` when a keeper has not completed a round for `KEEPER_DEAD_AFTER_SEC` (default 3600), and uses the same alert settings as the keeper.
+

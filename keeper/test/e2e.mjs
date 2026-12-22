@@ -98,6 +98,7 @@ writeFileSync(DEPLOYMENT_MANIFEST, JSON.stringify({ version: 5, chainId: 5042002
 await tx(admin, manager, 'bindExecutor', [executor.address]);
 await setKeeperTimelocked(admin, manager, k1.address, true);
 await setKeeperTimelocked(admin, manager, k2.address, true);
+await tx(admin, feed, 'setPrice', [80_000n * 10n ** 8n]); // the 24 h keeper wait made the deploy price old: set it again, as at deploy
 await tx(admin, vault, 'bind', [manager.address, executor.address]);
 await tx(admin, usdc, 'mint', [admin.address, 1_000_000n * USD]);
 await tx(admin, usdc, 'approve', [market.address, 1_000_000n * USD]);
@@ -115,7 +116,7 @@ const block = await pub.getBlock();
 const params = {
   adapter: adapter.address, positionId: `0x${alice.address.slice(2).toLowerCase().padStart(64, '0')}`,
   trigger: parseUnits('1.3', 18), target: parseUnits('1.6', 18), maxPerExecution: 200n * USD, dailyLimit: 500n * USD,
-  cooldown: 30, expiry: block.timestamp + 86_400n * 30n, tipBps: 0, tipMax: 0n, keeperOnly: false,
+  cooldown: 60, expiry: block.timestamp + 86_400n * 30n, tipBps: 0, tipMax: 0n, keeperOnly: false,
 };
 await tx(alice, manager, 'createPolicy', [params, 1_000n * USD]);
 const debt = () => read(market, 'debtOf', [alice.address]);
@@ -188,7 +189,7 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
 
 // 5. two keepers race in the same block
 {
-  await warpFresh(31);
+  await warpFresh(61);
   await rpc('evm_setAutomine', [false]);
   await rpc('evm_setIntervalMining', [3]);
   const a = runKeeper(['--once'], { key: KEYS[1] });
@@ -205,11 +206,11 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
 
 // 6. daily limit 500: 400 spent, so 100 is paid, then NothingToRepay. Price 55,000: HF 4,400 / 3,600 = 1.22
 {
-  await warpFresh(31, 55_000n * 10n ** 8n);
+  await warpFresh(61, 55_000n * 10n ** 8n);
   const k = runKeeper(['--once'], { key: KEYS[1] });
   await k.done;
   ok(k.find('executed')[0]?.repaid === '100 USDC' && (await debt()) === 3_500n * USD, '6 daily limit: only the 100 USDC left today is paid', k.find('executed')[0]?.repaid);
-  await warpFresh(31);
+  await warpFresh(61);
   const k2 = runKeeper(['--once'], { key: KEYS[1] });
   await k2.done;
   ok(k2.find('round')[0]?.skips?.NothingToRepay === 1 && (await debt()) === 3_500n * USD, '6b daily limit reached: NothingToRepay, nothing sent', k2.find('round')[0]?.skips);
@@ -235,7 +236,7 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
   // Make the policy executable again while the keeper cannot see the chain: raise the daily limit
   // (alice's update) and move to a fresh day window is not needed: limit 2,000 leaves room today.
   await tx(alice, manager, 'updatePolicy', [1n, { ...params, dailyLimit: 2_000n * USD }]);
-  await warpFresh(31);
+  await warpFresh(61);
   for (let i = 0; i < 150 && k.find('round failed').length < 2; i++) await sleep(200);
   const debtDuring = await debt();
   failing = false;
@@ -265,7 +266,7 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
 {
   await setKeeperTimelocked(admin, manager, k2.address, false);
   await tx(alice, manager, 'updatePolicy', [1n, { ...params, dailyLimit: 2_000n * USD, keeperOnly: true }]);
-  await warpFresh(31, 50_000n * 10n ** 8n); // HF 4,000 / 3,300 = 1.21
+  await warpFresh(61, 50_000n * 10n ** 8n); // HF 4,000 / 3,300 = 1.21
   const nonce = await pub.getTransactionCount({ address: k2.address });
   const k = runKeeper(['--once'], { key: KEYS[2] });
   const code = await k.done;
@@ -289,7 +290,7 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
     res.end(text);
   });
   await new Promise((r) => proxy.listen(PROXY_PORT + 1, r));
-  await warpFresh(31, 50_000n * 10n ** 8n); // HF 4,000 / 3,300 = 1.21
+  await warpFresh(61, 50_000n * 10n ** 8n); // HF 4,000 / 3,300 = 1.21
   const nonce = await pub.getTransactionCount({ address: k1.address });
   const k = runKeeper(['--once'], { key: KEYS[1], rpc: `http://127.0.0.1:${PROXY_PORT + 1}` });
   const code = await k.done;
@@ -304,7 +305,7 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
 //     Allocation left 100: budget 100, amount + 0.5% tip > 100 -> amount 99.5, tip 0.4975 (same split as the contract).
 {
   await tx(alice, manager, 'updatePolicy', [1n, { ...params, dailyLimit: 2_000n * USD, tipBps: 50, tipMax: 1n * USD }]);
-  await warpFresh(31, 50_000n * 10n ** 8n); // HF 4,000 / 3,100 = 1.29
+  await warpFresh(61, 50_000n * 10n ** 8n); // HF 4,000 / 3,100 = 1.29
   const before = await read(usdc, 'balanceOf', [k2.address]);
   const k = runKeeper(['--once'], { key: KEYS[2] });
   const code = await k.done;
@@ -472,7 +473,7 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
   await tx(carol, usdc, 'approve', [vault.address, 1_000n * USD]);
   await tx(carol, vault, 'deposit', [usdc.address, 1_000n * USD]);
   const now = (await pub.getBlock()).timestamp;
-  const cp = { ...params, positionId: `0x${carol.address.slice(2).toLowerCase().padStart(64, '0')}`, cooldown: 0, expiry: now + 86_400n * 30n };
+  const cp = { ...params, positionId: `0x${carol.address.slice(2).toLowerCase().padStart(64, '0')}`, cooldown: 60, expiry: now + 86_400n * 30n };
   await tx(carol, manager, 'createPolicy', [cp, 1_000n * USD]);
   const pid = (await read(manager, 'nextPolicyId')) - 1n;
   await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]); // HF 1.2: executable
@@ -504,7 +505,8 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
 // 18. Several keeper instances share one key. A proxy plays the other instance: just before this keeper's first
 //     eth_sendRawTransaction reaches the node, it sends a transaction from the same key with the same nonce.
 {
-  const pid = (await read(manager, 'nextPolicyId')) - 1n; // carol's policy from 17: cooldown 0, 150 per repayment
+  await warpFresh(61, 60_000n * 10n ** 8n); // carol's cooldown (60 s, the minimum) has passed; price as in 17
+  const pid = (await read(manager, 'nextPolicyId')) - 1n; // carol's policy from 17: cooldown 60, 150 per repayment
   const events = async (from) => (await pub.getContractEvents({ address: manager.address, abi: manager.abi, eventName: 'ProtectionExecuted', args: { id: pid }, fromBlock: from + 1n })).length;
   const withOtherInstance = async (port, other, run) => {
     let sends = 0;
@@ -539,6 +541,7 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
     '18a same key, other instance executed first: nonce conflict logged as warn, no re-send, one repayment', { code: r.code, reason: skipped?.reason, level: skipped?.level, sameTx: skipped?.otherTx === otherTx, sends: r.sends(), conflicts: r.k.find('nonce conflict: another sender with this key used the nonce').length, events: await events(from), nonce: (await pub.getTransactionCount({ address: k1.address })) - n0, failed: r.k.find('execution failed').length, warnErr: r.k.lines.filter((l) => l.level !== 'info').map((l) => l.msg) });
   }
 
+  await warpFresh(61, 60_000n * 10n ** 8n); // the 60 s cooldown from the previous step has passed
   // 18b: the other instance used the nonce for something else. The policy is still executable and nobody executed
   //      it, so this keeper simulates again, takes a fresh nonce and executes exactly once.
   {
@@ -555,6 +558,7 @@ await tx(admin, feed, 'setPrice', [60_000n * 10n ** 8n]);
     '18b same key, nonce taken by an unrelated transaction: one re-send with a fresh nonce, one repayment', { code: r.code, sends: r.sends(), events: await events(from), nonce: (await pub.getTransactionCount({ address: k1.address })) - n0, msgs: r.k.lines.filter((l) => l.level !== 'info' || /executed|sent/.test(l.msg ?? '')).map((l) => `${l.level}:${l.msg}${l.error ? ` ${l.error}` : ''}`) });
   }
 
+  await warpFresh(61, 60_000n * 10n ** 8n); // the 60 s cooldown from the previous step has passed
   // 18c: two real keeper processes with the same key and the same policy, one block every 3 s.
   {
     await tx(admin, feed, 'setPrice', [55_000n * 10n ** 8n]); // carol HF about 1.24; 50 left of today's 500 limit

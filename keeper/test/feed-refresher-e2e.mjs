@@ -198,7 +198,7 @@ const msgs = (r, m) => r.lines.filter((l) => l.msg === m);
   const EUR2 = await deployFeed(36_000n * 10n ** 8n);
   const RUSD = await deploy(relayArt, [fake, USD2, 1, 0, 120n, 0n, owner.address]);
   const REUR = await deploy(relayArt, [fake, EUR2, 1, 327, 120n, 3n * 86_400n, owner.address]);
-  const ownAbi = parseAbi(['function transferOwnership(address)', 'function owner() view returns (address)', 'function releaseFeed(address)']);
+  const ownAbi = parseAbi(['function transferOwnership(address)', 'function owner() view returns (address)', 'function queueReleaseFeed(address) returns (bytes32)', 'function executeReleaseFeed(address)']);
   for (const [f, r] of [[USD2, RUSD], [EUR2, REUR]]) await pub.waitForTransactionReceipt({ hash: await wal.writeContract({ address: f, abi: ownAbi, functionName: 'transferOwnership', args: [r] }) });
 
   let pyth = { btc: 5_100_000_000_000n, fx: 125_000n, fxAgeSec: 0, comboFails: false }; // 51,000 USD; EUR/USD 1.25000
@@ -310,7 +310,10 @@ const msgs = (r, m) => r.lines.filter((l) => l.msg === m);
   ok(badTok.code === 0 && msgs(badTok, 'price source failed; nothing sent').length === 1 && /HTTP 403/.test(msgs(badTok, 'price source failed; nothing sent')[0]?.error ?? ''), '8: refused token: logged, nothing sent');
   const swapped = await run(['once'], { ...pyEnv, PYTH_RELAY_USD: REUR, PYTH_RELAY_EUR: RUSD });
   ok(swapped.code === 2 && msgs(swapped, 'this relay does not write this feed; refusing to run').length === 1, '8: swapped relays: refuses to run');
-  await pub.waitForTransactionReceipt({ hash: await wal.writeContract({ address: RUSD, abi: ownAbi, functionName: 'releaseFeed', args: [owner.address] }) });
+  // releaseFeed is timelocked: queue, wait the 24 h delay on anvil, execute
+  await pub.waitForTransactionReceipt({ hash: await wal.writeContract({ address: RUSD, abi: ownAbi, functionName: 'queueReleaseFeed', args: [owner.address] }) });
+  await rpc('evm_increaseTime', [86_400]); await rpc('evm_mine', []);
+  await pub.waitForTransactionReceipt({ hash: await wal.writeContract({ address: RUSD, abi: ownAbi, functionName: 'executeReleaseFeed', args: [owner.address] }) });
   const released = await run(['once'], pyEnv);
   ok(released.code === 2 && msgs(released, 'the relay does not own the feed; refusing to run').length === 1, '8: a released feed: refuses to run');
   pythServer.close();
