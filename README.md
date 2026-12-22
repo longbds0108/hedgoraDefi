@@ -189,7 +189,7 @@ Tests: `contracts/test/ChroniclePrice.t.sol`; the real feeds are read in `contra
 
 - **Daily limit:** a rolling 24-hour window. Each repayment and tip counts for 24 hours from when it was made.
 - **Cooldown:** at least 60 seconds. A full payoff of the debt is never held back by the cooldown.
-- **Tip:** at least 0.01 USDC and at least the gas cost (basefee × 300,000 gas × 1.4, adjustable within 1.0 to 3.0 through a 24 h timelock), never above 0.5 % of the repayment.
+- **Tip:** at least 0.01 USDC and at least the gas cost (basefee × 300,000 gas × 1.4, adjustable within 1.0 to 3.0 through a 24 h timelock), but never above 0.5 % of the repayment. For a repayment under 2.00 the cap is lower than the floor, so the cap applies.
 - **Admin changes:** keeper changes, feed releases and the tip factor take 24 hours. See [docs/ADMIN_AND_TRUST.md](docs/ADMIN_AND_TRUST.md).
 - **Keeper:** indexes policies from `PolicyCreated` events. Several instances can run with `KEEPER_SHARD_INDEX` and `KEEPER_SHARD_COUNT`. The watchdog (`keeper/watchdog.mjs`) alerts when a keeper has not finished a round for an hour. The keeper alerts when a feed is older than 30 minutes or the two price sources are more than 200 bps apart.
 - **Incidents:** [docs/INCIDENT_RUNBOOK.md](docs/INCIDENT_RUNBOOK.md). **Security reports:** [SECURITY.md](SECURITY.md).
