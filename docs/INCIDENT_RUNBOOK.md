@@ -70,11 +70,27 @@ Scope: the v5 keeper on Arc Testnet (chain 5042002). Nothing here changes mainne
 | `KEEPER_PRIVATE_KEY` | **missing** (owner to set) | The keeper's signing key. Its wallet is `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`. That wallet is **not yet a keeper on v5**: `executeSetKeeper` is queued and executable from 2026-12-23 09:24:45 UTC, and nothing executes it automatically. Without the key the keeper cannot start. |
 | `ALERT_WEBHOOK_URL` | **missing** (owner to set) | Receiver for `oracle-stale`, `oracle-fallback`, `oracle-none`, `oracle-deviation`, `keeper-dead` and the feed-refresher alerts. Without it the alerts are logged only. |
 
-After setting the variables, restart the keeper and check the logs for the `oracle` line of each group: `sources`, `inUse`, `agesSec`, `deviationBps`.
+**How to set them on Railway (owner).** Do this in the Railway dashboard, not in a file or a commit:
+
+1. Open the keeper service, then its Variables tab.
+2. Set `ORACLE_PAIRS` to the value in the table.
+3. Set `KEEPER_PRIVATE_KEY` to the keeper wallet's private key, in the form `0x` followed by 64 hex characters. Copy it from the owner's secure store. Check that the address it controls is `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`. Never paste the key into chat, a repository file, a log or a commit.
+4. Set `ALERT_WEBHOOK_URL` to the owner's receiver URL. Treat it as a secret: it lets anyone post into the alert channel.
+5. Redeploy or restart the keeper so it reads the new values.
+
+After setting the variables, check the logs for the `oracle` line of each group: `sources`, `inUse`, `agesSec`, `deviationBps`.
 
 **What the keeper does with the sources.** It reads them and alerts. It never changes what executes. `ProtectionManager` decides: it uses the first fresh source in the queued order (primary, then reference), and it rejects a pair that is more than `maxDeviationBps` apart. A stale Chronicle does not block execution.
 
-**Expected state before the sources are executed.** Until `executePriceSources` runs for a market (earliest 2026-12-23 16:24 ICT), the manager still has no active source pair. Run `node contracts/script/execute-price-sources-testnet.mjs --execute` with the owner key to execute the four queued changes in turn. Until `executeSetKeeper` runs too (earliest 2026-12-23 16:24 ICT, not automated), the keeper wallet cannot execute keeper-only policies. The keeper's `oracle` lines are informational for that period.
+**Expected state before the sources are executed.** Until `executePriceSources` runs for a market (earliest 2026-12-23 16:24 ICT), the manager still has no active source pair. Run the one-command executor after the last queued change is ready, which is **2026-12-23 16:25:10 ICT** (the mock EUR change; the keeper change is ready at 16:24:45 ICT):
+
+```
+cd contracts
+node script/execute-all-timelocks-testnet.mjs            # plan only, sends nothing
+node script/execute-all-timelocks-testnet.mjs --execute  # after 16:25:10 ICT: sends the five transactions in order
+```
+
+It executes `executeSetKeeper` first, then the four `executePriceSources`, and reads each effect back. If any item is still waiting, it sends nothing and prints the time it can run. Each item can also be run alone: `execute-set-keeper-testnet.mjs --execute` and `execute-price-sources-testnet.mjs --execute`. Until the keeper change runs, the keeper wallet cannot execute keeper-only policies. The keeper's `oracle` lines are informational for that period.
 
 **Pyth Pro rate limit (HTTP 429).** The feed refresher alerts `pyth-rate-limit` and waits at least 5 minutes between tries. Do not restart it in a loop to retry. Check the quota with a single request first. On 2026-12-22 the owner chose to wait for the quota to reset rather than raise it, so the refresher stays paused until a check succeeds and the owner says so. The refresher is paused by the file `keeper/.feed-refresher-paused` (`node keeper/feed-refresher.mjs on|off`) and stays paused until the owner decides otherwise.
 

@@ -1,31 +1,29 @@
-# Message to the Chronicle team (draft, not sent)
+# Message to the Chronicle team (final, ready to send, NOT sent)
 
-Status: draft for the project owner to review. Nothing has been sent to Chronicle, Discord, Telegram or email.
+Status: ready for the project owner to review and fill in the sender. Nothing has been sent to Chronicle, Discord, Telegram or email.
 Written for: the Chronicle developer relations or support team, in English.
 
-Whitelisting is not a question for Chronicle: the Hedgora team calls `selfKiss` itself on the SelfKisser (decision 2026-12-22, owner). The message therefore asks only about feed maintenance.
+The only question is about feed maintenance. Whitelisting is not a question: Hedgora calls `selfKiss` itself on the SelfKisser, and both adapters are already whitelisted (decision 2026-12-22, owner).
 
 ## Message (English)
 
+Subject: Update schedule for two Chronicle feeds on Arc Testnet
+
 Hello Chronicle team,
 
-I am part of Hedgora, a loan-protection dApp on Arc Testnet (chain 5042002). Hedgora lets a borrower set a policy that repays part of a lending position automatically when its health factor falls below a trigger. We use Chronicle as the reference price source for cirBTC (collateral) against USDC and EURC (debt), next to our own primary price feed. Our adapter reads the Chronicle feeds and scales their 18-decimal answers down to 8 decimals.
+I am writing from Hedgora, a loan-protection dApp on Arc Testnet (chain 5042002). We read two Chronicle feeds from your Arc Testnet list as a cross-check price source:
 
-We read the Chronicle feeds you list for Arc Testnet (docs.chroniclelabs.org/Developers/testnet):
+- Chronicle_CIRBTC_USD_1, `0x791CdfE4251B55D89081a45A1cbBEA521767097d`
+- Chronicle_CIRBTC_EUR_1, `0xA86aa49C9533F87Da825A37635afcA2e53F6DF28`
 
-- Chronicle_CIRBTC_USD_1 `0x791CdfE4251B55D89081a45A1cbBEA521767097d`
-- Chronicle_CIRBTC_USDC_1 `0xAd1C417C4bc9f037Fc61DC3fbDc999e501155960`
-- Chronicle_CIRBTC_EUR_1 `0xA86aa49C9533F87Da825A37635afcA2e53F6DF28`
-- Chronicle_EURC_USD_1 `0x4640b2AF58f6Efc32b524C61e59C99d3845aD7C1`
+As of 2026-12-22 (10:24 UTC), both report an `updatedAt` about 10.9 days old. The other two Arc Testnet feeds on the list (CIRBTC/USDC and EURC/USD) are in the same state.
 
-As of 2026-12-22 (10:14 UTC) all four report an `updatedAt` about 10.9 days old. Our adapter does not use a stale reference to block anything, so the integration keeps running on our primary feed, but the reference is out of date until the feeds update.
+**Question: what is the update schedule for these feeds on Arc Testnet? Are they still maintained, and how can we be notified when they resume updating or stop?**
 
-**Feed maintenance on Arc Testnet.** What is the update schedule for these feeds on testnet? Are they still maintained? Is there a way for us to be notified when a feed resumes updating, or when it stops?
-
-Thank you. We are happy to share the adapter code and the tests if that helps your review.
+Thank you.
 
 Best regards,
-[name and role of the sender, to be filled in by the owner]
+[Sender name and role: owner to fill in]
 
 ## Bản tiếng Việt để owner duyệt (không gửi)
 
@@ -33,16 +31,27 @@ Mục đích: owner đọc trước khi gửi. Bản tiếng Anh ở trên là b
 
 Chào đội Chronicle,
 
-Tôi thuộc nhóm Hedgora, một dApp bảo vệ khoản vay trên Arc Testnet (chain 5042002). Hedgora cho người vay đặt một policy để tự động trả bớt một phần khoản vay khi health factor xuống dưới ngưỡng. Chúng tôi dùng Chronicle làm nguồn giá đối chứng cho cirBTC (tài sản thế chấp) so với USDC và EURC (tài sản nợ), bên cạnh feed giá chính của chúng tôi. Adapter của chúng tôi đọc các feed Chronicle và quy đổi đáp số 18 decimals xuống 8 decimals.
+Tôi viết từ Hedgora, một dApp bảo vệ khoản vay trên Arc Testnet (chain 5042002). Chúng tôi đọc hai feed Chronicle trong danh sách Arc Testnet của các bạn làm nguồn giá đối chứng:
 
-Chúng tôi đã đọc các feed Chronicle trên Arc Testnet (danh sách và địa chỉ ở trên). Tính đến 2026-12-22 (10:14 UTC), cả bốn đều có `updatedAt` cũ khoảng 10,9 ngày. Adapter không dùng nguồn đối chứng cũ để chặn bất kỳ giao dịch nào, nên việc tích hợp vẫn chạy trên feed chính, nhưng nguồn đối chứng đang cũ cho tới khi feed cập nhật lại.
+- Chronicle_CIRBTC_USD_1, `0x791CdfE4251B55D89081a45A1cbBEA521767097d`
+- Chronicle_CIRBTC_EUR_1, `0xA86aa49C9533F87Da825A37635afcA2e53F6DF28`
 
-**Duy trì feed trên Arc Testnet.** Lịch cập nhật của các feed này trên testnet là gì? Các feed còn được duy trì không? Có cách nào để được báo khi feed cập nhật lại, hoặc khi feed ngừng cập nhật không?
+Tính đến 2026-12-22 (10:24 UTC), cả hai đều có `updatedAt` cũ khoảng 10,9 ngày. Hai feed còn lại trong danh sách Arc Testnet (CIRBTC/USDC và EURC/USD) cũng ở tình trạng tương tự.
 
-Lưu ý khi duyệt: không có khóa, email hay thông tin cá nhân nào trong tin nhắn. Phần người gửi để owner tự điền. Không gửi qua kênh nào cho tới khi owner đồng ý.
+**Câu hỏi: lịch cập nhật của các feed này trên Arc Testnet là gì? Các feed còn được duy trì không, và có cách nào để được báo khi feed cập nhật lại hoặc ngừng cập nhật không?**
+
+Cảm ơn bạn.
+
+Trân trọng,
+[Tên và vai trò người gửi: owner điền]
+
+## Trước khi gửi (owner)
+
+- Điền tên và vai trò người gửi ở cuối bản tiếng Anh.
+- Không thêm khóa, email hay thông tin cá nhân nào vào tin nhắn.
+- Gửi qua kênh chính thức của Chronicle, và chỉ sau khi owner đồng ý.
 
 ## Sau khi nhận trả lời
 
-- Cập nhật `docs/SOURCES.md` (mục Chronicle feeds) nếu Chronicle xác nhận lịch cập nhật.
-- Cập nhật mục "Risks that remain" trong mô tả PR.
-- Nếu feed cập nhật lại và owner muốn đổi nguồn chính sang Chronicle, đó là một `queuePriceSources` có timelock 24 giờ, không phải thay đổi trong tin nhắn này.
+- Cập nhật mục Chronicle trong `docs/SOURCES.md` theo lịch cập nhật Chronicle xác nhận.
+- Nếu feed cập nhật lại và owner muốn đổi thứ tự nguồn, đó là một thao tác queue mới có timelock 24 giờ, không phải thay đổi trong tin nhắn này.
