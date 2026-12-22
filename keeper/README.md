@@ -70,7 +70,7 @@ After it starts, check for the `keeper started` line (chainId 5042002 and the v2
 | `KEEPER_PRIVATE_KEY` | none | Key of the wallet that sends executions (any address; allowlisted only matters for keeperOnly policies). Not needed for `--dry-run`. |
 | `ARC_RPC_URL` | `https://rpc.testnet.arc.io` | RPC endpoint |
 | `KEEPER_RPC_URLS` | empty | Optional comma-separated HTTP RPC URLs, tried in order (replaces `ARC_RPC_URL` for HTTP when set). Reads use viem's fallback transport: on an error the next URL answers. A signed transaction that fails on a network error is re-sent, with the same bytes, through the next URL, so a failover can never become a second transaction. Logs show only the hosts. Empty: one URL, exactly as before. Not set on the Railway keeper |
-| `PROTECTION_MANAGER` | testnet deployment (v4 `0x477f454357B245A74FBae66b62D9d4CC671F65b2`) | Manager address |
+| `PROTECTION_MANAGER` | leave unset, or the v5 manager `0xD9414Dabe1fFB447cB60449d8D7CeF820e1732a5` (redeployed 2026-12-22) | Manager address; if set, must equal the manifest. v4 and the superseded v5 `0x7Bd6…` are refused |
 | `ARC_WS_URL` | derived from `ARC_RPC_URL` | WebSocket endpoint for new-block subscriptions |
 | `INTERVAL_MS` | `1000` | Polling fallback interval; normal mode subscribes to blocks |
 | `ROUND_MIN_INTERVAL_MS` | `2000` | Minimum time between rounds. Blocks that arrive during the wait are skipped; the next round reads the newest block. Arc's public RPC refuses bursts of reads (about 10 to 20 `eth_call` a second) |

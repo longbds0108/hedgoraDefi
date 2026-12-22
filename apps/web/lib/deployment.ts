@@ -45,13 +45,13 @@ const V4: TestnetCore = {
   mocks: true,
 };
 
-/** From contracts/deployments/arc-testnet-v5.json (deployed 2026-12-22, Arc Testnet). tests/deployment.test.ts checks they match. */
+/** From contracts/deployments/arc-testnet-v5.json (redeployed from the current source 2026-12-22, Arc Testnet). tests/deployment.test.ts checks they match. The superseded v5 (0x7Bd6…) is in arc-testnet-v5-deprecated.json and is not listed here. */
 const V5: TestnetCore = {
   version: 5,
-  protectionManager: '0x7Bd6DA958c0b0479b1Eac0BCeBA386B0E6eD0109',
-  reserveVault: '0x1F3b44009eeFfa1c8272a367E7924eAAcA17a23a',
-  repayExecutor: '0x11f8ebE1669Db2Cc13ADA6A55c57A612eE5583c4',
-  deployBlock: 78647104n,
+  protectionManager: '0xD9414Dabe1fFB447cB60449d8D7CeF820e1732a5',
+  reserveVault: '0xE10DF4859f00E308BfE9eE27A799791A6EC740bC',
+  repayExecutor: '0xbe87EfC1FD3F778Cf2D9f2E4671FbB272656eCfc',
+  deployBlock: 78693478n,
   mocks: true,
 };
 

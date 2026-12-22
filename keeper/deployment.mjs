@@ -10,6 +10,7 @@ export const TESTNET_ID = 5042002;
 export const REFUSED_MANAGERS = new Map([
   ['0x9e9e5594e93eb5df6b1055ad0dca43180bd1dce8', 'v1 manager (exposed admin key)'],
   ['0x477f454357b245a74fbae66b62d9d4cc671f65b2', 'v4 manager (read-only: revoke and withdraw only)'],
+  ['0x7bd6da958c0b0479b1eac0bceba386b0e6ed0109', 'superseded v5 manager (pair API, redeployed 2026-12-22; arc-testnet-v5-deprecated.json)'],
 ]);
 
 /**
