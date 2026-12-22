@@ -35,3 +35,29 @@ contract ArcForceSender {
         selfdestruct(to);
     }
 }
+
+/// @title ArcStipendSender
+/// @notice Sends native value to a recipient with a gas limit on the call, so the probe can ask whether the
+///         recipient's receive() finishes within 2,300 gas. A transaction cannot itself be limited to 2,300 gas
+///         (21,000 intrinsic), so the limit is set here. Probe only. Three ways to send:
+///         - `send`: `call{value, gas: 2300}`. The recipient gets 2,300 forwarded plus the 2,300 stipend (4,600).
+///         - `sendStipend`: `call{value, gas: 0}`. The recipient gets exactly the 2,300 stipend, as `send`/`transfer` do.
+///         - `sendTransfer`: `transfer`. Same 2,300 as `sendStipend`, but reverts when the recipient fails.
+///         `send` and `sendStipend` never revert on a failed call; they return and emit `ok`, so the result is recorded.
+contract ArcStipendSender {
+    event Sent(address indexed to, uint256 value, bool ok);
+
+    function send(address payable to) external payable returns (bool ok) {
+        (ok, ) = to.call{value: msg.value, gas: 2300}("");
+        emit Sent(to, msg.value, ok);
+    }
+
+    function sendStipend(address payable to) external payable returns (bool ok) {
+        (ok, ) = to.call{value: msg.value, gas: 0}("");
+        emit Sent(to, msg.value, ok);
+    }
+
+    function sendTransfer(address payable to) external payable {
+        to.transfer(msg.value);
+    }
+}
