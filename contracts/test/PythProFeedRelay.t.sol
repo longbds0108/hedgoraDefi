@@ -242,10 +242,13 @@ contract PythProFeedRelayTest is Test {
 
     function test_OnlyTheOwnerReleasesTheFeed() public {
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-        usd.releaseFeed(address(this));
+        usd.queueReleaseFeed(address(this));
 
         vm.prank(owner);
-        usd.releaseFeed(owner);
+        usd.queueReleaseFeed(owner);
+        vm.warp(block.timestamp + usd.ADMIN_DELAY());
+        vm.prank(owner);
+        usd.executeReleaseFeed(owner);
         assertEq(usdFeed.owner(), owner);
         // while released, relayed prices cannot land
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(usd)));
@@ -267,7 +270,7 @@ contract PythProFeedRelayTest is Test {
         new PythProFeedRelay(IPythLazer(address(0)), IOwnedPriceFeed(address(usdFeed)), BTC, 0, 120, 0, owner);
         vm.prank(owner);
         vm.expectRevert(PythProFeedRelay.ZeroAddress.selector);
-        usd.releaseFeed(address(0));
+        usd.queueReleaseFeed(address(0));
     }
 
     receive() external payable {}

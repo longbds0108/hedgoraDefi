@@ -27,10 +27,11 @@ interface IOwnedPriceFeed {
 ///         at most `maxDelay` seconds old and not in the future. Updates not newer than the last one are skipped,
 ///         not reverted, so two relayers sending the same update do not fail. The quote may be older than the
 ///         update by up to `maxQuoteAge`, because FX feeds pause while their market is closed (EUR/USD from Friday
-///         17:00 to Sunday 17:00 New York time). `releaseFeed` hands the feed back to a wallet (to move the price
-///         on purpose in a proof run); while released, relayed updates revert because this contract is not owner.
-///         The payload parser accepts the properties Hedgora requests (price, exponent, feedUpdateTimestamp)
-///         and refuses any other, so an unknown layout can never be misread.
+///         17:00 to Sunday 17:00 New York time). A quote timestamp in the future is refused, and so is a payload that
+///         lists the same feed id twice. `queueReleaseFeed` / `executeReleaseFeed` hand the feed back to a wallet (to
+///         move the price on purpose in a proof run) only after ADMIN_DELAY (24 h); while released, relayed updates
+///         revert because this contract is not owner. The payload parser accepts the properties Hedgora requests
+///         (price, exponent, feedUpdateTimestamp) and refuses any other, so an unknown layout can never be misread.
 contract PythProFeedRelay is Ownable {
     IPythLazer public immutable pyth;
     IOwnedPriceFeed public immutable feed;
@@ -49,6 +50,12 @@ contract PythProFeedRelay is Ownable {
     uint8 internal constant PROP_EXPONENT = 4;
     uint8 internal constant PROP_FEED_UPDATE_TIMESTAMP = 12;
     uint256 internal constant MAX_FUTURE = 60;
+    /// @notice Wait between queueing a feed release and executing it.
+    uint256 public constant ADMIN_DELAY = 24 hours;
+    /// @notice A queued release not executed within this window after it is ready expires.
+    uint256 public constant ADMIN_GRACE = 14 days;
+    /// @notice Queued change => timestamp from which it may execute (0 = not queued).
+    mapping(bytes32 => uint256) public readyAt;
 
     struct Quote {
         int64 price;
@@ -62,6 +69,8 @@ contract PythProFeedRelay is Ownable {
     );
     event Skipped(uint64 timestampUs, uint64 lastTimestampUs);
     event FeedReleased(address indexed to);
+    event ReleaseQueued(bytes32 indexed opId, address indexed to, uint256 readyAt);
+    event ReleaseCancelled(bytes32 indexed opId);
 
     error BadMagic();
     error Truncated();
@@ -75,6 +84,12 @@ contract PythProFeedRelay is Ownable {
     error InvalidPrice();
     error RefundFailed();
     error ZeroAddress();
+    error DuplicateFeed(uint32 feedId);
+    error FutureQuote(uint64 updatedUs);
+    error AlreadyQueued(bytes32 opId);
+    error NotQueued(bytes32 opId);
+    error TooEarly(bytes32 opId, uint256 readyAt);
+    error ChangeExpired(bytes32 opId);
 
     constructor(
         IPythLazer pyth_,
@@ -112,8 +127,10 @@ contract PythProFeedRelay is Ownable {
         if (tsSec > block.timestamp + MAX_FUTURE) revert FutureUpdate(ts);
         if (tsSec + maxDelay < block.timestamp) revert StaleUpdate(ts);
         if (base.updatedUs / 1e6 + maxDelay < block.timestamp) revert StaleUpdate(base.updatedUs);
-        if (quoteFeedId != 0 && quote.updatedUs / 1e6 + maxQuoteAge < block.timestamp) {
-            revert StaleQuote(quote.updatedUs);
+        if (base.updatedUs / 1e6 > block.timestamp + MAX_FUTURE) revert FutureQuote(base.updatedUs);
+        if (quoteFeedId != 0) {
+            if (quote.updatedUs / 1e6 + maxQuoteAge < block.timestamp) revert StaleQuote(quote.updatedUs);
+            if (quote.updatedUs / 1e6 > block.timestamp + MAX_FUTURE) revert FutureQuote(quote.updatedUs);
         }
 
         int256 answer = _convert(base, quote);
@@ -123,11 +140,37 @@ contract PythProFeedRelay is Ownable {
         _refund(msg.sender, change);
     }
 
-    /// @notice Gives the feed back to `to`. Relaying stops until ownership is transferred back to this contract.
-    function releaseFeed(address to) external onlyOwner {
+    /// @notice Queues giving the feed back to `to`. Executable after ADMIN_DELAY. Relaying stops until ownership is
+    ///         transferred back to this contract.
+    function queueReleaseFeed(address to) external onlyOwner returns (bytes32 opId) {
         if (to == address(0)) revert ZeroAddress();
+        opId = releaseFeedOpId(to);
+        if (readyAt[opId] != 0) revert AlreadyQueued(opId);
+        uint256 at = block.timestamp + ADMIN_DELAY;
+        readyAt[opId] = at;
+        emit ReleaseQueued(opId, to, at);
+    }
+
+    function executeReleaseFeed(address to) external onlyOwner {
+        bytes32 opId = releaseFeedOpId(to);
+        uint256 at = readyAt[opId];
+        if (at == 0) revert NotQueued(opId);
+        if (block.timestamp < at) revert TooEarly(opId, at);
+        if (block.timestamp > at + ADMIN_GRACE) revert ChangeExpired(opId);
+        delete readyAt[opId];
         feed.transferOwnership(to);
         emit FeedReleased(to);
+    }
+
+    /// @notice Drops a queued release before it executes.
+    function cancelRelease(bytes32 opId) external onlyOwner {
+        if (readyAt[opId] == 0) revert NotQueued(opId);
+        delete readyAt[opId];
+        emit ReleaseCancelled(opId);
+    }
+
+    function releaseFeedOpId(address to) public pure returns (bytes32) {
+        return keccak256(abi.encode("releaseFeed", to));
     }
 
     /* ---------- price maths ---------- */
@@ -163,39 +206,59 @@ contract PythProFeedRelay is Ownable {
         (, pos) = _uint(p, pos, 1); // channel
         uint256 feeds;
         (feeds, pos) = _uint(p, pos, 1);
+        uint32[] memory seen = new uint32[](feeds);
         for (uint256 i; i < feeds; ++i) {
-            uint256 id;
-            uint256 props;
-            (id, pos) = _uint(p, pos, 4);
-            (props, pos) = _uint(p, pos, 1);
-            Quote memory q = Quote({price: 0, exponent: 0, updatedUs: 0, seen: false});
-            for (uint256 k; k < props; ++k) {
-                uint256 pid;
-                (pid, pos) = _uint(p, pos, 1);
-                if (pid == PROP_PRICE) {
-                    (v, pos) = _uint(p, pos, 8);
-                    q.price = int64(uint64(v));
-                } else if (pid == PROP_EXPONENT) {
-                    (v, pos) = _uint(p, pos, 2);
-                    q.exponent = int16(uint16(v));
-                } else if (pid == PROP_FEED_UPDATE_TIMESTAMP) {
-                    uint256 present;
-                    (present, pos) = _uint(p, pos, 1);
-                    if (present != 0) {
-                        (v, pos) = _uint(p, pos, 8);
-                        q.updatedUs = uint64(v);
-                    }
-                } else {
-                    revert UnsupportedProperty(uint8(pid));
-                }
-            }
-            q.seen = true;
+            uint32 id;
+            Quote memory q;
+            (id, q, pos) = _feed(p, pos);
+            // the same feed id twice would let a later entry overwrite the one that was checked
+            if (_contains(seen, i, id)) revert DuplicateFeed(id);
+            seen[i] = id;
             if (id == baseFeedId) base = q;
             else if (quoteFeedId != 0 && id == quoteFeedId) quote = q;
         }
         if (pos != p.length) revert ExtraBytes();
         _require(base, baseFeedId);
         if (quoteFeedId != 0) _require(quote, quoteFeedId);
+    }
+
+    /// @dev One feed entry: its id, and the properties Hedgora reads (price, exponent, feed update timestamp).
+    function _feed(bytes memory p, uint256 pos) internal pure returns (uint32 id, Quote memory q, uint256 next) {
+        uint256 v;
+        uint256 idWide;
+        uint256 props;
+        (idWide, next) = _uint(p, pos, 4);
+        id = uint32(idWide);
+        (props, next) = _uint(p, next, 1);
+        q = Quote({price: 0, exponent: 0, updatedUs: 0, seen: false});
+        for (uint256 k; k < props; ++k) {
+            uint256 pid;
+            (pid, next) = _uint(p, next, 1);
+            if (pid == PROP_PRICE) {
+                (v, next) = _uint(p, next, 8);
+                q.price = int64(uint64(v));
+            } else if (pid == PROP_EXPONENT) {
+                (v, next) = _uint(p, next, 2);
+                q.exponent = int16(uint16(v));
+            } else if (pid == PROP_FEED_UPDATE_TIMESTAMP) {
+                uint256 present;
+                (present, next) = _uint(p, next, 1);
+                if (present != 0) {
+                    (v, next) = _uint(p, next, 8);
+                    q.updatedUs = uint64(v);
+                }
+            } else {
+                revert UnsupportedProperty(uint8(pid));
+            }
+        }
+        q.seen = true;
+    }
+
+    function _contains(uint32[] memory list, uint256 n, uint32 id) internal pure returns (bool) {
+        for (uint256 j; j < n; ++j) {
+            if (list[j] == id) return true;
+        }
+        return false;
     }
 
     function _require(Quote memory q, uint32 id) internal pure {
