@@ -56,6 +56,28 @@ Owner decision (2026-12-22): no function moves a user's funds from one ReserveVa
 
 A migration helper, if one is ever needed, is only built when real users need it. It is a separate contract that the user signs in one transaction, and it is audited on its own. It is not part of v5.
 
+## 7. Keeper operations on Railway (v5, Arc Testnet)
+
+Scope: the v5 keeper on Arc Testnet (chain 5042002). Nothing here changes mainnet.
+
+**Environment the keeper needs on Railway.** Set by the owner in the Railway dashboard. Never write a key or a webhook URL in a repo file, a commit or a log.
+
+| Variable | Value | Note |
+|---|---|---|
+| `ORACLE_PAIRS` | `0x5B234eFa8e6A9A2De78C123B4db39c147711263C:0x2E4E1017699EecE3251503D4081FC8C52f63B9A9,0x629B6C38b64Edf89b67A1AD23E4054Ca318028D5:0x3b639b5824F9aDD76B5Cbe52d150F4825f3E6Ff7` | Two groups, in priority order: `primary:reference`. Primary = the Pyth relay feed each market prices with (CIRBTC/USD `0x5B23…`, CIRBTC/EUR `0x629B…`). Reference = the Chronicle adapter (USD `0x2E4E…`, EUR `0x3b63…`), not the raw Chronicle feed. Matches the queued sources in `contracts/deployments/arc-testnet-v5.json`. |
+| `ORACLE_ALERT_AGE_SEC` | `1800` (default) | `oracle-stale` when the primary is older than 30 minutes or unreadable. |
+| `ORACLE_ALERT_DEVIATION_BPS` | `200` (default) | `oracle-deviation` when two fresh sources are further apart. |
+| `KEEPER_PRIVATE_KEY` | **missing** (owner to set) | The keeper's signing key. Its wallet is `0xeB547BF08F04bcF8911dCCD0989175513a9E0089`. That wallet is **not yet a keeper on v5**: `executeSetKeeper` is queued and executable from 2026-12-23 09:24:45 UTC, and nothing executes it automatically. Without the key the keeper cannot start. |
+| `ALERT_WEBHOOK_URL` | **missing** (owner to set) | Receiver for `oracle-stale`, `oracle-fallback`, `oracle-none`, `oracle-deviation`, `keeper-dead` and the feed-refresher alerts. Without it the alerts are logged only. |
+
+After setting the variables, restart the keeper and check the logs for the `oracle` line of each group: `sources`, `inUse`, `agesSec`, `deviationBps`.
+
+**What the keeper does with the sources.** It reads them and alerts. It never changes what executes. `ProtectionManager` decides: it uses the first fresh source in the queued order (primary, then reference), and it rejects a pair that is more than `maxDeviationBps` apart. A stale Chronicle does not block execution.
+
+**Expected state before the sources are executed.** Until `executePriceSources` runs for a market (earliest 2026-12-23 16:24 ICT), the manager still has no active source pair. Run `node contracts/script/execute-price-sources-testnet.mjs --execute` with the owner key to execute the four queued changes in turn. Until `executeSetKeeper` runs too (earliest 2026-12-23 16:24 ICT, not automated), the keeper wallet cannot execute keeper-only policies. The keeper's `oracle` lines are informational for that period.
+
+**Pyth Pro rate limit (HTTP 429).** The feed refresher alerts `pyth-rate-limit` and waits at least 5 minutes between tries. Do not restart it in a loop to retry. Check the quota with a single request first. If the limit persists, the owner raises the Pyth Pro quota or waits for the reset. The refresher is paused by the file `keeper/.feed-refresher-paused` (`node keeper/feed-refresher.mjs on|off`) and stays paused until the owner decides otherwise.
+
 ## After the incident
 
 - Write down the timeline, the cause, the users affected and the fix, in `docs/`.
