@@ -164,11 +164,18 @@ contract ChroniclePriceTest is BaseTest {
 
     /// @dev Queues, waits ADMIN_DELAY, executes: the same path an admin change takes on-chain.
     function _setSources(address adapter, address primary, address refFeed) internal {
+        address[] memory list = _list2(primary, refFeed);
         vm.prank(admin);
-        manager.queuePriceSources(adapter, primary, refFeed);
+        manager.queuePriceSources(adapter, list);
         vm.warp(block.timestamp + manager.ADMIN_DELAY());
         vm.prank(admin);
-        manager.executePriceSources(adapter, primary, refFeed);
+        manager.executePriceSources(adapter, list);
+    }
+
+    function _list2(address a, address b) internal pure returns (address[] memory list) {
+        list = new address[](2);
+        list[0] = a;
+        list[1] = b;
     }
 
     /// @dev Sets both sources to the given prices with the current timestamp.
@@ -191,8 +198,8 @@ contract ChroniclePriceTest is BaseTest {
     function test_BothAgree_ExecutesOnChronicle() public {
         uint256 id = _policy();
         _refresh(LOW, LOW); // the price falls: HF 1.2, below the 1.3 trigger
-        vm.expectEmit(true, true, false, true, address(manager));
-        emit ProtectionManager.OracleSourceUsed(id, address(chronAdapter), false, 0);
+        vm.expectEmit(true, true, false, false, address(manager)); // topics only: the age is checked in ChainlinkFallback.t.sol
+        emit ProtectionManager.OracleSourceUsed(id, address(chronAdapter), 0, 0, 0);
         uint256 amount = _execute(id);
         assertGt(amount, 0);
     }
@@ -233,8 +240,8 @@ contract ChroniclePriceTest is BaseTest {
         // HF with the reference price: 61,000 * 0.8 / 40,000 = 1.22
         assertApproxEqAbs(q.hf, 1.22e18, 1e12);
 
-        vm.expectEmit(true, true, false, true, address(manager));
-        emit ProtectionManager.OracleSourceUsed(id, address(feedUsd), true, 166);
+        vm.expectEmit(true, true, false, false, address(manager));
+        emit ProtectionManager.OracleSourceUsed(id, address(feedUsd), 1, 0, 0);
         uint256 amount = _execute(id);
         assertGt(amount, 0);
     }
@@ -244,8 +251,8 @@ contract ChroniclePriceTest is BaseTest {
         feedUsd.setPrice(int256(LOW)); // the reference at 60,000 ...
         vm.warp(block.timestamp + 2 hours); // ... is now older than maxOracleAge (1 hour)
         chron.set(int256(LOW), block.timestamp); // Chronicle fresh at 60,000; the reference is not refreshed
-        vm.expectEmit(true, true, false, true, address(manager));
-        emit ProtectionManager.OracleSourceUsed(id, address(chronAdapter), false, 0);
+        vm.expectEmit(true, true, false, false, address(manager));
+        emit ProtectionManager.OracleSourceUsed(id, address(chronAdapter), 0, 0, 0);
         uint256 amount = _execute(id);
         assertGt(amount, 0);
     }
@@ -274,23 +281,34 @@ contract ChroniclePriceTest is BaseTest {
     function test_PriceSources_AreTimelockedAndValidated() public {
         address adapter = address(adapterChron);
         ChronicleFeedMock eighteen = new ChronicleFeedMock(18);
+        address[] memory eighteenList = _list2(address(chronAdapter), address(eighteen));
+        address[] memory dup = _list2(address(chronAdapter), address(chronAdapter));
+        address[] memory zero = _list2(address(chronAdapter), address(0));
+        address[] memory four = new address[](4);
+        four[0] = address(chronAdapter);
+        four[1] = address(feedUsd);
+        four[2] = address(chronAdapter);
+        four[3] = address(feedUsd);
+        address[] memory valid = _list2(address(chronAdapter), address(feedUsd));
         vm.startPrank(admin);
-        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.InvalidParams.selector, "price sources"));
-        manager.queuePriceSources(adapter, address(chronAdapter), address(0));
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.InvalidParams.selector, "decimals"));
-        manager.queuePriceSources(adapter, address(chronAdapter), address(eighteen));
+        manager.queuePriceSources(adapter, eighteenList);
         vm.expectRevert(abi.encodeWithSelector(ProtectionManager.InvalidParams.selector, "price sources"));
-        manager.queuePriceSources(adapter, address(chronAdapter), address(chronAdapter));
-        manager.queuePriceSources(adapter, address(chronAdapter), address(feedUsd)); // the same sources: valid
+        manager.queuePriceSources(adapter, dup);
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.InvalidParams.selector, "price source"));
+        manager.queuePriceSources(adapter, zero);
+        vm.expectRevert(abi.encodeWithSelector(ProtectionManager.InvalidParams.selector, "price sources"));
+        manager.queuePriceSources(adapter, four); // more than MAX_PRICE_SOURCES is refused before the list is stored
+        manager.queuePriceSources(adapter, valid); // distinct, same decimals: valid
         vm.expectRevert();
-        manager.executePriceSources(adapter, address(chronAdapter), address(feedUsd)); // too early
+        manager.executePriceSources(adapter, valid); // too early
         vm.stopPrank();
     }
 
     function test_PriceSources_OwnerOnly() public {
         vm.prank(bob);
         vm.expectRevert();
-        manager.queuePriceSources(address(adapterChron), address(chronAdapter), address(feedUsd));
+        manager.queuePriceSources(address(adapterChron), _list2(address(chronAdapter), address(feedUsd)));
     }
 
     function test_MaxDeviation_IsTimelockedAndBounded() public {
